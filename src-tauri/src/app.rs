@@ -79,7 +79,10 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(crate::updater::PendingUpdate::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg| arg == "--game-started") {
+                return;
+            }
             // 已经在运行时再次启动：打开主窗口
             tracing::info!("再次启动，打开主窗口");
             show_main_window(app);
@@ -96,6 +99,8 @@ pub fn run() {
             crate::updater::install_update,
             crate::updater::open_releases,
             commands::get_app_status,
+            commands::get_game_autostart,
+            commands::set_game_autostart,
             commands::refresh_players,
             commands::pick_log_dir,
             commands::set_log_dir,
@@ -161,7 +166,7 @@ pub fn run() {
                         .map(|d| d.display().to_string())
                         .unwrap_or_default(),
                     diag_locked_by: locked_by(&setup_diag, verbose),
-                    diag_error: setup_diag.file_error().map(str::to_owned),
+                    diag_error: setup_diag.file_error(),
                     ..AppStatus::default()
                 }),
                 diag: setup_diag,
@@ -171,6 +176,8 @@ pub fn run() {
             app.manage(commands::UiErrorLimiter::default());
 
             let handle = app.handle();
+            #[cfg(windows)]
+            start_game_lifecycle(handle.clone(), &data_dir);
             overlay::create(handle, &ui, !start_hidden)?;
             tray::create(handle)?;
             hotkeys::apply(handle, &ui);
@@ -190,7 +197,7 @@ pub fn run() {
     };
     app.run(move |app, event| match event {
         RunEvent::ExitRequested { api, code, .. } => {
-            // 关掉主窗口不退出：BAX 常驻托盘，只有托盘菜单的“退出”才结束
+            // 关主窗口时保留托盘；托盘退出和随游戏退出都走显式退出流程。
             if code.is_none() {
                 api.prevent_exit();
             } else {
@@ -217,6 +224,8 @@ fn init_diag(data_dir: Option<&Path>, verbose: bool, hidden: bool) -> DiagHandle
     if verbose {
         config.level = DiagLevel::Verbose;
         config.level_forced = true;
+    } else if let Some(dir) = data_dir {
+        config.level = diag::saved_level(dir);
     }
     let webview = tauri::webview_version().unwrap_or_else(|err| format!("未知（{err}）"));
     config.extra = vec![
@@ -242,7 +251,9 @@ fn init_diag(data_dir: Option<&Path>, verbose: bool, hidden: bool) -> DiagHandle
 }
 
 fn locked_by(diag: &DiagHandle, verbose: bool) -> Option<String> {
-    if let Some(directives) = diag.env_directives() {
+    if diag.locked()
+        && let Some(directives) = diag.env_directives()
+    {
         return Some(format!("环境变量 {}={directives}", diag::ENV_VAR));
     }
     verbose.then(|| "启动参数 --verbose".to_owned())
@@ -257,15 +268,27 @@ fn apply_diag_setting(diag: &DiagHandle, ui: &BTreeMap<String, serde_json::Value
     diag.set_level(settings.level);
 }
 
-/// 把引擎的每份快照转发给所有窗口，并处理需要外壳动作的变化（提醒、快捷键与诊断设置）。
+/// 把引擎的每份快照转发给所有窗口，并处理提醒、快捷键与诊断档位变化。
 fn forward_snapshots(app: AppHandle, mut snapshots: watch::Receiver<Arc<Snapshot>>) {
+    let (mut last_alert, mut last_ui) = {
+        let first = snapshots.borrow_and_update();
+        (first.alert.as_ref().map_or(0, |a| a.seq), first.ui.clone())
+    };
     tauri::async_runtime::spawn(async move {
-        let (mut last_alert, mut last_ui) = {
-            let first = snapshots.borrow();
-            (first.alert.as_ref().map_or(0, |a| a.seq), first.ui.clone())
-        };
         while snapshots.changed().await.is_ok() {
             let snapshot = snapshots.borrow_and_update().clone();
+            if snapshot.ui.get(diag::SETTINGS_KEY) != last_ui.get(diag::SETTINGS_KEY) {
+                let state = app.state::<AppState>();
+                apply_diag_setting(&state.diag, &snapshot.ui);
+                state.update_status(&app, |status| {
+                    status.diag_dir = state
+                        .diag
+                        .dir()
+                        .map(|dir| dir.display().to_string())
+                        .unwrap_or_default();
+                    status.diag_error = state.diag.file_error();
+                });
+            }
             if let Err(err) = app.emit(SNAPSHOT_EVENT, &*snapshot) {
                 tracing::warn!(error = %err, "转发快照失败");
             }
@@ -280,11 +303,46 @@ fn forward_snapshots(app: AppHandle, mut snapshots: watch::Receiver<Arc<Snapshot
                 if snapshot.ui.get(hotkeys::SETTINGS_KEY) != last_ui.get(hotkeys::SETTINGS_KEY) {
                     hotkeys::apply(&app, &snapshot.ui);
                 }
-                if snapshot.ui.get(diag::SETTINGS_KEY) != last_ui.get(diag::SETTINGS_KEY) {
-                    apply_diag_setting(&app.state::<AppState>().diag, &snapshot.ui);
-                }
                 last_ui = snapshot.ui.clone();
             }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn start_game_lifecycle(app: AppHandle, dir: &Path) {
+    use crate::game_watch::{GAME_STARTED, POLL, Registration};
+    if let Err(error) = Registration::new(dir).and_then(|registration| {
+        if registration.enabled()? {
+            registration.launch_watcher()?;
+        }
+        Ok(())
+    }) {
+        tracing::warn!(%error, "无法恢复游戏启动监听");
+    }
+    let mut observed_game = std::env::args().any(|arg| arg == GAME_STARTED);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let state = app.state::<AppState>();
+            let enabled = state
+                .engine
+                .snapshot()
+                .ui
+                .get("ui.gameLifecycle")
+                .and_then(|v| v.get("exitWithGame"))
+                .and_then(|v| v.as_bool())
+                == Some(true);
+            if !enabled {
+                observed_game = false;
+            } else if let Ok(running) = crate::win32::running_apps() {
+                if observed_game && !running.game {
+                    tracing::info!("游戏已退出，关闭 BAX");
+                    app.exit(0);
+                    return;
+                }
+                observed_game = running.game;
+            }
+            tokio::time::sleep(POLL).await;
         }
     });
 }

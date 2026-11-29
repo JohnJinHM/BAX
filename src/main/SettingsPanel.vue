@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
 import {
   type Appearance,
@@ -36,6 +36,28 @@ async function checkSources() {
 }
 const snapshot = useSnapshot();
 const status = useAppStatus();
+const gameLifecycle = useSetting(snapshot, "ui.gameLifecycle");
+const gameAutostart = ref(false);
+const autostartBusy = ref(true);
+const lifecycleError = ref("");
+onMounted(async () => {
+  try { gameAutostart.value = await commands.getGameAutostart(); }
+  catch (error) { lifecycleError.value = errorText(error); }
+  finally { autostartBusy.value = false; }
+});
+async function changeAutostart(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const enabled = input.checked;
+  autostartBusy.value = true;
+  lifecycleError.value = "";
+  try {
+    await commands.setGameAutostart(enabled);
+    gameAutostart.value = enabled;
+  } catch (error) {
+    input.checked = gameAutostart.value;
+    lifecycleError.value = errorText(error);
+  } finally { autostartBusy.value = false; }
+}
 const update = computed(() => status.value?.update);
 const updateBusy = computed(() => ["checking", "downloading", "installing"].includes(update.value?.state ?? ""));
 const matchActive = computed(() => snapshot.value?.current != null && snapshot.value.current.phase !== "ended" && snapshot.value.current.connection !== "disconnected");
@@ -164,6 +186,11 @@ const saveHotkeys = () =>
 // ---------------------------------------------------------------- 诊断
 
 const diag = useSetting(snapshot, "ui.diag");
+const diagLevels = [
+  { level: "off", label: "关闭" },
+  { level: "standard", label: "标准" },
+  { level: "verbose", label: "详细（复现问题时打开）" },
+] as const;
 const setDiagLevel = (level: DiagSettings["level"]) =>
   run(() => saveSetting(diag.value, "ui.diag", { level }));
 
@@ -212,6 +239,20 @@ async function exportDiag() {
     <p v-if="update.version && matchActive && update.canInstall" class="hint">本场比赛结束后可安装更新。</p>
     <p v-if="updateError" class="error" role="alert">{{ updateError }}</p>
     <details v-if="update.notes"><summary>版本说明</summary><p class="release-notes">{{ update.notes }}</p></details>
+  </section>
+  <section class="card">
+    <h2>随游戏启动与退出</h2>
+    <label class="row">
+      <input type="checkbox" :checked="gameAutostart" :disabled="autostartBusy" @change="changeAutostart" />
+      启动 Broken Arrow 时打开 BAX
+    </label>
+    <p class="hint">开启后，Windows 登录时会运行轻量监听程序。游戏期间手动退出 BAX 后，下次启动游戏时再打开。</p>
+    <label class="row">
+      <input type="checkbox" :checked="gameLifecycle.exitWithGame" :disabled="!snapshot"
+        @change="run(() => saveSetting(gameLifecycle, 'ui.gameLifecycle', { exitWithGame: ($event.target as HTMLInputElement).checked }))" />
+      退出 Broken Arrow 时关闭 BAX
+    </label>
+    <p v-if="lifecycleError" role="alert" class="error">{{ lifecycleError }}</p>
   </section>
   <section v-if="status?.ocrSupported" class="card">
     <h2>赛前玩家识别</h2>
@@ -427,27 +468,14 @@ async function exportDiag() {
         <span class="path">{{ status?.diagDir || "未写入" }}</span>
         <button :disabled="!status?.diagDir" @click="run(() => commands.openDiagDir(), '已打开')">打开目录</button>
       </div>
-      <label>详细程度</label>
-      <div class="row">
-        <label class="check">
-          <input
-            type="radio"
-            name="diag-level"
-            :checked="diag.level === 'standard'"
-            :disabled="!!status?.diagLockedBy"
-            @change="setDiagLevel('standard')"
-          />
-          标准
-        </label>
-        <label class="check">
-          <input
-            type="radio"
-            name="diag-level"
-            :checked="diag.level === 'verbose'"
-            :disabled="!!status?.diagLockedBy"
-            @change="setDiagLevel('verbose')"
-          />
-          详细（复现问题时打开）
+      <label id="diag-level-label">记录档位</label>
+      <div class="row" role="radiogroup" aria-labelledby="diag-level-label">
+        <label v-for="option in diagLevels" :key="option.level" class="check">
+          <input type="radio" name="diag-level"
+            :checked="!status?.diagLockedBy && diag.level === option.level"
+            :disabled="!status || !snapshot || !!status.diagLockedBy"
+            @change="setDiagLevel(option.level)" />
+          {{ option.label }}
         </label>
       </div>
     </div>

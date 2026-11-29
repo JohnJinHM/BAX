@@ -286,6 +286,18 @@ pub struct Store {
 }
 
 impl Store {
+    /// 在启动诊断等基础服务前读取设置，不创建或迁移数据库。
+    pub fn read_saved_setting<T: DeserializeOwned>(path: &Path, key: &str) -> Result<Option<T>> {
+        if !path.try_exists().map_err(|source| StoreError::Io {
+            path: path.into(),
+            source,
+        })? {
+            return Ok(None);
+        }
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Store { conn }.setting(key)
+    }
+
     /// 打开长期库，必要时建库或迁移结构。迁移已有数据之前会在旁边留一份备份。
     pub fn open(path: &Path) -> Result<Store> {
         Self::open_at(Some(path))

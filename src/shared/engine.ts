@@ -88,6 +88,8 @@ export interface SourceCheck {
 }
 
 export const commands = {
+  getGameAutostart: () => invoke<boolean>("get_game_autostart"),
+  setGameAutostart: (enabled: boolean) => invoke<void>("set_game_autostart", { enabled }),
   checkDataSources: () => invoke<SourceCheck[]>("check_data_sources"),
   checkUpdate: () => invoke<void>("check_update"),
   installUpdate: () => invoke<void>("install_update"),

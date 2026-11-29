@@ -60,6 +60,8 @@ try {
     $buildProfile = if ($Mode -eq 'Dev') { 'debug' } else { 'release' }
     $output = Join-Path $env:CARGO_TARGET_DIR $buildProfile
     $exe = Join-Path $output 'bax-app.exe'
+    $watcher = Join-Path $output 'bax-game-watch.exe'
+    if (-not (Test-Path -LiteralPath $watcher -PathType Leaf)) { throw "未找到游戏监听程序：$watcher" }
     if (-not (Test-Path -LiteralPath $exe)) { throw "未找到程序：$exe" }
     if ($Edition -eq 'Full') {
         # --no-bundle 不保证刷新已有资源，必须显式替换旧 Python/原生工作进程。
@@ -107,7 +109,7 @@ try {
             $name = "BAX-$($Edition)_$($version)_x64-portable"
             $package = Join-Path $stage $name
             New-Item -ItemType Directory -Force $package | Out-Null
-            Copy-Item -LiteralPath $exe -Destination $package
+            Copy-Item -LiteralPath $exe, $watcher -Destination $package
             if ($Edition -eq 'Full') {
                 Copy-Item -LiteralPath (Join-Path $output 'ocr-runtime') -Destination $package -Recurse
             }

@@ -301,6 +301,7 @@ impl Session {
             last_summary: Instant::now(),
         };
         session.start_log_thread(log_dir);
+        session.publish();
         session
     }
 
@@ -312,7 +313,6 @@ impl Session {
             self_known = self.self_hint.is_some(),
             "对局会话启动"
         );
-        self.publish();
         let (ocr_tx, mut ocr_rx) = mpsc::channel(4);
         #[cfg(feature = "ocr")]
         let ocr_task = self.config.ocr_runtime.clone().map(|root| {

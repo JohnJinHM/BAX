@@ -60,6 +60,8 @@ npm run bindings                  # Rust 一侧改了快照类型之后，重新
 
 `bax-app.exe --hidden` 启动时不显示悬浮窗，只有托盘图标。数据目录与命令行工具相同，也可以用 `BAX_DATA_DIR` 指定。
 
+“设置 → 随游戏启动与退出”提供两个独立选项。自动启动会将同目录的 `bax-game-watch.exe` 注册到当前用户的 Windows 登录启动项，沿用当前数据目录。监听程序每两秒检查当前会话，每次游戏启动最多打开一次 BAX。自动退出会在观测到游戏进程结束时退出 BAX。
+
 提供给用户直接运行的 Debug 版必须通过 `scripts/build.ps1 -Mode Dev` 构建。直接 `cargo build -p bax-app` 会生成依赖 `localhost:1420` 的开发程序；前端资源和独立启动要求见[打包指南](packaging.md#热更新开发)。
 
 ### 诊断日志
@@ -68,6 +70,7 @@ npm run bindings                  # Rust 一侧改了快照类型之后，重新
 
 | 想要 | 做法 |
 |---|---|
+| 停止记录 | 在设置的“诊断”中选“关闭”。下次启动也生效，已有日志仍可导出。 |
 | 看请求、事件等细节 | 主窗口“设置·诊断”选“详细”，立即生效；或者用 `bax-app.exe --verbose` 启动 |
 | 只看某个模块，或者开到 trace | `$env:BAX_LOG = "warn,bax_engine::session=trace"`，再启动；设了这个变量后界面上的档位不能改 |
 | 跟踪正在写的文件 | `Get-Content -Wait -Encoding utf8 <文件>` |

@@ -6,17 +6,6 @@
 // 发布版不弹出控制台窗口
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
-mod commands;
-mod hotkeys;
-mod overlay;
-mod placement;
-mod snap;
-mod tray;
-mod updater;
-#[cfg(windows)]
-mod win32;
-
 fn main() {
-    app::run();
+    bax_app::run();
 }

@@ -8,7 +8,7 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -121,15 +121,21 @@ impl Drop for Sink {
 }
 
 /// 交给 `tracing_subscriber::fmt` 的写入端：每条记录取一个 [`EventWriter`]，写完时整行发出。
-#[derive(Debug, Clone)]
-pub(crate) struct SinkWriter(pub Arc<Sink>);
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SinkWriter(pub Arc<OnceLock<Arc<Sink>>>);
+
+impl SinkWriter {
+    pub(crate) fn active(&self) -> Option<&Sink> {
+        self.0.get().map(Arc::as_ref)
+    }
+}
 
 impl<'a> MakeWriter<'a> for SinkWriter {
     type Writer = EventWriter<'a>;
 
     fn make_writer(&'a self) -> Self::Writer {
         EventWriter {
-            sink: &self.0,
+            sink: self.active(),
             buf: Vec::new(),
         }
     }
@@ -137,7 +143,7 @@ impl<'a> MakeWriter<'a> for SinkWriter {
 
 #[derive(Debug)]
 pub(crate) struct EventWriter<'a> {
-    sink: &'a Sink,
+    sink: Option<&'a Sink>,
     buf: Vec<u8>,
 }
 
@@ -154,8 +160,10 @@ impl Write for EventWriter<'_> {
 
 impl Drop for EventWriter<'_> {
     fn drop(&mut self) {
-        if !self.buf.is_empty() {
-            self.sink.send(std::mem::take(&mut self.buf));
+        if !self.buf.is_empty()
+            && let Some(sink) = &self.sink
+        {
+            sink.send(std::mem::take(&mut self.buf));
         }
     }
 }
@@ -297,7 +305,7 @@ mod tests {
             Limits::default(),
         )
         .expect("启动");
-        let writer = SinkWriter(Arc::clone(&sink));
+        let writer = SinkWriter(Arc::new(OnceLock::from(Arc::clone(&sink))));
         line(&writer, "第一行\n");
         line(&writer, "第二行\n");
         sink.flush(Duration::from_secs(5));
@@ -315,7 +323,7 @@ mod tests {
         };
         let sink =
             Sink::start(dir.path(), "run".to_owned(), vec!["头".to_owned()], limits).expect("启动");
-        let writer = SinkWriter(Arc::clone(&sink));
+        let writer = SinkWriter(Arc::new(OnceLock::from(Arc::clone(&sink))));
         for i in 0..6 {
             line(&writer, &format!("line {i} 0123456789\n"));
         }
@@ -342,7 +350,7 @@ mod tests {
             max_files: 3,
         };
         let sink = Sink::start(dir.path(), "run".to_owned(), Vec::new(), limits).expect("启动");
-        let writer = SinkWriter(Arc::clone(&sink));
+        let writer = SinkWriter(Arc::new(OnceLock::from(Arc::clone(&sink))));
         for i in 0..10 {
             line(&writer, &format!("line {i} 0123456789\n"));
         }

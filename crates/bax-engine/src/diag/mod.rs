@@ -12,7 +12,7 @@ mod sink;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,7 @@ pub fn diag_dir(data_dir: &Path) -> PathBuf {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DiagLevel {
+    Off,
     /// 生命周期与状态变化。
     #[default]
     Standard,
@@ -59,6 +60,7 @@ impl DiagLevel {
     /// 对应的过滤规则。所有 BAX 的 target 都以 `bax` 开头，`EnvFilter` 按前缀匹配。
     pub fn directives(self) -> &'static str {
         match self {
+            DiagLevel::Off => "off",
             DiagLevel::Standard => "warn,bax=info,bax_ui=warn",
             DiagLevel::Verbose => "warn,bax=debug",
         }
@@ -66,6 +68,7 @@ impl DiagLevel {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            DiagLevel::Off => "off",
             DiagLevel::Standard => "standard",
             DiagLevel::Verbose => "verbose",
         }
@@ -77,6 +80,17 @@ impl DiagLevel {
 #[serde(rename_all = "camelCase", default)]
 pub struct DiagSettings {
     pub level: DiagLevel,
+}
+
+/// 必须在建立日志文件之前读到关闭选项。已有数据库暂时不可读时，先保持静默。
+pub fn saved_level(data_dir: &Path) -> DiagLevel {
+    match bax_store::Store::read_saved_setting::<DiagSettings>(
+        &crate::store_path(data_dir),
+        SETTINGS_KEY,
+    ) {
+        Ok(settings) => settings.unwrap_or_default().level,
+        Err(_) => DiagLevel::Off,
+    }
 }
 
 /// 标准错误的输出方式。
@@ -135,9 +149,9 @@ pub struct DiagHandle {
     /// 档位由 `BAX_LOG` 或启动参数决定，界面上的设置不生效。
     locked: bool,
     env_directives: Option<String>,
-    sink: Option<Arc<Sink>>,
-    dir: Option<PathBuf>,
-    file_error: Option<String>,
+    sink: SinkWriter,
+    config: DiagConfig,
+    file_error: Mutex<Option<String>>,
 }
 
 impl DiagHandle {
@@ -152,6 +166,9 @@ impl DiagHandle {
         if *current == level {
             return true;
         }
+        if level != DiagLevel::Off {
+            self.start_file(level);
+        }
         for handle in &self.filters {
             if let Err(err) = handle.reload(EnvFilter::new(level.directives())) {
                 tracing::warn!(target: "bax_engine::diag", error = %err, "切换诊断档位失败");
@@ -159,6 +176,9 @@ impl DiagHandle {
             }
         }
         *current = level;
+        if level == DiagLevel::Off {
+            self.flush();
+        }
         tracing::info!(target: "bax_engine::diag", level = level.as_str(), "诊断档位已切换");
         true
     }
@@ -177,24 +197,49 @@ impl DiagHandle {
         self.env_directives.as_deref()
     }
 
-    /// 诊断日志目录；不写文件时为 `None`。
+    /// 已有的日志目录；关闭记录后仍可打开和导出历史文件。
     pub fn dir(&self) -> Option<&Path> {
-        self.dir.as_deref()
+        self.config.file_dir.as_deref().filter(|dir| dir.is_dir())
     }
 
     /// 正在写的文件。
     pub fn current_file(&self) -> Option<PathBuf> {
-        self.sink.as_ref().map(|s| s.current_file())
+        self.sink.active().map(|s| s.current_file())
     }
 
     /// 打不开诊断日志文件时的原因。
-    pub fn file_error(&self) -> Option<&str> {
-        self.file_error.as_deref()
+    pub fn file_error(&self) -> Option<String> {
+        self.file_error.lock().ok()?.clone()
+    }
+
+    fn start_file(&self, level: DiagLevel) {
+        let Some(dir) = self.config.file_dir.as_deref() else {
+            return;
+        };
+        if self.sink.active().is_some() {
+            return;
+        }
+        let mut config = self.config.clone();
+        config.level = level;
+        let started = Sink::start(
+            dir,
+            run_name(&config.program),
+            header(&config, self.env_directives()),
+            config.limits,
+        );
+        let mut error = self.file_error.lock().expect("诊断目录状态");
+        match started {
+            Ok(sink) => {
+                let _ = self.sink.0.set(sink);
+                *error = None;
+            }
+            Err(err) => *error = Some(format!("无法写入诊断日志目录 {}：{err}", dir.display())),
+        }
     }
 
     /// 把已经产生的记录写到磁盘。导出之前和退出之前调用。
     pub fn flush(&self) {
-        if let Some(sink) = &self.sink {
+        if let Some(sink) = self.sink.active() {
             sink.flush(FLUSH_TIMEOUT);
         }
     }
@@ -233,31 +278,18 @@ pub fn build(config: DiagConfig) -> (impl Subscriber + Send + Sync + 'static, Di
     let mut layers: Vec<Box<dyn Layer<Registry> + Send + Sync>> = Vec::new();
     let mut filters = Vec::new();
 
-    let mut sink = None;
-    let mut file_error = None;
-    if let Some(dir) = &config.file_dir {
-        let run = run_name(&config.program);
-        match Sink::start(
-            dir,
-            run,
-            header(&config, env_directives.as_deref()),
-            config.limits,
-        ) {
-            Ok(started) => {
-                let (filter, handle) = reload::Layer::new(level_filter(config.level));
-                filters.push(handle);
-                layers.push(
-                    tracing_subscriber::fmt::layer()
-                        .with_ansi(false)
-                        .with_timer(LocalTime)
-                        .with_writer(SinkWriter(Arc::clone(&started)))
-                        .with_filter(filter)
-                        .boxed(),
-                );
-                sink = Some(started);
-            }
-            Err(err) => file_error = Some(format!("无法写入诊断日志目录 {}：{err}", dir.display())),
-        }
+    let sink = SinkWriter::default();
+    if config.file_dir.is_some() {
+        let (filter, handle) = reload::Layer::new(level_filter(config.level));
+        filters.push(handle);
+        layers.push(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_timer(LocalTime)
+                .with_writer(sink.clone())
+                .with_filter(filter)
+                .boxed(),
+        );
     }
 
     match config.stderr {
@@ -293,9 +325,12 @@ pub fn build(config: DiagConfig) -> (impl Subscriber + Send + Sync + 'static, Di
         locked,
         env_directives,
         sink,
-        dir: config.file_dir,
-        file_error,
+        config,
+        file_error: Mutex::default(),
     };
+    if handle.config.level != DiagLevel::Off || env_filter.is_some() {
+        handle.start_file(handle.config.level);
+    }
     (subscriber, handle)
 }
 
@@ -383,7 +418,7 @@ impl FormatTime for LocalTime {
 }
 
 /// panic 时写一条 error，等写线程刷盘，再交给原来的钩子。
-fn install_panic_hook(sink: Option<Arc<Sink>>) {
+fn install_panic_hook(sink: SinkWriter) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
@@ -405,7 +440,7 @@ fn install_panic_hook(sink: Option<Arc<Sink>>) {
         } else {
             tracing::error!(target: "bax_engine::diag", thread = %thread, location = %location, "程序崩溃：{message}");
         }
-        if let Some(sink) = &sink {
+        if let Some(sink) = sink.active() {
             sink.flush(FLUSH_TIMEOUT);
         }
         previous(info);
@@ -495,6 +530,48 @@ mod tests {
         assert!(handle.locked());
         assert!(!handle.set_level(DiagLevel::Standard));
         assert_eq!(handle.level(), DiagLevel::Verbose);
+    }
+
+    #[test]
+    fn saved_off_creates_no_file_and_recording_can_resume() {
+        let data = tempfile::tempdir().expect("数据目录");
+        assert_eq!(saved_level(data.path()), DiagLevel::Standard);
+        let path = crate::store_path(data.path());
+        assert!(!path.exists());
+        let mut store = bax_store::Store::open(&path).expect("建库");
+        store
+            .set_setting(
+                SETTINGS_KEY,
+                &DiagSettings {
+                    level: DiagLevel::Off,
+                },
+            )
+            .expect("保存");
+        let mut config = DiagConfig::new("unit");
+        let dir = diag_dir(data.path());
+        config.file_dir = Some(dir.clone());
+        config.level = saved_level(data.path());
+        assert_eq!(config.level, DiagLevel::Off);
+        let (subscriber, handle) = build(config);
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::error!(target: "bax_app", "静默启动");
+            handle.flush();
+            assert!(!dir.exists());
+            assert!(handle.set_level(DiagLevel::Standard));
+            tracing::info!(target: "bax_app", "恢复记录");
+            assert!(handle.set_level(DiagLevel::Off));
+            let file = handle.current_file().expect("已有日志");
+            let before = std::fs::read(&file).expect("读取");
+            tracing::error!(target: "bax_ui", "静默期间");
+            handle.flush();
+            assert_eq!(std::fs::read(&file).expect("读取"), before);
+            assert!(handle.set_level(DiagLevel::Verbose));
+            tracing::debug!(target: "bax_app", "详细记录");
+            handle.flush();
+            let text = std::fs::read_to_string(file).expect("读取");
+            assert!(text.contains("恢复记录") && text.contains("详细记录"));
+            assert!(!text.contains("静默"));
+        });
     }
 
     #[test]

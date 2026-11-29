@@ -171,6 +171,44 @@ pub async fn set_ui_setting(
 }
 
 #[tauri::command]
+pub fn get_game_autostart() -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        game_registration()?
+            .enabled()
+            .map_err(|err| err.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
+#[cfg(windows)]
+fn game_registration() -> Result<crate::game_watch::Registration, String> {
+    let dir = bax_engine::default_data_dir().ok_or("找不到 BAX 数据目录")?;
+    crate::game_watch::Registration::new(&dir).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub fn set_game_autostart(window: Window, enabled: bool) -> CommandResult {
+    if window.label() != crate::app::MAIN_LABEL {
+        return Err("请在主窗口设置页操作".into());
+    }
+    #[cfg(windows)]
+    {
+        game_registration()?
+            .set_enabled(enabled)
+            .map_err(|err| format!("无法更新游戏启动监听：{err}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("随游戏启动需要 Windows".into())
+    }
+}
+
+#[tauri::command]
 pub fn set_overlay_locked(app: AppHandle, locked: bool) -> CommandResult {
     overlay::set_locked(&app, locked, "界面").map_err(|e| e.to_string())
 }

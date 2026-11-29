@@ -98,6 +98,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   mockIPC((cmd, args) => {
     switch (cmd) {
+      case "get_game_autostart": return localStorage.getItem("bax.dev.gameAutostart") === "true";
+      case "set_game_autostart":
+        localStorage.setItem("bax.dev.gameAutostart", String((args as { enabled: boolean }).enabled));
+        return null;
       case "pick_log_dir":
         return previewLogDir;
       case "set_log_dir": {

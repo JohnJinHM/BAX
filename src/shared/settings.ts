@@ -41,13 +41,14 @@ export interface Hotkeys {
 
 export interface DiagSettings {
   /** 诊断档位：standard 记录生命周期与状态变化，verbose 再加上每次请求与每个事件 */
-  level: "standard" | "verbose";
+  level: "off" | "standard" | "verbose";
 }
 
 /** 皮肤与个人调整，字段见 appearance.ts；读出来以后先用 normalizeAppearance 整理 */
 export type SkinSettings = Appearance;
 
 interface Settings {
+  "ui.gameLifecycle": { exitWithGame: boolean };
   "ui.radarBaselines": Record<string, number>;
   "ui.skin": SkinSettings;
   "ui.sortie": { height: number; playersHeight: number };
@@ -59,6 +60,7 @@ interface Settings {
 }
 
 export const defaults: Settings = {
+  "ui.gameLifecycle": { exitWithGame: false },
   "ui.radarBaselines": {},
   "ui.skin": defaultAppearance,
   "ui.sortie": { height: 600, playersHeight: 400 },

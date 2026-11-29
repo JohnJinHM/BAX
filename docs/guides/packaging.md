@@ -29,7 +29,7 @@ pwsh -File scripts/build.ps1 -Mode Installer -Edition Full
 
 Full 使用默认 `target`；Lite 位于 `target/editions/lite`，文件名使用 `BAX-Lite`。Portable 和 Installer 共用各自版本的 Release 编译缓存。`CARGO_TARGET_DIR` 可指定输出根目录，Full 直接使用该目录，Lite 在其下追加 `editions/lite`；结束后恢复环境变量及工作目录。
 
-Full 的 `bax-app.exe` 必须与旁边的 `ocr-runtime/` 一起复制，包含原生工作进程、运行库、两个模型和许可证。Lite 不读取或构建 OCR 产物。
+复制 Debug 或便携版时，将 `bax-game-watch.exe` 与 `bax-app.exe` 放在同一目录，供“随游戏启动”使用。Full 还需要同目录的 `ocr-runtime/`，其中包含原生工作进程、运行库、两个模型和许可证。
 
 Full 在所有模式下显式替换输出目录的 `ocr-runtime/`，逐文件校验 SHA-256，并从输出目录运行模型及协议自检。不能依赖 Tauri 的 `--no-bundle` 更新已有资源：旧目录可能残留 Python 工作进程。引擎要求原生工作进程协议版本 1，不兼容时会提示重新构建或安装 Full。
 
@@ -57,7 +57,7 @@ pwsh -File scripts/build-ocr-native.ps1 -SkipDownload # 已有缓存，禁止下
 
 ## Portable 使用方法
 
-ZIP 内有一层版本目录，包含 `bax-app.exe`、`start.cmd`、使用说明和许可证；Full 另外含 `ocr-runtime/`。解压到可写目录后，通过 **start.cmd** 启动，BAX 的数据库、设置和诊断日志写入启动器旁边的 `data/`。支持从其他工作目录启动，也支持包含空格、中文的解压路径。
+ZIP 内有一层版本目录，包含 `bax-app.exe`、`bax-game-watch.exe`、`start.cmd`、使用说明和许可证；Full 另外含 `ocr-runtime/`。解压到可写目录后，通过 **start.cmd** 启动，BAX 的数据库、设置和诊断日志写入启动器旁边的 `data/`。支持从其他工作目录启动，也支持包含空格、中文的解压路径。
 
 直接双击 EXE 仍使用 `BAX_DATA_DIR` 或默认 `%LOCALAPPDATA%\BAX`。ZIP 不包含已有用户数据；更新时退出 BAX，保留旧 `data/` 并复制到新版本目录。构建仅打包程序与资源，不扫描或覆盖用户解压后的目录。
 

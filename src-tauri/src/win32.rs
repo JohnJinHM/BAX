@@ -16,12 +16,19 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
+use std::io;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
 use windows_sys::Win32::System::Diagnostics::Debug::Beep;
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
@@ -31,6 +38,77 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
+/// 成功创建者持有句柄直到退出，系统在进程结束时释放它。
+pub fn single_watcher(name: &str) -> io::Result<Option<OwnedHandle>> {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+    // SAFETY: 名字以 NUL 结尾，成功返回的句柄只移交给 OwnedHandle 一次。
+    unsafe {
+        let raw = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let exists = GetLastError() == ERROR_ALREADY_EXISTS;
+        let handle = OwnedHandle::from_raw_handle(raw);
+        Ok((!exists).then_some(handle))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct RunningApps {
+    pub game: bool,
+    pub bax: bool,
+}
+
+/// 只匹配当前登录会话的可执行文件名，最小化游戏仍然算运行中。
+pub fn running_apps() -> io::Result<RunningApps> {
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
+    // SAFETY: 系统快照由 OwnedHandle 关闭，entry 的大小和输出指针按 ToolHelp 约定初始化。
+    unsafe {
+        let raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let _snapshot = OwnedHandle::from_raw_handle(raw);
+        let mut session = 0;
+        if ProcessIdToSessionId(std::process::id(), &mut session) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of_val(&entry) as u32;
+        let mut found = RunningApps::default();
+        let mut available = Process32FirstW(raw, &mut entry);
+        while available != 0 {
+            let len = entry
+                .szExeFile
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(entry.szExeFile.len());
+
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            let game = ["BrokenArrow.exe", "Broken_Arrow.exe", "Broken Arrow.exe"]
+                .iter()
+                .any(|candidate| name.eq_ignore_ascii_case(candidate));
+            let bax = name.eq_ignore_ascii_case("bax-app.exe");
+            let mut owner = 0;
+            if (game || bax)
+                && ProcessIdToSessionId(entry.th32ProcessID, &mut owner) != 0
+                && owner == session
+            {
+                found.game |= game;
+                found.bax |= bax;
+            }
+            available = Process32NextW(raw, &mut entry);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_NO_MORE_FILES as i32) {
+            Ok(found)
+        } else {
+            Err(error)
+        }
+    }
+}
 /// 在 WM_MOVE 与 WM_SIZE 相继送达时，tao 缓存的最大化标志可能仍是旧值。
 pub fn layout_flags(hwnd: HWND) -> (bool, bool) {
     // SAFETY: 调用方传入存活的窗口句柄，两项查询都不修改窗口。
