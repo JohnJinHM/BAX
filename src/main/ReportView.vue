@@ -14,6 +14,7 @@ import {
   count,
   mmss,
   rating,
+  ratio,
   teamNames,
   unitClassNames,
 } from "../shared/format";
@@ -383,6 +384,28 @@ function pendingText(row: HistoryRow | null | undefined): string {
               <div><dt>占点</dt><dd class="num">{{ count(t.objectives) }}</dd></div>
               <div><dt>补给消耗</dt><dd class="num">{{ count(t.supplyConsumed) }} kg</dd></div>
             </dl>
+            <table v-if="t.players" class="team-stats" :aria-label="`${teamLabel(team)}玩家战绩`">
+              <thead>
+                <tr>
+                  <th scope="col" class="left">玩家</th>
+                  <th scope="col">摧毁分</th>
+                  <th scope="col">损失分</th>
+                  <th scope="col" title="摧毁分 ÷ 损失分">K/D</th>
+                  <th scope="col">占点</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in players.filter(p => p.team === team)" :key="p.id" :class="{ self: p.id === (perspectiveId ?? view.selfId) }">
+                  <th scope="row" class="left">
+                    <a class="name" href="#" :title="name(p)" @click.prevent="openPlayer(p.id)">{{ name(p) }}</a>
+                  </th>
+                  <td class="num">{{ count(p.destructionScore) }}</td>
+                  <td class="num">{{ count(p.lossesScore) }}</td>
+                  <td class="num">{{ ratio(p.destructionScore != null && p.lossesScore != null && p.lossesScore > 0 ? p.destructionScore / p.lossesScore : null) }}</td>
+                  <td class="num">{{ count(p.objectives) }}</td>
+                </tr>
+              </tbody>
+            </table>
           </template>
         </div>
       </div>
@@ -549,7 +572,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
 
 .teams {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(320px * var(--bax-font-scale))), 1fr));
   gap: calc(12px * var(--bax-density));
   margin-top: calc(16px * var(--bax-density));
 }
@@ -584,6 +607,39 @@ function pendingText(row: HistoryRow | null | undefined): string {
 .figures dd {
   margin: 0;
   font-weight: 600;
+}
+
+.team-stats {
+  margin-top: calc(12px * var(--bax-density));
+  border-top: 1px solid var(--bax-border);
+  table-layout: fixed;
+}
+
+.team-stats thead th:first-child {
+  width: 36%;
+}
+
+.team-stats :is(th, td) {
+  padding-inline: 0 0.6em;
+}
+
+.team-stats :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.team-stats tbody th {
+  color: var(--bax-fg);
+  font: inherit;
+}
+
+.team-stats .name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-stats tbody tr:last-child > * {
+  border-bottom: 0;
 }
 
 table {
