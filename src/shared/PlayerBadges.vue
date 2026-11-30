@@ -5,10 +5,10 @@ import type { RosterRow } from "./roster";
 
 const props = defineProps<{ row: Pick<RosterRow, "labels" | "traceCount" | "profile"> }>();
 const names: Record<string, string> = {
-  作: "作者", 挂: "出兵分超限", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
+  作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵或冷却异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
   小: "疑似小号", 空: "固定翼补给占比", 车: "疑似组排",
 };
-const order = "作挂标远效小空车";
+const order = "作挂疑标远效小空车";
 const badges = computed(() => {
   const { labels, traceCount, profile } = props.row;
   const list = [...labels];

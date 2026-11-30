@@ -22,6 +22,7 @@
 
 mod clock;
 mod config;
+mod cooldowns;
 pub mod diag;
 mod engine;
 pub mod history;

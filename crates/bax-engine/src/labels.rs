@@ -34,6 +34,9 @@ pub(crate) struct Stats {
     jet_fuel: i64,
     class_known: bool,
     score: Option<f64>,
+    disconnected: bool,
+    transferred: bool,
+    cooldown: Option<crate::cooldowns::Hit>,
 }
 impl Facts {
     pub(crate) fn ranked(m: &MatchInfo, catalog: &HashMap<i64, UnitKind>) -> Option<Self> {
@@ -44,6 +47,8 @@ impl Facts {
         for (id, p) in m.players() {
             let mut s = Stats {
                 team: p.team(),
+                disconnected: p.deserter == Some(true),
+                transferred: !p.transferred_units.is_empty(),
                 spawns: p.unit_data.len(),
                 class_known: !p.unit_data.is_empty(),
                 score: p
@@ -85,6 +90,44 @@ impl Facts {
             start: m.start_time.filter(|t| *t > 0),
             map: crate::postmatch::map_name(m.map_id, None),
         })
+    }
+
+    pub(crate) fn local_disconnect(&mut self, id: PlayerId) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.disconnected = true;
+        }
+    }
+
+    pub(crate) fn apply_cooldowns(&mut self, hits: crate::cooldowns::Hits) {
+        for (id, hit) in hits {
+            let team = self.players.get(&id).and_then(|p| p.team);
+            if !self
+                .players
+                .values()
+                .any(|p| p.team == team && p.disconnected)
+                && let Some(p) = self.players.get_mut(&id)
+            {
+                p.cooldown = Some(hit);
+            }
+        }
+    }
+
+    fn score_caveat(&self, id: PlayerId, s: &Stats) -> Option<&'static str> {
+        if self
+            .players
+            .iter()
+            .any(|(mate, p)| *mate != id && p.team == s.team && p.disconnected)
+        {
+            Some("队友离场或断线")
+        } else if self
+            .players
+            .values()
+            .any(|p| p.team == s.team && p.transferred)
+        {
+            Some("同队有单位移交，可能短暂掉线")
+        } else {
+            None
+        }
     }
 
     fn excess(&self, s: &Stats) -> Option<String> {
@@ -226,6 +269,8 @@ pub(crate) fn evaluate(
         let mut eff = vec![];
         let mut jets = vec![];
         let mut scores = vec![];
+        let mut clean_score = false;
+        let mut cooldowns = vec![];
         for (i, mid) in history.matches.iter().enumerate() {
             let Some(f) = facts.get(mid).and_then(Option::as_ref) else {
                 continue;
@@ -234,7 +279,18 @@ pub(crate) fn evaluate(
                 continue;
             };
             if let Some(v) = f.excess(s) {
-                scores.push((f, v));
+                let note = f.score_caveat(id, s);
+                clean_score |= note.is_none();
+                scores.push((
+                    f,
+                    format!(
+                        "对局 {mid} · {v} · {}",
+                        note.unwrap_or("未见队友掉线或同队移交记录")
+                    ),
+                ));
+            }
+            if let Some(hit) = &s.cooldown {
+                cooldowns.push((f, format!("对局 {mid} · {}", hit.detail())));
             }
             if let Some(v) = f.remote(id, s) {
                 remote.push((f, v))
@@ -275,16 +331,30 @@ pub(crate) fn evaluate(
                 groups.entry(group).or_default().insert(*mid);
             }
         }
-        if !scores.is_empty() {
+        if !scores.is_empty() || !cooldowns.is_empty() {
+            let red = clean_score || cooldowns.len() >= 3;
+            let mut reasons = Vec::new();
+            if !scores.is_empty() {
+                let mut rule =
+                    String::from("出兵分超限：出兵分 − 退款分 × 80% 超过 1000 + 5 × 对局秒数。");
+                if !clean_score {
+                    rule.push_str("\n每场超限都伴随队友离场或同队移交。掉线可能提高队友收入，判定可能不准确；由于阈值较高，仍有较大改分嫌疑。");
+                }
+                reasons.push(with_games(&rule, scores));
+            }
+            if !cooldowns.is_empty() {
+                let rule = format!(
+                    "单位冷却超限：最近最多 15 场有效排位中有 {} 场。1–2 场标「疑」，3 场及以上标「挂」。每场列出提前最多的一次出动。",
+                    cooldowns.len()
+                );
+                reasons.push(with_games(&rule, cooldowns));
+            }
             add(
                 &mut out,
                 id,
-                "挂",
-                with_games(
-                    "净出兵分 = 出兵分 − 退款分 × 80%\n净出兵分超过 1000 ＋ 5 × 对局秒数时显示。",
-                    scores,
-                ),
-            )
+                if red { "挂" } else { "疑" },
+                reasons.join("\n\n"),
+            );
         }
         if remote.len() >= 3 {
             add(
@@ -418,7 +488,7 @@ mod tests {
         }
     }
     #[test]
-    fn evidence_lists_every_hit_in_date_order_without_match_ids() {
+    fn evidence_lists_every_hit_in_date_order_and_identifies_score_cases() {
         let ids = (810001..=810005).map(MatchId).collect::<Vec<_>>();
         let facts = ids
             .iter()
@@ -461,7 +531,10 @@ mod tests {
             assert_eq!(rows.len(), if b.symbol == "空" { 3 } else { 5 });
             assert!(rows[0].contains("地图4"));
             assert!(rows[1].contains("地图3"));
-            assert!(ids.iter().all(|id| !b.detail.contains(&id.to_string())));
+            assert!(
+                ids.iter()
+                    .all(|id| b.detail.contains(&id.to_string()) == (b.symbol == "挂"))
+            );
         }
         let game = game();
         assert!(with_games("规则", vec![(&game, String::new())]).contains("日期未知  地图未知"));
@@ -523,6 +596,67 @@ mod tests {
         assert!(!result.contains_key(&PlayerId(3)));
     }
     #[test]
+    fn mixed_score_evidence_and_distinct_cd_games() {
+        let id = PlayerId(1);
+        let member = Member {
+            id,
+            side: None,
+            enemy: true,
+            recent: vec![],
+            name: "演示".into(),
+        };
+        let ids: Vec<_> = (1..=3).map(MatchId).collect();
+        let histories = [(
+            id,
+            History {
+                matches: ids.clone(),
+                first_three_known: true,
+            },
+        )]
+        .into();
+        let mut facts: BTreeMap<_, _> = ids.iter().map(|mid| (*mid, Some(game()))).collect();
+        let label = |facts: &BTreeMap<_, _>| {
+            evaluate(std::slice::from_ref(&member), &histories, facts)[&id][0].clone()
+        };
+        for f in facts.values_mut().flatten() {
+            f.players
+                .get_mut(&PlayerId(2))
+                .expect("valid test fixture")
+                .transferred = true;
+        }
+        assert_eq!(label(&facts).symbol, "疑");
+        facts
+            .get_mut(&ids[1])
+            .expect("valid test fixture")
+            .as_mut()
+            .expect("valid test fixture")
+            .players
+            .get_mut(&PlayerId(2))
+            .expect("valid test fixture")
+            .transferred = false;
+        assert_eq!(label(&facts).symbol, "挂");
+        for f in facts.values_mut().flatten() {
+            f.players.get_mut(&id).expect("valid test fixture").score = Some(0.0);
+        }
+        for (i, mid) in ids.iter().enumerate() {
+            facts
+                .get_mut(mid)
+                .expect("valid test fixture")
+                .as_mut()
+                .expect("valid test fixture")
+                .players
+                .get_mut(&id)
+                .expect("valid test fixture")
+                .cooldown = Some(crate::cooldowns::Hit {
+                unit: 391,
+                capacity: 2,
+                spawn: 300,
+                earliest: 400,
+            });
+            assert_eq!(label(&facts).symbol, if i == 2 { "挂" } else { "疑" });
+        }
+    }
+    #[test]
     fn crowd_boundary_and_missing_team_stats_suppress_alerts() {
         let mut f = game();
         for id in 2..=5 {
@@ -544,3 +678,6 @@ mod tests {
         assert!(f.remote(PlayerId(1), &f.players[&PlayerId(1)]).is_none());
     }
 }
+
+#[cfg(test)]
+mod replay;
