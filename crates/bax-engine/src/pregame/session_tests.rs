@@ -11,7 +11,7 @@ fn setup(dir: &std::path::Path) -> Session {
         config,
         clock: Arc::new(crate::ManualClock::new(Timestamp::from_millis(1000))),
         store: Store::open_in_memory().expect("store"),
-        log_dir: Some(dir.to_owned()),
+        log_source: Some(LogSource::Directory(dir.to_owned())),
         self_hint: None,
         rules: vec![],
         ui: BTreeMap::new(),

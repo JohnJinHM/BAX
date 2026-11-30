@@ -37,7 +37,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
   const previewLogDir = fixtureSnapshot.log.dir;
   if (params.has("missingLog")) {
     fixtureSnapshot.current = null;
-    fixtureSnapshot.log = { searching: false, dir: null, file: null, ready: false, error: null };
+    fixtureSnapshot.log = { searching: false, dir: null, selectedFile: null, file: null, ready: false, error: null };
   }
   const saved = localStorage.getItem("bax.dev.ui");
   if (saved) fixtureSnapshot.ui = { ...fixtureSnapshot.ui, ...JSON.parse(saved) };
@@ -104,16 +104,36 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         return null;
       case "pick_log_dir":
         return previewLogDir;
-      case "set_log_dir": {
-        const { dir } = args as { dir: string | null };
-        const pending = { searching: dir == null, dir, file: null, ready: false, error: null };
+      case "pick_log_files":
+        return [`${previewLogDir}\\选中的日志.log`];
+      case "import_history": {
+        const count = (args as { files?: string[] }).files?.length ?? 3;
+        fixtureSnapshot.archive.seq++;
+        void emit("bax://snapshot", structuredClone(fixtureSnapshot));
+        return { files: count, matches: count, failed: 0 };
+      }
+      case "reveal_file_location":
+        return null;
+      case "open_match_report_file":
+        return `C:\\BAX\\match-reports\\fight_${(args as {id: number}).id}.json`;
+      case "locate_match_file": {
+        const { id } = args as { id: number };
+        return id === fixtureSnapshot.current?.matchId && fixtureSnapshot.log.file
+          ? { kind: "gameLog", path: fixtureSnapshot.log.file }
+          : { kind: "report", path: `C:\\BAX\\match-reports\\fight_${id}.json` };
+      }
+      case "set_log_dir":
+      case "set_log_file": {
+        const selectedFile = (args as { file?: string }).file ?? null;
+        const dir = selectedFile ? selectedFile.slice(0, selectedFile.lastIndexOf("\\")) : (args as { dir: string | null }).dir;
+        const pending = { searching: dir == null, dir, selectedFile, file: null, ready: false, error: null };
         fixtureSnapshot.log = pending;
         fixtureSnapshot.revision++;
         void emit("bax://snapshot", structuredClone(fixtureSnapshot));
         window.setTimeout(() => {
           if (fixtureSnapshot.log !== pending) return;
           const found = dir ?? previewLogDir;
-          fixtureSnapshot.log = { searching: false, dir: found, file: found ? "Gamelog__preview.log" : null, ready: !!found, error: null };
+          fixtureSnapshot.log = { searching: false, dir: found, selectedFile, file: selectedFile ?? (found ? "Gamelog__preview.log" : null), ready: !!found, error: null };
           fixtureSnapshot.revision++;
           void emit("bax://snapshot", structuredClone(fixtureSnapshot));
         }, 300);
@@ -125,6 +145,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         return new Promise(resolve => setTimeout(() => resolve([
           { name: "主源 · 玩家资料", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
           { name: "主源 · 战报样本", available: true, message: "预览样本：查询成功", latencyMs: 240, checkedAt: Math.floor(Date.now() / 1000) },
+          { name: "主源 · 近期对局", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
           ...["社区标记", "昵称搜索", "单位目录"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "预览样本：HTTP 404", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
         ]), 900));
       case "get_snapshot":
@@ -170,7 +191,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
             relation: player?.matches.find(row => row.matchId === m.matchId)?.relation ?? null,
             playedTogether: id !== fixtureSnapshot.selfId && !!player?.matches.some(row => row.matchId === m.matchId),
             mode:reportMode, matchId:m.matchId, start:m.at, durationSecs:report.analysis.durationSecs, map:m.map,
-            team:p.team, won:winner == null ? null : p.team === winner, winner,
+            team:p.team, won:winner == null ? null : p.team === winner, winner, isDraw:report.isDraw,
             ratingDelta:reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating-p.oldRating,
             roster:report.analysis.players.map(({id,name,team}) => ({id,name,team})),
             performance:reportMode === "ranked" ? {kills:p.destruction ?? 0, losses:p.losses ?? 0, objectives:p.objectives ?? 0, suppliedAllies:p.supplyByAllies ?? 0,
@@ -266,6 +287,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
           return Number(b.id === fixtureSnapshot.selfId) - Number(a.id === fixtureSnapshot.selfId) || b.encounters - a.encounters;
         });
         return hits.slice(offset, offset + limit);
+      }
+      case "cached_badge_profiles": {
+        const { ids } = args as { ids: number[] };
+        return Object.fromEntries(fixtureHits("").filter(p => ids.includes(p.id) && (!emptyPlayers || fetchedPlayers.has(p.id)))
+          .map(p => [p.id, { level: p.level, rating: p.rating, traceCount: p.traceCount }]));
       }
       case "search_batrace_players": {
         const query = (args as { query: string }).query.trim().toLowerCase();

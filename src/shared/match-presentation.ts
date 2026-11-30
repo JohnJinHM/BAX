@@ -8,6 +8,7 @@ export const matchModeNames = { unknown: "对局", ranked: "排位", custom: "�
 export function logStatus(log?: LogStatus) {
   if (!log) return { text: "正在连接 BAX…", needsDirectory: false };
   if (log.error) return { text: `日志读取失败：${log.error}`, needsDirectory: true };
+  if (log.selectedFile) return { text: log.ready ? "正在监听选定的日志文件" : "正在读取选定的日志文件…", needsDirectory: false };
   if (log.searching) return { text: "正在自动定位游戏日志…", needsDirectory: false };
   if (!log.dir) return { text: "未找到 GameLogs 目录，BAX 会继续自动查找。", needsDirectory: true };
   if (!log.ready) return { text: "已定位目录，正在读取日志…", needsDirectory: false };

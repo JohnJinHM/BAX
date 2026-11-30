@@ -130,6 +130,7 @@ pub struct HistoryRow {
     /// 从开局到结束的毫秒数；有战报时以战报为准。
     pub duration_ms: Option<i64>,
     pub report: ReportState,
+    pub is_draw: bool,
 }
 
 const INDEX_UNITS: &str = include_str!("reports/index-units.sql");
@@ -177,6 +178,7 @@ pub struct StoredPlayerFight {
     pub mode: MatchMode,
     pub roster: Vec<FightMember>,
     pub winner: Option<Team>,
+    pub is_draw: bool,
     pub performance: FightPerformance,
     /// Unit id, original deployment count, earliest Unix spawn second.
     pub deployment: Vec<(i64, u32, Option<i64>)>,
@@ -243,7 +245,7 @@ impl Store {
         id: PlayerId,
         self_id: Option<PlayerId>,
     ) -> Result<Vec<StoredPlayerFight>> {
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(concat!(
             "SELECT i.match_id, CASE WHEN c.mode = 'ranked' THEN i.unit_ids ELSE '[]' END, r.start_time, r.duration_secs, r.map_id, m.map,
                     COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha' WHEN 1 THEN 'bravo'
                            WHEN 100 THEN 'spectators' END), r.winner, i.rating_delta, m.id IS NOT NULL,
@@ -257,15 +259,16 @@ impl Store {
                                       WHEN 1 THEN 'bravo' WHEN 100 THEN 'spectators' END)))
                      FROM report_player_units s
                      LEFT JOIN match_players log ON log.match_id=s.match_id AND log.player_id=s.player_id
-                     LEFT JOIN players profile ON profile.id=s.player_id WHERE s.match_id=i.match_id), i.spawned_score, c.mode
-             FROM report_player_units i JOIN match_reports r USING(match_id)
+                     LEFT JOIN players profile ON profile.id=s.player_id WHERE s.match_id=i.match_id), i.spawned_score, c.mode, ",
+             include_str!("reports/is-draw.sql"),
+             " FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN matches m ON m.id=i.match_id
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
              LEFT JOIN report_player_units own ON own.match_id=i.match_id AND own.player_id=COALESCE(m.self_id, ?2)
              LEFT JOIN match_players own_log ON own_log.match_id=i.match_id AND own_log.player_id=COALESCE(m.self_id, ?2)
              WHERE i.player_id=?1 ORDER BY i.start_time DESC, i.match_id DESC",
-        )?;
+        ))?;
         let mut rows = stmt.query(params![
             id_to_db(id.get()),
             self_id.map(|p| id_to_db(p.get()))
@@ -304,6 +307,7 @@ impl Store {
             });
             fights.push(StoredPlayerFight {
                 mode: row.get(19)?,
+                is_draw: row.get(20)?,
                 winner,
                 roster: serde_json::from_str(&row.get::<_, String>(17)?)
                     .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?,
@@ -747,13 +751,14 @@ impl Store {
         let query = query.trim();
         let exact_id = query.parse::<u64>().ok().map(id_to_db);
         let pattern = crate::archive::like_pattern(query);
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(concat!(
             "SELECT m.id, m.discovered_at, m.map, m.phase, m.self_team, m.start_at, m.ended_at,
                     (SELECT COUNT(*) FROM match_players mp WHERE mp.match_id = m.id),
                     r.fetched_at, r.duration_secs, r.winner,
                     q.attempts, q.next_at, q.last_error,
-                    m.id IN (SELECT id FROM cancelled_matches)
-             FROM matches m
+                    m.id IN (SELECT id FROM cancelled_matches), ",
+             include_str!("reports/is-draw.sql"),
+             " FROM matches m
              LEFT JOIN match_reports r ON r.match_id = m.id
              LEFT JOIN report_queue q ON q.match_id = m.id
              WHERE (?3 IS NULL OR m.id IN (SELECT match_id FROM match_players WHERE player_id = ?3))
@@ -763,7 +768,7 @@ impl Store {
                                     OR p.name LIKE ?6 ESCAPE '\\')))
              ORDER BY m.discovered_at DESC, m.id DESC
              LIMIT ?1 OFFSET ?2",
-        )?;
+        ))?;
         let rows = stmt.query_map(
             params![
                 limit,
@@ -790,6 +795,7 @@ impl Store {
                     next_at: row.get(12)?,
                     last_error: row.get(13)?,
                     cancelled: row.get(14)?,
+                    is_draw: row.get(15)?,
                 })
             },
         )?;
@@ -814,6 +820,7 @@ fn queued_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedReport> {
 
 struct RawHistory {
     cancelled: bool,
+    is_draw: bool,
     id: i64,
     at: i64,
     map: Option<String>,
@@ -872,6 +879,7 @@ impl RawHistory {
             phase: phase_from_db(&self.phase)?,
             self_team,
             won,
+            is_draw: self.is_draw,
             players: self.players,
             duration_ms,
             report,

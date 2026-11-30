@@ -116,6 +116,8 @@ pub struct LogStatus {
     pub ready: bool,
     /// 最近一次读取失败的原因；恢复后清除。
     pub error: Option<String>,
+    // 文件模式下保留用户选择的路径，供读取失败或重试时显示。
+    pub selected_file: Option<String>,
 }
 
 /// 接口请求的整体状态。

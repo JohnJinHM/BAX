@@ -9,11 +9,12 @@ import { useNow } from "../shared/useNow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import { playerAverages, combatAxes, preferenceAxes } from "./player-analysis";
 import { syncFights } from "./player-fight-sync";
+import { openPlayer } from "./navigation";
 import PlayerRadar from "./PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
 import PlayerFightArchive from "./PlayerFightArchive.vue";
 import PlayerReportPreview from "./PlayerReportPreview.vue";
-import { playerLabels } from "../shared/roster";
+import { archiveBadges } from "../shared/roster";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import { countries } from "../../crates/bax-engine/src/spec-units.json";
 import Sparkline from "./Sparkline.vue";
@@ -192,6 +193,7 @@ async function refresh(id: number) {
     <div class="row head">
       <div class="identity">
         <h2>{{ title }}</h2>
+        <PlayerBadges :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
         <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
           :disabled="savingFavorites.has(id)" aria-label="收藏玩家" :title="detail.isFavorite ? '取消收藏' : '收藏玩家'" @click="toggleFavorite">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -199,7 +201,6 @@ async function refresh(id: number) {
           </svg>
         </button>
       </div>
-      <PlayerBadges v-if="detail" :row="{ profile: detail.profile, traceCount: detail.traceCount, labels: playerLabels(detail.id, snapshot?.current?.labels) }" />
       <span v-if="detail?.isSelf" class="tag">本机</span>
       <span class="hint">ID {{ id }}</span>
       <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">日志名 {{ detail.logName }}</span>
@@ -279,8 +280,19 @@ async function refresh(id: number) {
 
       <PlayerUnitPreferences :fights="fights" />
 
-      <h3>ELO 变化</h3>
-      <Sparkline :points="historyPoints" />
+      <div class="archive-summary">
+        <section>
+          <h3>同场玩家</h3>
+          <ul v-if="detail.coPlayers.length" class="co-players">
+            <li v-for="player in detail.coPlayers" :key="player.id">
+              <a :href="`?tab=players&player=${player.id}`" @click.exact.prevent="openPlayer(player.id)">{{ player.name ?? `ID ${player.id}` }}</a>
+              <span class="num">{{ player.games }} 场</span>
+            </li>
+          </ul>
+          <p v-else class="hint">收录的对局中，暂无同场两次及以上的玩家。</p>
+        </section>
+        <section><h3>ELO 变化</h3><Sparkline :points="historyPoints" /></section>
+      </div>
 
     </template>
 
@@ -315,7 +327,7 @@ async function refresh(id: number) {
   font-size: calc(12px * var(--bax-font-scale));
 }
 
-.identity { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.identity { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; min-width: 0; }
 .identity h2 { overflow-wrap: anywhere; }
 .favorite { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; background: transparent; border: 0; color: var(--bax-muted); }
 .favorite path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
@@ -326,6 +338,15 @@ async function refresh(id: number) {
 .first-sync { color: var(--bax-warn); }
 
 .detail {container-type:inline-size;}
+.archive-summary { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.6fr); gap:16px; margin-block:18px; }
+.archive-summary section { min-width:0; padding:12px; border:1px solid var(--bax-border); border-radius:var(--bax-radius-sm); }
+.archive-summary h3 { margin:0 0 10px; }
+.archive-summary p { margin:0; }
+.co-players { list-style:none; margin:0; padding:0; max-height:12em; overflow:auto; }
+.co-players li { display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:4px 2px; }
+.co-players a { overflow-wrap:anywhere; color:var(--bax-accent); }
+.co-players .num { flex:none; color:var(--bax-muted); }
+@container (max-width:520px) { .archive-summary { grid-template-columns:minmax(0,1fr); } }
 .overview {display:grid;grid-template-columns:minmax(185px,1fr) minmax(0,2fr);align-items:start;gap:16px;margin:20px 0 8px;}
 .radars {min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;}
 .sample-warning {grid-column:1/-1;text-align:center;margin:0;font-size:calc(12px * var(--bax-font-scale));line-height:1.45;color:#f4a261;}

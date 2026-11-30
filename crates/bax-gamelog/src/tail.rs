@@ -41,6 +41,7 @@ struct Current {
 #[derive(Debug)]
 pub struct LogTailer {
     dir: PathBuf,
+    fixed_file: Option<PathBuf>,
     current: Option<Current>,
     carry: Vec<u8>,
     buffer: Vec<u8>,
@@ -52,12 +53,20 @@ impl LogTailer {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         LogTailer {
             dir: dir.into(),
+            fixed_file: None,
             current: None,
             carry: Vec::new(),
             buffer: vec![0; READ_BUFFER_BYTES],
             last_scan: None,
             rescan_every: Duration::from_secs(2),
         }
+    }
+
+    /// 始终读取选中的文件，即使目录里出现更新的游戏日志。
+    pub fn for_file(path: PathBuf) -> Self {
+        let mut tailer = Self::new(path.parent().unwrap_or(Path::new(".")));
+        tailer.fixed_file = Some(path);
+        tailer
     }
 
     /// 多久重新列一次目录来发现新文件。读取当前文件不受这个间隔限制。
@@ -79,6 +88,13 @@ impl LogTailer {
     ///
     /// 目录不存在或不可读时返回错误，状态保持不变，之后可以再试。
     pub fn poll(&mut self, sink: &mut dyn FnMut(TailItem<'_>)) -> io::Result<u64> {
+        if let Some(path) = &self.fixed_file {
+            if self.current.is_none() {
+                File::open(path)?;
+                self.open(path.clone(), sink);
+            }
+            return self.drain(sink);
+        }
         let mut newer = None;
         let due = self
             .last_scan
@@ -129,6 +145,9 @@ impl LogTailer {
                 self.current = None;
                 self.carry.clear();
                 self.last_scan = None;
+                if self.fixed_file.is_some() {
+                    return Err(err);
+                }
                 return Ok(0);
             }
             Err(err) => return Err(err),

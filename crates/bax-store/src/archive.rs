@@ -16,6 +16,14 @@ pub struct Note {
     pub updated_at: Timestamp,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct CoPlayer {
+    pub id: PlayerId,
+    pub name: Option<String>,
+    pub games: u32,
+}
+
 /// 查找结果里的一名玩家。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +41,7 @@ pub struct PlayerHit {
     pub encounters: u32,
     pub has_note: bool,
     pub is_favorite: bool,
+    pub trace_count: Option<u32>,
 }
 
 /// 与本机玩家的关系。
@@ -79,6 +88,44 @@ pub(crate) fn like_pattern(query: &str) -> String {
 }
 
 impl Store {
+    pub fn report_player_name(&self, id: PlayerId) -> Result<Option<String>> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(report_name, 'ID ' || player_id) FROM report_player_units
+             WHERE player_id = ?1 ORDER BY report_name IS NULL, start_time DESC, match_id DESC LIMIT 1",
+            [id_to_db(id.get())], |row| row.get(0),
+        ).optional()?)
+    }
+
+    /// 以档案玩家为中心，合并游戏日志和战报名单。相同玩家在同一场只计一次。
+    pub fn co_players(&self, id: PlayerId) -> Result<Vec<CoPlayer>> {
+        let mut stmt = self.conn.prepare_cached(
+            "WITH games AS (
+                SELECT match_id FROM match_players WHERE player_id = ?1
+                UNION SELECT match_id FROM report_player_units WHERE player_id = ?1
+             ), members AS (
+                SELECT match_id, player_id FROM match_players WHERE match_id IN games
+                UNION SELECT match_id, player_id FROM report_player_units WHERE match_id IN games
+             ), counts AS (
+                SELECT player_id, COUNT(*) AS n FROM members WHERE player_id <> ?1
+                GROUP BY player_id HAVING COUNT(*) >= 2
+             )
+             SELECT c.player_id, COALESCE(p.name, p.last_log_name,
+                (SELECT report_name FROM report_player_units r WHERE r.player_id = c.player_id
+                 AND r.report_name IS NOT NULL ORDER BY r.start_time DESC, r.match_id DESC LIMIT 1)
+             ) AS name, c.n
+             FROM counts c LEFT JOIN players p ON p.id = c.player_id
+             ORDER BY c.n DESC, name COLLATE NOCASE, c.player_id",
+        )?;
+        let rows = stmt.query_map([id_to_db(id.get())], |row| {
+            Ok(CoPlayer {
+                id: PlayerId(id_from_db(row.get(0)?)),
+                name: row.get(1)?,
+                games: row.get(2)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
     /// OCR 的本地名称索引，包含历史日志别名；调用方做 Unicode 比较。
     pub fn player_aliases(&self) -> Result<Vec<(PlayerId, String, Option<i64>)>> {
         let mut stmt = self.conn.prepare(
@@ -207,7 +254,8 @@ impl Store {
                     EXISTS (SELECT 1 FROM notes n WHERE n.player_id = p.id) AS has_note,
                     EXISTS (SELECT 1 FROM settings WHERE key = 'players.favorite.' || p.id) AS is_favorite,
                     EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = ?7 AND mp.player_id = p.id
-                            AND mp.team IN ('alpha', 'bravo') AND mp.player_id IS NOT ?5) AS in_match
+                            AND mp.team IN ('alpha', 'bravo') AND mp.player_id IS NOT ?5) AS in_match,
+                    p.trace_count
              FROM players p
              WHERE ?1 = ''
                 OR p.id = ?2
@@ -238,6 +286,7 @@ impl Store {
                     encounters: row.get(6)?,
                     has_note: row.get(7)?,
                     is_favorite: row.get(8)?,
+                    trace_count: row.get("trace_count")?,
                 })
             },
         )?;

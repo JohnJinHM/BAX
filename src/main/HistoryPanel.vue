@@ -5,6 +5,7 @@ import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import { commands, errorText, useSnapshot } from "../shared/engine";
 import { mmss, phaseNames } from "../shared/format";
 import MatchTag from "../shared/MatchTag.vue";
+import HistoryLogToolbar from "./HistoryLogToolbar.vue";
 import { historyPlayer, selectedMatch } from "./navigation";
 
 // 战后分析带着图表库，打开这一页时才加载
@@ -115,11 +116,12 @@ function reportTitle(row: HistoryRow): string | undefined {
               <MatchTag v-if="row.selfTeam === 'spectators'" kind="spectator" />
               <MatchTag v-else-if="row.report.state === 'cancelled'" kind="cancelled" />
               <MatchTag v-else-if="row.won != null" :kind="row.won ? 'win' : 'loss'" />
+              <MatchTag v-if="row.isDraw && row.report.state === 'ready'" kind="draw" />
               <span class="map">{{ row.map ?? "地图未知" }}</span>
               <span class="when num">{{ date(row.at) }}</span>
             </span>
             <span class="row-sub hint">
-              <span class="num">{{ row.matchId }}</span>
+              <span class="num">ID {{ row.matchId }}</span>
               <span v-if="row.durationMs != null" class="num">{{ mmss(row.durationMs) }}</span>
               <span>{{ row.players }} 人</span>
               <span class="state" :class="row.report.state" :title="reportTitle(row)">{{ reportText(row) }}</span>
@@ -130,10 +132,11 @@ function reportTitle(row: HistoryRow): string | undefined {
       <button v-if="rows.length && !exhausted" class="more" :disabled="loading" @click="load(true)">更多</button>
       <p v-if="loading" class="hint" role="status">正在查询…</p>
       <p v-else-if="!rows.length && !failure && (query.trim() || historyPlayer)" class="hint" role="status">没有找到符合条件的对局。</p>
-      <p v-else-if="!rows.length && !failure" class="hint">还没有比赛记录。打完一场比赛，或者在设置里导入历史日志之后，这里会列出来。</p>
+      <p v-else-if="!rows.length && !failure" class="hint">还没有比赛记录。展开「日志」可导入历史比赛。</p>
     </section>
     <ReportView v-if="selectedMatch != null" :id="selectedMatch" :row="selectedRow" @requested="load()" />
     <section v-else class="card empty">
+      <div class="row"><h2>战报</h2><HistoryLogToolbar :match-id="null" /></div>
       <p class="hint">从左边选一场比赛。</p>
     </section>
   </div>

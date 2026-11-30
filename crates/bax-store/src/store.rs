@@ -529,6 +529,16 @@ impl Store {
 
     /// 把一场比赛的当前状态合并进长期库，连同名单和玩家的相遇时间。
     pub fn record_match(&mut self, state: &MatchState) -> Result<()> {
+        self.record_match_from_log(state, None)
+    }
+
+    pub fn match_log_files(&self, id: MatchId) -> Result<Vec<std::path::PathBuf>> {
+        Ok(self
+            .setting(&format!("log.matchFiles.{id}"))?
+            .unwrap_or_default())
+    }
+
+    pub fn record_match_from_log(&mut self, state: &MatchState, path: Option<&Path>) -> Result<()> {
         // 导入和实时会话可能同时合并同一场比赛，读取旧状态前先取得写锁。
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
@@ -568,6 +578,19 @@ impl Store {
                 merged.end_cause.map(cause_to_db),
             ],
         )?;
+        if let Some(path) = path {
+            // 一个对局可能跨文件重连。来源路径与对局一起写入，重复导入不追加。
+            let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+            tx.execute(
+                "INSERT INTO settings(key, value) VALUES (?1, json_array(?2))
+                 ON CONFLICT(key) DO UPDATE SET value = json_insert(settings.value, '$[#]', ?2)
+                 WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value) p WHERE p.value = ?2)",
+                params![
+                    format!("log.matchFiles.{}", state.match_id),
+                    path.to_string_lossy()
+                ],
+            )?;
+        }
         if state.has_ai {
             tx.execute("UPDATE matches SET has_ai = 1 WHERE id = ?1", [match_id])?;
         }

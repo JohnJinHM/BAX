@@ -265,8 +265,21 @@ fn transport_error(err: reqwest::Error) -> ApiError {
     if err.is_timeout() {
         ApiError::Timeout
     } else {
-        // 连接不上，或者响应体读到一半断开。去掉地址，错误信息里不带查询的玩家 ID
-        ApiError::Network(err.without_url().to_string())
+        // 仅提供传输阶段和系统错误类别，不把请求地址或玩家 ID 写入诊断。
+        use std::error::Error;
+        let stage = if err.is_connect() {
+            "无法连接数据源"
+        } else {
+            "与数据源的连接已中断"
+        };
+        let mut cause = err.source();
+        while let Some(error) = cause {
+            if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                return ApiError::Network(format!("{stage}（{}）", io.kind()));
+            }
+            cause = error.source();
+        }
+        ApiError::Network(stage.into())
     }
 }
 

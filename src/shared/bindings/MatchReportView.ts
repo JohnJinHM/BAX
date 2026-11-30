@@ -24,4 +24,4 @@ map: string | null, selfId: PlayerId | null, selfTeam: Team | null, fetchedAt: T
 /**
  * 用到的单位目录的获取时间；还没有目录时为 `None`。
  */
-catalogFetchedAt: Timestamp | null, };
+catalogFetchedAt: Timestamp | null, isDraw: boolean, };

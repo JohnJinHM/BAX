@@ -28,8 +28,9 @@ let sequence = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let mounted = true;
 
-function outcome(report?: PlayerFight, encounter?: EncounterRow): "spectator" | "unknown" | "win" | "loss" {
+function outcome(report?: PlayerFight, encounter?: EncounterRow): "spectator" | "draw" | "unknown" | "win" | "loss" {
   if ((report?.team ?? encounter?.team) === "spectators") return "spectator";
+  if (report?.isDraw) return "draw";
   if (report?.won == null) return "unknown";
   return report.won ? "win" : "loss";
 }
@@ -149,7 +150,7 @@ async function stop() {
           <button v-for="[key,label] in scopes" :key="key" type="button" :aria-pressed="scope === key" @click="scope = key">{{ label }}</button>
         </div>
         <select v-model="resultFilter" aria-label="对局结果">
-          <option value="all">全部结果</option><option value="win">胜利</option><option value="loss">失败</option><option value="spectator">旁观</option><option value="unknown">未判定</option>
+          <option value="all">全部结果</option><option value="win">胜利</option><option value="loss">失败</option><option value="draw">平局</option><option value="spectator">旁观</option><option value="unknown">未判定</option>
         </select>
       </div>
     </div>
@@ -164,7 +165,7 @@ async function stop() {
               <MatchTag v-if="f.together" kind="together" />
               <small v-if="f.relation === 'teammate'">队友</small><small v-else-if="f.relation === 'opponent'">对手</small>
             </span>
-            <small>{{ f.at == null ? "时间未知" : time.format(f.at) }}</small>
+            <small>{{ f.at == null ? "时间未知" : time.format(f.at) }} · 对局 ID {{ f.matchId }}</small>
             <small v-if="f.encounter">{{ phaseNames[f.encounter.phase] }}<template v-if="f.encounter.logName"> · {{ f.encounter.logName }}</template></small>
           </span>
           <span class="specs" v-if="f.report"><span v-for="s in f.report.specs" :key="s.ids[0]"><SpecIcon :id="s.ids[0]!" :label="s.name" />{{ s.name }}</span><small v-if="f.report.mode !== 'ranked'">{{ f.report.mode === "unknown" ? "模式未确认" : matchModeNames[f.report.mode] }} · 不计统计</small><small v-else-if="!f.report.specs.length">专精未识别</small></span>

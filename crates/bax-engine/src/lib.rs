@@ -29,6 +29,7 @@ pub mod history;
 mod label_worker;
 mod labels;
 mod logthread;
+mod match_files;
 mod match_mode;
 mod player;
 mod postmatch;
@@ -51,8 +52,9 @@ pub use bax_store::{
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::{EngineConfig, cache_path, default_data_dir, store_path};
 pub use engine::{
-    CommandError, Engine, EngineError, ImportSummary, PlayerFight, PlayerFightArchive,
+    BadgeProfile, CommandError, Engine, EngineError, ImportSummary, PlayerFight, PlayerFightArchive,
 };
+pub use match_files::MatchFile;
 pub use player::PlayerDetail;
 pub use postmatch::MatchReportView;
 pub use profile::{ProfileSummary, RankedStats};

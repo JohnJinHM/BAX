@@ -96,6 +96,8 @@ export const commands = {
   openReleases: () => invoke<void>("open_releases"),
   refreshPlayers: () => invoke<void>("refresh_players"),
   pickLogDir: () => invoke<string | null>("pick_log_dir"),
+  pickLogFiles: (multiple: boolean) => invoke<string[]>("pick_log_files", { multiple }),
+  setLogFile: (file: string) => invoke<void>("set_log_file", { file }),
   setLogDir: (dir: string | null) => invoke<void>("set_log_dir", { dir }),
   setReminders: (rules: ReminderRule[]) => invoke<void>("set_reminders", { rules }),
   reserveReminderId: () => invoke<number>("reserve_reminder_id"),
@@ -125,6 +127,7 @@ export const commands = {
   /** 默认本机优先，然后按同场次数排序；筛选在分页前执行。 */
   searchPlayers: (query: string, limit = 50, sort = "recent", filter = "all", offset = 0) => invoke<PlayerHit[]>("search_players", { query, limit, sort, filter, offset }),
   searchBatracePlayers: (query: string) => invoke<PlayerSearchResponse>("search_batrace_players", { query }),
+  cachedBadgeProfiles: (ids: number[]) => invoke<Record<number, import("./bindings/BadgeProfile").BadgeProfile>>("cached_badge_profiles", { ids }),
   saveBatracePlayer: (hit: PlayerSearchHit) => invoke<void>("save_batrace_player", { hit }),
   /** 内容为空时删除备注。 */
   setPlayerFavorite: (id: number, favorite: boolean) => invoke<void>("set_player_favorite", { id, favorite }),
@@ -134,10 +137,13 @@ export const commands = {
   matchHistory: (limit = 100, offset = 0, query = "", player: number | null = null) => invoke<HistoryRow[]>("match_history", { limit, offset, query, player }),
   /** 一场比赛的战后分析；还没有战报时为 null。 */
   matchReport: (id: number) => invoke<MatchReportView | null>("match_report", { id }),
+  locateMatchFile: (id: number) => invoke<{ kind: "gameLog" | "report"; path: string }>("locate_match_file", { id }),
+  revealFileLocation: (path: string) => invoke<void>("reveal_file_location", { path }),
+  openMatchReportFile: (id: number) => invoke<string>("open_match_report_file", { id }),
   /** 立即去取战报，取不到时按时间表继续等。 */
   fetchReport: (id: number) => invoke<void>("fetch_report", { id }),
-  /** 导入日志目录里的全部历史日志；重复导入不会重复计数。 */
-  importHistory: () => invoke<ImportSummary>("import_history"),
+  /** 省略文件时导入当前目录里的全部游戏日志。 */
+  importHistory: (files?: string[]) => invoke<ImportSummary>("import_history", { files }),
 };
 
 /** 把命令的失败原因转成一句话。 */

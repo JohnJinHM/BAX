@@ -126,7 +126,7 @@ pub fn import_logs(
         };
         report.files += 1;
         for state in &states {
-            match store.record_match(state) {
+            match store.record_match_from_log(state, Some(path)) {
                 Ok(()) => {
                     seen.insert(state.match_id);
                 }

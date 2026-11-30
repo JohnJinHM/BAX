@@ -33,6 +33,7 @@ pub struct MatchReportView {
     pub fetched_at: Timestamp,
     /// 用到的单位目录的获取时间；还没有目录时为 `None`。
     pub catalog_fetched_at: Option<Timestamp>,
+    pub is_draw: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -228,6 +229,7 @@ pub(crate) fn load_view(store: &Store, id: MatchId) -> Result<Option<MatchReport
         }
     }
     let mut view = MatchReportView {
+        is_draw: info.winner_team == Some(101) && info.victory_level == Some(40),
         match_id: id,
         mode,
         spectators: spectators

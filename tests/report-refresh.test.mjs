@@ -30,6 +30,36 @@ function component(file, engine, extra = {}) {
 }
 const snapshotData = () => ({ archive: { seq: 1, pending: 0 }, current: { matchId: 456, phase: 'inGame' }, ui: {} });
 
+test('the history toolbar opens the selected match file and ignores resolutions after switching matches', async () => {
+  const selected = ref(1001);
+  const requests = [], opened = [], imports = [];
+  const toolbar = component('HistoryLogToolbar', {
+    useSnapshot: () => shallowRef(snapshotData()), errorText: String,
+    commands: {
+      locateMatchFile: id => new Promise(resolve => requests.push({id, resolve})),
+      revealFileLocation: path => { opened.push(path); },
+      pickLogFiles: async () => [], importHistory: files => { imports.push(files); },
+    },
+  });
+  const app = renderer.createApp({ render: () => h(toolbar, {matchId:selected.value}) });
+  app.mount({});
+  try {
+    const state = app._instance.subTree.component.setupState;
+    const first = state.reveal();
+    selected.value = 1002;
+    await flush();
+    requests[0].resolve({kind:'gameLog', path:'old.log'}); await first;
+    assert.deepEqual(opened, []);
+    const second = state.reveal();
+    assert.deepEqual(requests.map(r => r.id), [1001, 1002]);
+    requests[1].resolve({kind:'report', path:'fight_1002.json'}); await second;
+    assert.deepEqual(opened, ['fight_1002.json']);
+    assert.match(state.message.text, /JSON/);
+    await state.importLogs(true);
+    assert.deepEqual(imports, []);
+  } finally { app.unmount(); }
+});
+
 test('saving a note preserves edits made in flight and ignores completion on another player', async () => {
   const player = ref(101);
   const pending = [];

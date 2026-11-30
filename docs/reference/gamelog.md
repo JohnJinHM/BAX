@@ -10,6 +10,9 @@
 
 - 目录：Steam 库下的 `steamapps\common\broken_arrow\GameLogs`。BAX 从注册表（`HKCU\Software\Valve\Steam\SteamPath`、`HKLM\SOFTWARE\WOW6432Node\Valve\Steam\InstallPath` 等）找到 Steam，再读 `libraryfolders.vdf` 得到全部库。
 - 文件名：`Gamelog__年_月_日__时_分.log`，按游戏启动时间命名，每次启动新建一份。按名字排序就是按时间排序。
+- 展开「比赛记录」战报右上角的「日志」，可以选择单个日志持续监听，也可以导入多份历史日志。选中一场比赛后，点「打开本场日志位置」会在资源管理器中选中包含该对局 ID 的日志。旧记录会在当前游戏日志目录中查找原件。
+- 若原件不可用，BAX 将该场已归档的战报导出到 BAX 数据目录下的 `match-reports/fight_<对局ID>.json`。本地没有战报时，会向 STB 请求该场数据，成功后归档并打开文件位置。
+- 在「日志」或玩家档案的战报预览中点「下载并打开战报」，BAX 会将所选战报保存到同一目录，并用系统默认应用打开 JSON 文件。
 - 编码：UTF-8，无 BOM，LF 换行。913 份里没有一份是 CRLF。
 - 游戏运行期间文件一直被占用写入；以共享读方式打开不冲突。
 - `GameLogs\NetworkMatches\` 下另有按比赛命名的详细日志（包含 `Spawn unit` 等事件），本机只有 2026-03 的一份遭遇战。生成条件不明，留作验证 4 的线索。

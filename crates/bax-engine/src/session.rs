@@ -15,7 +15,6 @@
 //! 先用旧资料兜底和换局后丢弃旧结果，`_warm` 的等待室预热，`_fill_levels` 的延时重试。
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,7 +32,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::clock::Clock;
 use crate::config::EngineConfig;
-use crate::logthread::{LogMsg, LogThread, LogTiming};
+use crate::logthread::{LogMsg, LogSource, LogThread, LogTiming};
 use crate::player::{PlayerDetail, ProfileLookup};
 use crate::profile::ProfileSummary;
 use crate::reports::ReportEvent;
@@ -44,7 +43,7 @@ use crate::snapshot::{
 
 /// 设置项：本机玩家的 ID。
 pub(crate) const SELF_ID_KEY: &str = "self.playerId";
-/// 设置项：用户指定的日志目录。
+/// 设置项：用户指定的日志来源，兼容原目录设置。
 pub(crate) const LOG_DIR_KEY: &str = "log.dir";
 /// 设置项：提醒规则。
 pub(crate) const REMINDERS_KEY: &str = "reminders";
@@ -66,9 +65,9 @@ const SUMMARY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub(crate) enum Command {
     /// 重新获取当前比赛全部玩家的资料，不管是否已经取过。
     RefreshPlayers,
-    /// 换一个日志目录；`None` 表示改回自动定位。
-    SetLogDir {
-        dir: Option<PathBuf>,
+    /// 切换日志来源；`None` 表示改回自动定位。
+    SetLogSource {
+        source: Option<LogSource>,
         done: oneshot::Sender<Result<(), String>>,
     },
     /// 替换全部提醒规则。
@@ -181,7 +180,7 @@ pub(crate) struct Parts {
     pub clock: Arc<dyn Clock>,
     pub store: Store,
     pub client: BatraceClient,
-    pub log_dir: Option<PathBuf>,
+    pub log_source: Option<LogSource>,
     pub self_hint: Option<PlayerId>,
     pub rules: Vec<ReminderRule>,
     pub ui: BTreeMap<String, serde_json::Value>,
@@ -248,7 +247,7 @@ impl Session {
             clock,
             store,
             client,
-            log_dir,
+            log_source,
             self_hint,
             rules,
             ui,
@@ -300,7 +299,7 @@ impl Session {
             log_started: Instant::now(),
             last_summary: Instant::now(),
         };
-        session.start_log_thread(log_dir);
+        session.start_log_thread(log_source);
         session.publish();
         session
     }
@@ -551,24 +550,27 @@ impl Session {
                 }
                 self.dirty = true;
             }
-            Command::SetLogDir { dir, done } => {
-                let saved = match &dir {
-                    Some(dir) => self
-                        .store
-                        .set_setting(LOG_DIR_KEY, &dir.to_string_lossy().into_owned()),
+            Command::SetLogSource { source, done } => {
+                let saved = match &source {
+                    Some(source) => self.store.set_setting(LOG_DIR_KEY, source),
                     None => self.store.remove_setting(LOG_DIR_KEY).map(|_| ()),
                 };
                 if let Err(err) = saved {
-                    tracing::warn!(error = %err, "保存日志目录设置失败");
-                    let _ = done.send(Err(format!("保存日志目录失败：{err}")));
+                    tracing::warn!(error = %err, "保存日志来源失败");
+                    let _ = done.send(Err(format!("保存日志来源失败：{err}")));
                     return;
                 }
-                match &dir {
-                    Some(dir) => tracing::info!(dir = %dir.display(), "切换游戏日志目录"),
+                match &source {
+                    Some(LogSource::Directory(dir)) => {
+                        tracing::info!(dir = %dir.display(), "切换游戏日志目录")
+                    }
+                    Some(LogSource::File { file }) => {
+                        tracing::info!(file = %file.display(), "切换游戏日志文件")
+                    }
                     None => tracing::info!("游戏日志目录改回自动定位"),
                 }
                 self.reset_match_state();
-                self.start_log_thread(dir);
+                self.start_log_thread(source);
                 self.publish();
                 let _ = done.send(Ok(()));
             }
@@ -650,7 +652,15 @@ impl Session {
     fn player_detail(&self, id: PlayerId) -> bax_store::Result<Option<PlayerDetail>> {
         let record = self.store.player(id)?;
         let note = self.store.note(id)?;
-        if record.is_none() && note.is_none() {
+        let report_name = if record
+            .as_ref()
+            .is_none_or(|r| r.name.is_none() && r.last_log_name.is_none())
+        {
+            self.store.report_player_name(id)?
+        } else {
+            None
+        };
+        if record.is_none() && note.is_none() && report_name.is_none() {
             return Ok(None);
         }
         let profile = crate::specs::from_store(
@@ -665,7 +675,7 @@ impl Session {
             .or(self.self_hint);
         Ok(Some(PlayerDetail {
             id,
-            name: record.as_ref().and_then(|r| r.name.clone()),
+            name: record.as_ref().and_then(|r| r.name.clone()).or(report_name),
             log_name: record.as_ref().and_then(|r| r.last_log_name.clone()),
             steam_id: record.as_ref().and_then(|r| r.steam_id.clone()),
             trace_count: record.as_ref().and_then(|r| r.trace_count),
@@ -676,6 +686,7 @@ impl Session {
             last_seen_at: record.as_ref().and_then(|r| r.last_seen_at),
             note,
             encounters: self.store.encounters(id, None)?,
+            co_players: self.store.co_players(id)?,
             history: self.store.rating_history(id)?,
             matches: self.store.encounter_list(id, DETAIL_MATCH_LIMIT)?,
             is_self: self_id == Some(id),
@@ -886,10 +897,8 @@ impl Session {
                 self.publish();
             }
             LogMsg::Watching { dir } => {
-                self.log = LogStatus {
-                    dir: Some(dir.to_string_lossy().into_owned()),
-                    ..LogStatus::default()
-                };
+                self.log.searching = false;
+                self.log.dir = Some(dir.to_string_lossy().into_owned());
                 self.publish();
             }
             LogMsg::Failed { message } => {
@@ -1449,7 +1458,9 @@ impl Session {
 
     fn record_current(&mut self) {
         if let Some(state) = self.tracker.current()
-            && let Err(err) = self.store.record_match(state)
+            && let Err(err) = self
+                .store
+                .record_match_from_log(state, self.log.file.as_deref().map(std::path::Path::new))
         {
             tracing::warn!(error = %err, match_id = %state.match_id, "保存比赛记录失败");
         }
@@ -1470,7 +1481,7 @@ impl Session {
         self.outcomes.clear();
     }
 
-    fn start_log_thread(&mut self, dir: Option<PathBuf>) {
+    fn start_log_thread(&mut self, source: Option<LogSource>) {
         if let Some(mut old) = self.log_thread.take() {
             // 不等旧线程结束：它在下一次检查时自己退出，发出的消息没人接收
             old.stop();
@@ -1478,8 +1489,14 @@ impl Session {
         let (tx, rx) = mpsc::channel(LOG_CHANNEL_CAPACITY);
         self.log_rx = rx;
         self.log = LogStatus {
-            searching: dir.is_none(),
-            dir: dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            searching: source.is_none(),
+            dir: source
+                .as_ref()
+                .map(|s| s.dir().to_string_lossy().into_owned()),
+            selected_file: match &source {
+                Some(LogSource::File { file }) => Some(file.to_string_lossy().into_owned()),
+                _ => None,
+            },
             ..LogStatus::default()
         };
         self.backfill_events = 0;
@@ -1488,7 +1505,7 @@ impl Session {
             poll: self.config.log_poll_interval,
             discovery: self.config.log_discovery_interval,
         };
-        match LogThread::spawn(dir, timing, tx) {
+        match LogThread::spawn(source, timing, tx) {
             Ok(thread) => self.log_thread = Some(thread),
             Err(err) => {
                 tracing::error!(error = %err, "无法启动日志线程");

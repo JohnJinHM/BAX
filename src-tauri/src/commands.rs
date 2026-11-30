@@ -126,6 +126,54 @@ pub async fn set_log_dir(state: State<'_, AppState>, dir: Option<String>) -> Com
 }
 
 #[tauri::command]
+pub async fn pick_log_files(
+    window: Window,
+    state: State<'_, AppState>,
+    multiple: bool,
+) -> Result<Vec<PathBuf>, String> {
+    #[cfg(windows)]
+    {
+        let dir = state.engine.snapshot().log.dir.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut dialog = rfd::FileDialog::new()
+                .set_parent(&window)
+                .add_filter("游戏日志 (*.log)", &["log"]);
+            if let Some(dir) = dir {
+                dialog = dialog.set_directory(dir);
+            }
+            if multiple {
+                dialog
+                    .set_title("选择要导入的游戏日志")
+                    .pick_files()
+                    .unwrap_or_default()
+            } else {
+                dialog
+                    .set_title("选择要监听的游戏日志")
+                    .pick_file()
+                    .into_iter()
+                    .collect()
+            }
+        })
+        .await
+        .map_err(|e| format!("无法打开文件选择器：{e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, state, multiple);
+        Err("日志文件选择器仅支持 Windows".into())
+    }
+}
+
+#[tauri::command]
+pub async fn set_log_file(state: State<'_, AppState>, file: PathBuf) -> CommandResult {
+    state
+        .engine
+        .set_log_file(file)
+        .await
+        .map_err(rejected("set_log_file"))
+}
+
+#[tauri::command]
 pub async fn reserve_reminder_id(state: State<'_, AppState>) -> Result<u32, String> {
     state
         .engine
@@ -266,6 +314,18 @@ pub async fn search_players(
 }
 
 #[tauri::command]
+pub async fn cached_badge_profiles(
+    state: State<'_, AppState>,
+    ids: Vec<PlayerId>,
+) -> Result<std::collections::BTreeMap<PlayerId, bax_engine::BadgeProfile>, String> {
+    state
+        .engine
+        .cached_badge_profiles(ids)
+        .await
+        .map_err(rejected("cached_badge_profiles"))
+}
+
+#[tauri::command]
 pub async fn search_batrace_players(
     state: State<'_, AppState>,
     query: String,
@@ -355,6 +415,44 @@ pub async fn match_report(
         .map_err(rejected("match_report"))
 }
 
+#[tauri::command]
+pub async fn locate_match_file(
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<bax_engine::MatchFile, String> {
+    state
+        .engine
+        .match_file(id)
+        .await
+        .map_err(rejected("locate_match_file"))
+}
+
+#[tauri::command]
+pub async fn open_match_report_file(
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<PathBuf, String> {
+    let path = state
+        .engine
+        .report_file(id)
+        .await
+        .map_err(rejected("open_match_report_file"))?;
+    std::process::Command::new("explorer.exe")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| format!("战报已保存，打开文件失败：{e}"))?;
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn reveal_file_location(path: PathBuf) -> CommandResult {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    if !path.is_file() {
+        return Err("文件已移动或删除，请重新定位。".into());
+    }
+    reveal_in_explorer(&path, true).map_err(|e| format!("无法打开资源管理器：{e}"))
+}
+
 /// 立即去取一场比赛的战报。
 #[tauri::command]
 pub async fn fetch_report(state: State<'_, AppState>, id: u64) -> CommandResult {
@@ -365,14 +463,17 @@ pub async fn fetch_report(state: State<'_, AppState>, id: u64) -> CommandResult 
         .map_err(rejected("fetch_report"))
 }
 
-/// 导入日志目录里的全部历史日志。
+/// 导入指定日志文件；未指定文件时导入当前游戏日志目录。
 #[tauri::command]
-pub async fn import_history(state: State<'_, AppState>) -> Result<ImportSummary, String> {
-    state
-        .engine
-        .import_history()
-        .await
-        .map_err(rejected("import_history"))
+pub async fn import_history(
+    state: State<'_, AppState>,
+    files: Option<Vec<PathBuf>>,
+) -> Result<ImportSummary, String> {
+    match files {
+        Some(files) => state.engine.import_log_files(files).await,
+        None => state.engine.import_history().await,
+    }
+    .map_err(rejected("import_history"))
 }
 
 /// 窗口要在异步命令里创建：同步命令跑在主线程上，在那里建窗口会卡住事件循环。

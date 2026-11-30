@@ -9,6 +9,63 @@ fn t(secs: i64) -> Timestamp {
 }
 
 #[test]
+fn co_players_merge_log_and_report_rosters_once_per_match() -> crate::Result<()> {
+    let mut store = Store::open_in_memory()?;
+    for id in [10, 11] {
+        record(&mut store, id, 100, true, true);
+    }
+    for (mid, data) in [
+        (10, r#"{"500":{},"101":{},"42":{"Name":"Old"},"88":{}}"#),
+        (12, r#"{"500":{},"42":{"Name":"New"},"-1":{}}"#),
+    ] {
+        store.save_report(
+            MatchId(mid),
+            &format!(r#"{{"matchInfo":{{"Data":{data}}}}}"#),
+            ReportMeta {
+                start_time: Some(t(mid as i64)),
+                ..Default::default()
+            },
+            t(200),
+        )?;
+    }
+    let peers = store.co_players(PlayerId(500))?;
+    assert_eq!(
+        peers.iter().map(|p| (p.id.0, p.games)).collect::<Vec<_>>(),
+        [(101, 2), (42, 2)]
+    );
+    assert_eq!(peers[1].name.as_deref(), Some("New"));
+    assert_eq!(
+        store.report_player_name(PlayerId(42))?.as_deref(),
+        Some("New")
+    );
+    assert_eq!(store.co_players(PlayerId(42))?[0].id, PlayerId(500));
+    Ok(())
+}
+
+#[test]
+fn history_and_player_fights_distinguish_archived_draws_from_unknown_results() -> crate::Result<()>
+{
+    let mut store = Store::open_in_memory()?;
+    record(&mut store, 10, 100, true, true);
+    assert!(!store.match_history(1, 0)?[0].is_draw);
+    for (fields, expected) in [
+        (r#""WinnerTeam":101,"VictoryLevel":40"#, true),
+        (r#""WinnerTeam":-1,"VictoryLevel":60"#, false),
+        (r#""WinnerTeam":101"#, false),
+    ] {
+        let raw = format!(r#"{{"matchInfo":{{{fields},"Data":{{"500":{{}}}}}}}}"#);
+        store.save_report(MatchId(10), &raw, Default::default(), t(200))?;
+        let row = &store.match_history(1, 0)?[0];
+        assert_eq!((row.is_draw, row.won), (expected, None));
+        assert_eq!(
+            store.player_fights(PlayerId(500), None)?[0].is_draw,
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn cancelled_matches_block_old_queues_manual_requests_and_catch_up() {
     let mut store = Store::open_in_memory().expect("库");
     let id = MatchId(1);

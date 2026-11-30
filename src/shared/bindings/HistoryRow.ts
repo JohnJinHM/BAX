@@ -24,4 +24,4 @@ players: number,
 /**
  * 从开局到结束的毫秒数；有战报时以战报为准。
  */
-durationMs: number | null, report: ReportState, };
+durationMs: number | null, report: ReportState, isDraw: boolean, };

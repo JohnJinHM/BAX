@@ -19,4 +19,4 @@ ready: boolean,
 /**
  * 最近一次读取失败的原因；恢复后清除。
  */
-error: string | null, };
+error: string | null, selectedFile: string | null, };

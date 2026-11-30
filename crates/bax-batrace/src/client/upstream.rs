@@ -203,15 +203,11 @@ impl BatraceClient {
                 raw: raw.clone(),
             });
         }
-        // 标记接口可以单独停用；429 仍约束整个站点。
-        let cooldown_key = if endpoint == "players.trace" {
-            endpoint
-        } else {
-            source
-        };
+        // 只有站点限流才应阻止其他端点的请求。
+        let cooldown_key = format!("{source}:{endpoint}");
         {
             let state = self.shared.lock().expect("request state");
-            for key in [source, cooldown_key] {
+            for key in [source, cooldown_key.as_str()] {
                 if let Some((until, err)) = state.cooldowns.get(key)
                     && *until > Instant::now()
                 {
@@ -221,34 +217,51 @@ impl BatraceClient {
         }
         let result = async {
             tracing::debug!(endpoint, source, "API 请求开始");
-            let response = self
-                .http
-                .get(&url)
-                .timeout(timeout.unwrap_or(self.timeout))
-                .send()
-                .await
-                .map_err(transport_error)?;
-            let is_json = response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|h| h.to_str().ok())
-                .is_some_and(|h| h.to_ascii_lowercase().contains("json"));
-            let status = response.status();
-            if !status.is_success() {
-                // Legacy host's plain 404 indicates a missing route, not a missing player/report.
-                if self.upstream.is_some()
-                    && source == "batrace"
-                    && status == StatusCode::NOT_FOUND
-                    && !is_json
-                {
-                    return Err(ApiError::Server { status: 404 });
+            let deadline = Instant::now() + timeout.unwrap_or(self.timeout);
+            let read = || async {
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .ok_or(ApiError::Timeout)?;
+                let response = self
+                    .http
+                    .get(&url)
+                    .timeout(remaining)
+                    .send()
+                    .await
+                    .map_err(transport_error)?;
+                let is_json = response
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .and_then(|h| h.to_str().ok())
+                    .is_some_and(|h| h.to_ascii_lowercase().contains("json"));
+                let status = response.status();
+                if !status.is_success() {
+                    // Legacy host's plain 404 indicates a missing route, not a missing player/report.
+                    if self.upstream.is_some()
+                        && source == "batrace"
+                        && status == StatusCode::NOT_FOUND
+                        && !is_json
+                    {
+                        return Err(ApiError::Server { status: 404 });
+                    }
+                    return Err(status_error(status, &response));
                 }
-                return Err(status_error(status, &response));
-            }
-            let raw = response.text().await.map_err(transport_error)?;
-            if !is_json {
-                return Err(ApiError::Challenge);
-            }
+                if !is_json {
+                    return Err(ApiError::Challenge);
+                }
+                response.text().await.map_err(transport_error)
+            };
+            let raw = match read().await {
+                Err(ApiError::Network(_))
+                    if deadline.saturating_duration_since(Instant::now())
+                        > Duration::from_millis(250) =>
+                {
+                    tracing::debug!(endpoint, source, "连接中断，重试一次");
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    read().await?
+                }
+                result => result?,
+            };
             let data = parse(&raw)?;
             Ok(Fetched { data, raw })
         }
@@ -270,7 +283,10 @@ impl BatraceClient {
                             .max(Duration::from_secs(30)),
                     )
                 } else if self.upstream.is_some()
-                    && !matches!(err, ApiError::NotFound | ApiError::Decode(_))
+                    && matches!(
+                        err,
+                        ApiError::Rejected { .. } | ApiError::Challenge | ApiError::Server { .. }
+                    )
                 {
                     Some(Duration::from_secs(60))
                 } else {
@@ -280,7 +296,7 @@ impl BatraceClient {
                     let key = if matches!(err, ApiError::RateLimited { .. }) {
                         source
                     } else {
-                        cooldown_key
+                        cooldown_key.as_str()
                     };
                     self.shared
                         .lock()
@@ -457,6 +473,17 @@ impl BatraceClient {
                     1,
                 ),
             );
+            targets.insert(
+                2,
+                (
+                    "主源 · 近期对局",
+                    format!(
+                        "{}/user/367171/last_fights",
+                        upstream.api_url.trim_end_matches('/')
+                    ),
+                    5,
+                ),
+            );
         }
         let mut jobs = tokio::task::JoinSet::new();
         for (index, (name, url, kind)) in targets.into_iter().enumerate() {
@@ -486,6 +513,10 @@ impl BatraceClient {
                         }
                         2 => value.get("traceCount").and_then(Value::as_u64).is_some(),
                         3 => value.get("players").is_some_and(Value::is_array),
+                        5 => serde_json::from_value::<Vec<String>>(value).is_ok_and(|ids| {
+                            ids.iter()
+                                .all(|id| id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0))
+                        }),
                         _ => decode::<UnitsResponse>(value).is_ok_and(|r| !r.data.units.is_empty()),
                     };
                     if valid {

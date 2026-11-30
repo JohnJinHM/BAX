@@ -103,6 +103,8 @@ pub fn run() {
             commands::set_game_autostart,
             commands::refresh_players,
             commands::pick_log_dir,
+            commands::pick_log_files,
+            commands::set_log_file,
             commands::set_log_dir,
             commands::set_reminders,
             commands::reserve_reminder_id,
@@ -123,6 +125,7 @@ pub fn run() {
             commands::stop_player_fights,
             commands::search_players,
             commands::search_batrace_players,
+            commands::cached_badge_profiles,
             commands::save_batrace_player,
             commands::set_player_favorite,
             commands::set_note,
@@ -130,6 +133,9 @@ pub fn run() {
             commands::import_history,
             commands::match_history,
             commands::match_report,
+            commands::locate_match_file,
+            commands::open_match_report_file,
+            commands::reveal_file_location,
             commands::fetch_report,
         ])
         .setup(move |app| {

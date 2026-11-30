@@ -19,6 +19,8 @@ import {
   unitClassNames,
 } from "../shared/format";
 import EChart from "./EChart.vue";
+import HistoryLogToolbar from "./HistoryLogToolbar.vue";
+import MatchTag from "../shared/MatchTag.vue";
 import SupplyAnalysis from "./SupplyAnalysis.vue";
 import SortieExplorer from "./SortieExplorer.vue";
 import { openPlayer } from "./navigation";
@@ -348,18 +350,21 @@ function pendingText(row: HistoryRow | null | undefined): string {
 
 <template>
   <section class="card report">
+    <div class="row head">
+      <h2>{{ previewMap ?? view?.map ?? row?.map ?? (view?.analysis?.mapId != null ? `地图 #${view.analysis.mapId}` : "战报") }}</h2>
+      <span class="hint num">对局 ID {{ id }}</span>
+      <HistoryLogToolbar :match-id="id" :player-preview="perspectiveId != null" :cancelled="row?.report.state === 'cancelled'" />
+    </div>
     <p v-if="failure" class="error">{{ failure }}</p>
     <template v-if="view && !view.analysis">
-      <h2>{{ previewMap ?? view.map ?? `比赛 ${id}` }}</h2>
       <p class="hint">{{ view.mode === "unknown" ? "模式未确认" : matchModeNames[view.mode] }} · 已归档。专精识别和战报统计仅适用于多人对战。</p>
     </template>
     <template v-else-if="view?.analysis">
       <div class="row head">
-        <h2>{{ perspectiveId != null ? (previewMap ?? view.map ?? "地图待识别") : `比赛 ${view.analysis.matchId}` }}</h2>
         <span class="hint">{{ matchModeNames[view.mode] }} · {{ view.analysis.teams[0]?.players ?? 0 }} v {{ view.analysis.teams[1]?.players ?? 0 }}<template v-if="view.mode === 'custom'"> · 不计入玩家统计</template></span>
-        <span v-if="result" class="result" :class="result === '胜' ? 'win' : 'loss'">{{ result }}</span>
+        <MatchTag v-if="view.isDraw" kind="draw" />
+        <span v-else-if="result" class="result" :class="result === '胜' ? 'win' : 'loss'">{{ result }}</span>
         <span class="hint">
-          <template v-if="perspectiveId == null">{{ view.map ?? (view.analysis.mapId != null ? `地图 #${view.analysis.mapId}` : "地图未知") }} · </template>
           {{ date(view.analysis.startTime) }} ·
           时长 {{ view.analysis.durationSecs != null ? mmss(view.analysis.durationSecs * 1000) : "–" }}
         </span>
@@ -514,7 +519,6 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </p>
     </template>
     <template v-else-if="!loading">
-      <h2>{{ perspectiveId == null ? `比赛 ${id}` : (previewMap ?? "战报预览") }}</h2>
       <p class="hint">{{ pendingText(row) }}</p>
       <button v-if="row?.report.state !== 'cancelled'" class="primary" :disabled="requesting" @click="requestNow">{{ requesting ? "正在请求…" : "立即获取战报" }}</button>
     </template>

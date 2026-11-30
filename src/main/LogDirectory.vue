@@ -40,7 +40,7 @@ async function change(mode: "browse" | "manual" | "auto") {
     <button v-if="settings" :disabled="!!busy" @click="change('auto')">自动定位</button>
     <p role="status" class="log-status" :class="log?.error ? 'error' : 'hint'">
       {{ busy || status.text }}<template v-if="!settings && !busy && log?.ready && log.file && !log.error">，等待进入对局。</template>
-      <span v-if="settings && log?.dir && !busy" class="path">{{ log.dir }}</span>
+      <span v-if="settings && log?.dir && !busy" class="path">{{ log.selectedFile ?? log.dir }}</span>
     </p>
   </div>
   <details v-if="settings" class="manual">

@@ -2,6 +2,7 @@
 const tags = {
   win: ["胜", "胜利"],
   loss: ["负", "失败"],
+  draw: ["平", "平局"],
   spectator: ["旁", "旁观比赛"],
   cancelled: ["弃", "准备阶段取消"],
   unknown: ["未", "胜负未判定"],
@@ -30,5 +31,6 @@ defineProps<{ kind: keyof typeof tags }>();
 }
 .win { color: var(--bax-good); }
 .loss { color: var(--bax-bad); }
+.draw { color: #f2c14e; }
 .together { color: var(--bax-accent); }
 </style>

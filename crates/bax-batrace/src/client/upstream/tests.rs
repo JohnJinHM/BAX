@@ -33,6 +33,50 @@ fn report() -> Value {
 }
 
 #[tokio::test]
+async fn transport_failure_allows_immediate_profile_and_recent_fight_recovery() {
+    // 关闭两次连接（含自动重试），随后在同一地址提供正常响应。
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listen");
+    let address = listener.local_addr().expect("address");
+    let interrupted = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().await.expect("request");
+            let mut buf = [0u8; 256];
+            tokio::io::AsyncReadExt::read(&mut socket, &mut buf)
+                .await
+                .expect("headers");
+        }
+        listener.into_std().expect("reuse listener")
+    });
+    let base = format!("http://{address}");
+    let client = BatraceClient::new(ClientConfig {
+        upstream: Some(UpstreamConfig {
+            api_url: base.clone(),
+            reports_url: base,
+        }),
+        ..Default::default()
+    })
+    .expect("client");
+    assert!(matches!(
+        client.recent_fights(PlayerId(12)).await,
+        Err(ApiError::Network(_))
+    ));
+    let server = MockServer::builder()
+        .listener(interrupted.await.expect("listener"))
+        .start()
+        .await;
+    mock(&server, "/user/12", json!({"id":12}), 1).await;
+    mock(&server, "/user/12/last_fights", json!(["88"]), 1).await;
+    let (profile, fights) = tokio::join!(
+        client.player_info(PlayerId(12)),
+        client.recent_fights(PlayerId(12))
+    );
+    assert!(profile.is_ok());
+    assert_eq!(fights.expect("recovered"), vec![MatchId(88)]);
+}
+
+#[tokio::test]
 async fn optional_trace_route_requires_a_count_and_its_outage_leaves_search_available() {
     let primary = MockServer::start().await;
     let fallback = MockServer::start().await;
@@ -369,6 +413,7 @@ async fn source_checks_validate_payloads_and_throttle_button_presses() {
     let primary = MockServer::start().await;
     let fallback = MockServer::start().await;
     mock(&primary, "/user/367171", json!({"id":367171}), 1).await;
+    mock(&primary, "/user/367171/last_fights", json!(["88"]), 1).await;
     mock(&primary, "/fights/fight_9845804.json", report(), 1).await;
     mock(&fallback, "/api/players/info", json!({"info":null}), 0).await;
     mock(&fallback, "/api/players/search", json!({"players":[]}), 1).await;
@@ -376,9 +421,14 @@ async fn source_checks_validate_payloads_and_throttle_button_presses() {
     let client = client(&primary, &fallback);
     let a = client.check_sources().await;
     let b = client.check_sources().await;
-    assert_eq!(a.len(), 5);
-    assert_eq!(b.len(), 5);
+    assert_eq!(a.len(), 6);
+    assert_eq!(b.len(), 6);
     assert!(
-        a[0].available && a[1].available && !a[2].available && a[3].available && a[4].available
+        a[0].available
+            && a[1].available
+            && a[2].available
+            && !a[3].available
+            && a[4].available
+            && a[5].available
     );
 }

@@ -228,20 +228,20 @@ fn add(labels: &mut Labels, id: PlayerId, symbol: &str, detail: String) {
     })
 }
 
-fn with_games(rule: &str, mut games: Vec<(&Facts, String)>) -> String {
-    games.sort_by_key(|(game, _)| Reverse(game.start));
+fn with_games(rule: &str, mut games: Vec<(MatchId, &Facts, String)>) -> String {
+    games.sort_by_key(|(id, game, _)| Reverse((game.start, *id)));
     let mut detail = rule.to_owned();
     if !games.is_empty() {
         detail.push('\n');
     }
-    for (game, value) in games {
+    for (id, game, value) in games {
         let date = game
             .start
             .and_then(|secs| DateTime::from_timestamp(secs, 0))
             .map(|t| t.with_timezone(&Local).format("%m/%d %H:%M").to_string())
             .unwrap_or_else(|| "日期未知".to_owned());
         detail.push_str(&format!(
-            "\n{date}  {}",
+            "\n{date}  {}  ·  对局 ID {id}",
             game.map.as_deref().unwrap_or("地图未知")
         ));
         if !value.is_empty() {
@@ -282,30 +282,28 @@ pub(crate) fn evaluate(
                 let note = f.score_caveat(id, s);
                 clean_score |= note.is_none();
                 scores.push((
+                    *mid,
                     f,
-                    format!(
-                        "对局 {mid} · {v} · {}",
-                        note.unwrap_or("未见队友掉线或同队移交记录")
-                    ),
+                    format!("{v} · {}", note.unwrap_or("未见队友掉线或同队移交记录")),
                 ));
             }
             if let Some(hit) = &s.cooldown {
-                cooldowns.push((f, format!("对局 {mid} · {}", hit.detail())));
+                cooldowns.push((*mid, f, hit.detail()));
             }
             if let Some(v) = f.remote(id, s) {
-                remote.push((f, v))
+                remote.push((*mid, f, v))
             }
             if let Some((mine, base)) = f.efficiency(id, s)
                 && mine >= 0.8
                 && mine >= 1.6 * base
             {
-                eff.push((f, format!("本人 {mine:.2} / 其余九人 {base:.2}")))
+                eff.push((*mid, f, format!("本人 {mine:.2} / 其余九人 {base:.2}")))
             }
             if i < 3
                 && let Some(r) = f.air(s)
                 && r > 0.4
             {
-                jets.push((f, format!("{:.1}%", 100. * r)))
+                jets.push((*mid, f, format!("{:.1}%", 100. * r)))
             }
             if member.side.is_none() {
                 continue;
@@ -416,8 +414,7 @@ pub(crate) fn evaluate(
                 .join("\n• ");
             let games = ms
                 .iter()
-                .filter_map(|id| facts.get(id)?.as_ref())
-                .map(|f| (f, String::new()))
+                .filter_map(|id| Some((*id, facts.get(id)?.as_ref()?, String::new())))
                 .collect();
             add(
                 &mut out,
@@ -488,7 +485,7 @@ mod tests {
         }
     }
     #[test]
-    fn evidence_lists_every_hit_in_date_order_and_identifies_score_cases() {
+    fn evidence_pairs_every_hit_with_its_match_id_in_date_order() {
         let ids = (810001..=810005).map(MatchId).collect::<Vec<_>>();
         let facts = ids
             .iter()
@@ -529,15 +526,15 @@ mod tests {
                 .filter(|line| line.contains("地图"))
                 .collect();
             assert_eq!(rows.len(), if b.symbol == "空" { 3 } else { 5 });
-            assert!(rows[0].contains("地图4"));
-            assert!(rows[1].contains("地图3"));
-            assert!(
-                ids.iter()
-                    .all(|id| b.detail.contains(&id.to_string()) == (b.symbol == "挂"))
-            );
+            for (line, (i, id)) in rows.iter().zip(ids.iter().enumerate().rev()) {
+                assert!(line.contains(&format!("地图{i}  ·  对局 ID {id}")));
+            }
         }
         let game = game();
-        assert!(with_games("规则", vec![(&game, String::new())]).contains("日期未知  地图未知"));
+        assert!(
+            with_games("规则", vec![(ids[0], &game, String::new())])
+                .contains("日期未知  地图未知  ·  对局 ID 810001")
+        );
     }
 
     #[test]

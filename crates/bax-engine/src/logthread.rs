@@ -2,14 +2,32 @@
 //!
 //! 读文件是阻塞操作，放在独立的系统线程里，不占用异步运行时。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use bax_gamelog::{LogWatcher, WatchItem, discovery};
+use bax_gamelog::{LogTailer, LogWatcher, WatchItem, discovery};
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+
+/// 目录保留旧设置的字符串格式，文件来源单独记录以便重启后继续等待同一路径。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub(crate) enum LogSource {
+    Directory(PathBuf),
+    File { file: PathBuf },
+}
+
+impl LogSource {
+    pub(crate) fn dir(&self) -> &Path {
+        match self {
+            Self::Directory(dir) => dir,
+            Self::File { file } => file.parent().unwrap_or(Path::new(".")),
+        }
+    }
+}
 
 /// 日志线程发给会话的消息。
 #[derive(Debug)]
@@ -44,7 +62,7 @@ pub(crate) struct LogThread {
 
 impl LogThread {
     pub(crate) fn spawn(
-        dir: Option<PathBuf>,
+        source: Option<LogSource>,
         timing: LogTiming,
         tx: mpsc::Sender<LogMsg>,
     ) -> std::io::Result<LogThread> {
@@ -52,7 +70,7 @@ impl LogThread {
         let flag = Arc::clone(&stop);
         let handle = thread::Builder::new()
             .name("bax-log".to_owned())
-            .spawn(move || run(dir, timing, &tx, &flag))?;
+            .spawn(move || run(source, timing, &tx, &flag))?;
         Ok(LogThread {
             stop,
             handle: Some(handle),
@@ -72,12 +90,9 @@ impl Drop for LogThread {
     }
 }
 
-fn run(dir: Option<PathBuf>, timing: LogTiming, tx: &mpsc::Sender<LogMsg>, stop: &AtomicBool) {
-    let dir = match dir {
-        Some(dir) => {
-            tracing::info!(dir = %dir.display(), "使用指定的游戏日志目录");
-            dir
-        }
+fn run(source: Option<LogSource>, timing: LogTiming, tx: &mpsc::Sender<LogMsg>, stop: &AtomicBool) {
+    let source = match source {
+        Some(source) => source,
         None => {
             tracing::info!("自动定位游戏日志目录");
             let mut attempts = 0u32;
@@ -85,7 +100,7 @@ fn run(dir: Option<PathBuf>, timing: LogTiming, tx: &mpsc::Sender<LogMsg>, stop:
                 attempts += 1;
                 if let Some(found) = discovery::find_log_dir() {
                     tracing::info!(dir = %found.display(), attempts, "找到游戏日志目录");
-                    break found;
+                    break LogSource::Directory(found);
                 }
                 if attempts == 1 {
                     if tx.blocking_send(LogMsg::NotFound).is_err() {
@@ -102,6 +117,7 @@ fn run(dir: Option<PathBuf>, timing: LogTiming, tx: &mpsc::Sender<LogMsg>, stop:
             }
         }
     };
+    let dir = source.dir().to_owned();
     if tx
         .blocking_send(LogMsg::Watching { dir: dir.clone() })
         .is_err()
@@ -109,7 +125,10 @@ fn run(dir: Option<PathBuf>, timing: LogTiming, tx: &mpsc::Sender<LogMsg>, stop:
         return;
     }
 
-    let mut watcher = LogWatcher::new(&dir);
+    let mut watcher = match source {
+        LogSource::Directory(_) => LogWatcher::new(&dir),
+        LogSource::File { file } => LogWatcher::with_tailer(LogTailer::for_file(file)),
+    };
     let mut last_error: Option<String> = None;
     let mut items = Vec::new();
     while !stop.load(Ordering::SeqCst) {

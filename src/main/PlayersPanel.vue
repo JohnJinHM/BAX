@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onActivated, onDeactivated, onMounted, onBeforeUnmount, ref, watch } from "vue";
 
 import type { PlayerHit } from "../shared/bindings/PlayerHit";
 import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
 import { commands, errorText, useSnapshot } from "../shared/engine";
-import { currentRelations } from "../shared/roster";
+import { archiveBadges, currentRelations } from "../shared/roster";
+import PlayerBadges from "../shared/PlayerBadges.vue";
 import { ago, rating } from "../shared/format";
 import { useNow } from "../shared/useNow";
 import { playerSource, selectedPlayer } from "./navigation";
@@ -23,6 +24,7 @@ const PAGE = 80;
 const hits = ref<PlayerHit[]>([]);
 const failure = ref<string | null>(null);
 const selectedHit = ref<PlayerSearchHit | null>(null);
+const profileRevision = ref(0);
 const emptyArchive = computed(() => !busy.value && !failure.value && !hits.value.length && !query.value.trim() && filter.value === "all");
 let timer: number | undefined;
 let latest = 0;
@@ -63,6 +65,15 @@ watch([query, sort, filter], () => {
 watch([() => snapshot.value?.selfId, () => snapshot.value?.current?.matchId,
   () => Array.from(relations.value.entries()).join("|")], () => void search());
 onMounted(() => void search());
+// 设置页导入日志后，缓存的玩家列表需要重新读取同场次数与新增玩家。
+let archiveSeqWhenHidden: number | undefined;
+onDeactivated(() => { archiveSeqWhenHidden = snapshot.value?.archive.seq; });
+onActivated(() => {
+  if (archiveSeqWhenHidden != null && archiveSeqWhenHidden !== snapshot.value?.archive.seq) {
+    reloadList();
+  }
+  archiveSeqWhenHidden = undefined;
+});
 onBeforeUnmount(() => { ++latest; window.clearTimeout(timer); });
 
 function selectOnline(hit: PlayerSearchHit) {
@@ -73,6 +84,7 @@ function selectOnline(hit: PlayerSearchHit) {
 watch(playerSource, () => { selectedHit.value = null; });
 
 function reloadList() {
+  profileRevision.value++;
   void search(false, Math.max(PAGE, Math.ceil(hits.value.length / PAGE) * PAGE));
 }
 
@@ -88,7 +100,7 @@ function title(hit: PlayerHit): string {
         <button :aria-pressed="playerSource === 'local'" @click="playerSource = 'local'">本地档案</button>
         <button :aria-pressed="playerSource === 'batrace'" @click="playerSource = 'batrace'">BATrace 搜索</button>
       </div>
-      <BatracePlayerSearch v-if="playerSource === 'batrace'" :initial-query="query" :selected="selectedPlayer" @select="selectOnline" />
+      <BatracePlayerSearch v-if="playerSource === 'batrace'" :initial-query="query" :selected="selectedPlayer" :profile-revision="profileRevision" @select="selectOnline" />
       <template v-else>
         <input v-model="query" type="text" class="search" aria-label="按名字或 ID 查找" placeholder="按名字或 ID 查找" />
         <div class="list-controls">
@@ -115,6 +127,7 @@ function title(hit: PlayerHit): string {
           >
             <div class="row-top">
               <span class="name" :title="title(hit)">{{ title(hit) }}</span>
+              <PlayerBadges :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
               <span v-if="hit.id === snapshot?.selfId" class="self-mark">本机</span>
               <span v-if="relations.has(hit.id)" class="relation">本局{{ relations.get(hit.id) }}</span>
               <span v-if="hit.hasNote" class="note-mark" title="有备注">✎</span>
@@ -203,13 +216,14 @@ li.active {
 
 .row-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
 
 .name {
   line-height: 1.5;
-  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

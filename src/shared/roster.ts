@@ -3,6 +3,7 @@ import type { PlayerView } from './bindings/PlayerView';
 import type { Team } from './bindings/Team';
 
 import type { PlayerLabel } from './bindings/PlayerLabel';
+import type { BadgeProfile } from './bindings/BadgeProfile';
 
 /** Starfall 的游戏账号；改名后仍按同一名玩家识别。 */
 export const authorPlayerId = 52102;
@@ -10,6 +11,19 @@ export const authorPlayerId = 52102;
 export function playerLabels(id: number | undefined, labels: MatchView["labels"] | undefined): PlayerLabel[] {
   const existing = id == null ? [] : labels?.[id] ?? [];
   return id === authorPlayerId ? [{ symbol: "作", detail: "是作者哟=w=" }, ...existing] : existing;
+}
+
+/** 档案列表与详情共用本局已确认的资料，未命中时使用本地记录。 */
+export function archiveBadges(id: number, match: MatchView | null | undefined,
+  cached?: Pick<BadgeProfile, "level" | "rating"> | null, traceCount?: number | null) {
+  const player = match?.players.find(p => p.id === id);
+  const pregame = player || match?.rosterKnown ? undefined
+    : match?.pregame.players.find(p => !p.ambiguous && p.candidates[0]?.id === id);
+  return {
+    labels: playerLabels(id, match?.labels),
+    profile: player?.profile ?? pregame?.candidates[0]?.profile ?? cached ?? null,
+    traceCount: player?.traceCount ?? pregame?.traceCount ?? traceCount ?? null,
+  };
 }
 
 /** Rendering only: matching and identity authority remain in the Rust engine. */

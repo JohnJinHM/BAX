@@ -153,6 +153,29 @@ impl LogParser {
     }
 }
 
+/// 只从正式的房间或 FID 消息读取对局号，跳过玩家 ID 和普通文本。
+pub fn match_id_on_line(line: &[u8]) -> Option<MatchId> {
+    let message = line.strip_prefix(b"Log: ")?;
+    if ![
+        b"[NET_ROOM] ".as_slice(),
+        b"FID:",
+        b"WaitingRoom ",
+        b"GameRoom ",
+    ]
+    .iter()
+    .any(|prefix| message.starts_with(prefix))
+    {
+        return None;
+    }
+    match parse_message(std::str::from_utf8(message).ok()?.trim_end())? {
+        LogEvent::RoomEntered { match_id, .. }
+        | LogEvent::FightInfo { match_id, .. }
+        | LogEvent::MatchEnded { match_id } => Some(match_id),
+        LogEvent::RoomExited { match_id, .. } => match_id,
+        _ => None,
+    }
+}
+
 fn emit(out: &mut Vec<TimedEvent>, at: LogTime, event: LogEvent) {
     out.push(TimedEvent { at, event });
 }

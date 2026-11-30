@@ -670,6 +670,69 @@ async fn switching_log_dirs_resets_the_match_and_is_remembered() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn selected_log_file_is_followed_and_remembered_independently_of_imports() {
+    let fx = Fixture::new().await;
+    fx.serve_profiles().await;
+    fx.append(&finished_match(9_000_001));
+    let selected = fx.logs.join("选中的游戏日志.log");
+    append_to(&selected, &finished_match(8_000_001));
+    let engine = fx.start();
+    engine
+        .set_log_file(selected.clone())
+        .await
+        .expect("选择文件");
+    let current = |s: &bax_engine::Snapshot, id| {
+        s.log.ready
+            && s.current
+                .as_ref()
+                .is_some_and(|m| m.match_id == MatchId(id))
+    };
+    wait_for(&engine, "读取选中的文件", |s| current(s, 8_000_001)).await;
+
+    let outside = fx.dir.path().join("历史副本.log");
+    append_to(&outside, &finished_match(7_000_001));
+    let summary = engine
+        .import_log_files(vec![outside.clone(), selected.clone()])
+        .await
+        .expect("导入选定文件");
+    assert_eq!((summary.files, summary.matches, summary.failed), (2, 2, 0));
+    let again = engine
+        .import_log_files(vec![outside, fx.dir.path().join("不存在.log")])
+        .await
+        .expect("部分成功");
+    assert_eq!((again.files, again.matches, again.failed), (1, 1, 1));
+    assert!(
+        engine
+            .set_log_file(fx.dir.path().join("不存在.log"))
+            .await
+            .is_err()
+    );
+    assert!(current(&engine.snapshot(), 8_000_001));
+    append_to(&selected, &finished_match(8_000_002));
+    wait_for(&engine, "继续监听文件追加", |s| {
+        current(s, 8_000_002)
+    })
+    .await;
+    engine.shutdown().await;
+
+    let mut config = fx.config();
+    config.log_dir = None;
+    let engine = fx.start_with(config);
+    let snapshot = wait_for(&engine, "重启恢复选中的文件", |s| {
+        current(s, 8_000_002)
+    })
+    .await;
+    assert_eq!(snapshot.log.selected_file.as_deref(), selected.to_str());
+    engine
+        .set_log_dir(Some(fx.logs.clone()))
+        .await
+        .expect("恢复目录");
+    let snapshot = wait_for(&engine, "恢复按目录读取", |s| current(s, 9_000_001)).await;
+    assert!(snapshot.log.selected_file.is_none());
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_log_dir_is_reported_and_picked_up_once_created() {
     let fx = Fixture::new().await;
     fx.serve_profiles().await;
@@ -1202,6 +1265,86 @@ async fn importing_history_updates_encounter_counts() {
 // ---------------------------------------------------------------- 战后归档
 
 const UNITS: &str = include_str!("../../../fixtures/batrace/units.json");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn match_file_follows_the_selected_id_then_exports_or_downloads_its_report() {
+    let fx = Fixture::new().await;
+    let id = MatchId(7_000_001);
+    let outside = fx.dir.path().join("旧比赛副本.log");
+    append_to(&outside, &finished_match(id.get()));
+    fx.append(&finished_match(9_000_001));
+    let engine = fx.start();
+    wait_for(&engine, "已监听另一场比赛", |s| s.log.ready).await;
+    engine
+        .import_log_files(vec![outside.clone()])
+        .await
+        .expect("导入");
+    engine.shutdown().await;
+
+    let engine = fx.start();
+    wait_for(&engine, "重启完成", |s| s.log.ready).await;
+    assert_eq!(
+        engine.match_file(id).await.expect("定位导入的日志").path(),
+        outside
+    );
+    let legacy = fx.logs.join("Gamelog__2026_11_14__10_00.log");
+    append_to(&legacy, &finished_match(6_000_001));
+    assert_eq!(
+        engine
+            .match_file(MatchId(6_000_001))
+            .await
+            .expect("定位无来源路径的旧记录")
+            .path(),
+        legacy
+    );
+
+    // 同一路径被复用，里面只有编号前缀相同的另一场比赛。
+    std::fs::write(&outside, finished_match(70_000_010)).expect("替换副本");
+    let report = include_str!("../../../fixtures/batrace/match_report.json");
+    Mock::given(method("GET"))
+        .and(path("/api/match"))
+        .and(query_param("matchid", id.to_string()))
+        .respond_with(json(report))
+        .expect(1)
+        .mount(&fx.server)
+        .await;
+    // 玩家档案必须导出 JSON，即使本场也有可定位的日志。
+    std::fs::write(&outside, finished_match(id.get())).expect("恢复测试日志");
+    let file = engine.report_file(id).await.expect("下载玩家战报");
+    let expected = fx.dir.path().join("match-reports/fight_7000001.json");
+    assert_eq!(file, expected);
+    assert_eq!(
+        engine.match_file(id).await.expect("定位日志").path(),
+        outside
+    );
+    std::fs::write(&outside, finished_match(70_000_010)).expect("替换测试副本");
+    assert_eq!(
+        std::fs::read_to_string(&expected).expect("完整 JSON"),
+        report
+    );
+    engine.shutdown().await;
+
+    std::fs::remove_file(&expected).expect("删除导出的测试副本");
+    let engine = fx.start();
+    assert_eq!(
+        engine
+            .match_file(id)
+            .await
+            .expect("从数据库离线导出")
+            .path(),
+        expected
+    );
+    let missing = MatchId(6_000_002);
+    Mock::given(method("GET"))
+        .and(path("/api/match"))
+        .and(query_param("matchid", missing.to_string()))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&fx.server)
+        .await;
+    assert!(engine.match_file(missing).await.is_err());
+    assert!(!expected.with_file_name("fight_6000002.json").exists());
+    engine.shutdown().await;
+}
 
 fn json(body: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(body.to_owned(), "application/json")

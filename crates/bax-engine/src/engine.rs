@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 
 use crate::clock::Clock;
 use crate::config::EngineConfig;
+use crate::logthread::LogSource;
 use crate::player::{PlayerDetail, ProfileLookup};
 use crate::postmatch::{self, MatchReportView};
 use crate::reports::{ReportTiming, ReportWorker};
@@ -52,6 +53,15 @@ pub struct ImportSummary {
     pub matches: u32,
     /// 读不了或写不进去的文件数。
     pub failed: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct BadgeProfile {
+    pub level: Option<i64>,
+    pub rating: Option<f64>,
+    pub trace_count: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,6 +103,7 @@ pub struct PlayerFight {
     pub map: Option<String>,
     pub team: Option<bax_core::Team>,
     pub won: Option<bool>,
+    pub is_draw: bool,
     pub rating_delta: Option<f64>,
     pub specs: Vec<crate::specs::SpecPreference>,
 }
@@ -126,6 +137,7 @@ pub struct Engine {
     /// 单独刷新一名玩家时直接用它发请求，不占用会话。
     client: BatraceClient,
     store_path: PathBuf,
+    log_index: Arc<Mutex<crate::match_files::LogIndex>>,
     log_zone: LogZone,
     /// 战后归档任务。
     reports: JoinHandle<()>,
@@ -179,6 +191,29 @@ impl Engine {
         .await
     }
 
+    pub async fn cached_badge_profiles(
+        &self,
+        ids: Vec<PlayerId>,
+    ) -> Result<BTreeMap<PlayerId, BadgeProfile>, CommandError> {
+        self.read(move |store| {
+            let players = store.players(&ids).map_err(|e| e.to_string())?;
+            Ok(players
+                .into_iter()
+                .map(|p| {
+                    (
+                        p.id,
+                        BadgeProfile {
+                            level: p.level,
+                            rating: p.rating,
+                            trace_count: p.trace_count,
+                        },
+                    )
+                })
+                .collect())
+        })
+        .await
+    }
+
     /// 打开长期库并启动引擎。必须在 tokio 运行时里调用。
     pub fn start(config: EngineConfig, clock: Arc<dyn Clock>) -> Result<Engine, EngineError> {
         let started = Instant::now();
@@ -189,17 +224,17 @@ impl Engine {
         let log_zone = config.log_zone;
         let client = BatraceClient::new(config.api.clone())?;
 
-        let saved_dir = store
-            .setting::<String>(LOG_DIR_KEY)
-            .ok()
-            .flatten()
-            .map(PathBuf::from);
-        let log_dir_source = match (&config.log_dir, &saved_dir) {
+        let saved_source = store.setting::<LogSource>(LOG_DIR_KEY).ok().flatten();
+        let log_dir_source = match (&config.log_dir, &saved_source) {
             (Some(_), _) => "启动参数",
             (None, Some(_)) => "设置",
             (None, None) => "自动定位",
         };
-        let log_dir = config.log_dir.clone().or(saved_dir);
+        let log_source = config
+            .log_dir
+            .clone()
+            .map(LogSource::Directory)
+            .or(saved_source);
         let self_hint = remembered_self(&store);
         let rules = saved_rules(&store);
         let ui = saved_ui_settings(&store);
@@ -228,7 +263,7 @@ impl Engine {
             clock: Arc::clone(&clock),
             store,
             client: client.clone(),
-            log_dir,
+            log_source,
             self_hint,
             rules,
             ui,
@@ -257,6 +292,7 @@ impl Engine {
             task,
             client,
             store_path,
+            log_index: Default::default(),
             log_zone,
             reports,
             spec_reports,
@@ -292,8 +328,28 @@ impl Engine {
                 .map_err(|e| CommandError::Rejected(e.to_string()))?
                 .map_err(|e| CommandError::Rejected(format!("无法读取所选目录：{e}")))?;
         }
+        self.set_log_source(dir.map(LogSource::Directory)).await
+    }
+
+    pub async fn set_log_file(&self, file: PathBuf) -> Result<(), CommandError> {
+        let file = tokio::task::spawn_blocking(move || {
+            std::fs::File::open(&file).and_then(|handle| {
+                if handle.metadata()?.is_file() {
+                    Ok(file)
+                } else {
+                    Err(std::io::Error::other("所选路径不是文件"))
+                }
+            })
+        })
+        .await
+        .map_err(|e| CommandError::Rejected(e.to_string()))?
+        .map_err(|e| CommandError::Rejected(format!("无法读取所选文件：{e}")))?;
+        self.set_log_source(Some(LogSource::File { file })).await
+    }
+
+    async fn set_log_source(&self, source: Option<LogSource>) -> Result<(), CommandError> {
         let (done, wait) = oneshot::channel();
-        self.send(Command::SetLogDir { dir, done }).await?;
+        self.send(Command::SetLogSource { source, done }).await?;
         reply(wait).await
     }
 
@@ -422,10 +478,20 @@ impl Engine {
             .clone()
             .map(PathBuf::from)
             .ok_or_else(|| CommandError::Rejected("还没有找到日志目录".to_owned()))?;
+        let files = tokio::task::spawn_blocking(move || bax_gamelog::tail::list_log_files(&dir))
+            .await
+            .map_err(|err| CommandError::Rejected(err.to_string()))?
+            .map_err(|err| CommandError::Rejected(err.to_string()))?;
+        self.import_log_files(files).await
+    }
+
+    pub async fn import_log_files(
+        &self,
+        files: Vec<PathBuf>,
+    ) -> Result<ImportSummary, CommandError> {
         let store_path = self.store_path.clone();
         let zone = self.log_zone;
         let summary = tokio::task::spawn_blocking(move || -> Result<ImportSummary, String> {
-            let files = bax_gamelog::tail::list_log_files(&dir).map_err(|e| e.to_string())?;
             let mut store = Store::open(&store_path).map_err(|e| e.to_string())?;
             let report = crate::history::import_logs(&mut store, &files, zone, |_, _| {});
             Ok(ImportSummary {
@@ -509,6 +575,7 @@ impl Engine {
                         performance: (row.mode == crate::MatchMode::Ranked)
                             .then_some(row.performance),
                         winner: row.winner,
+                        is_draw: row.is_draw,
                         roster: row.roster,
                         match_id: row.id,
                         has_local_log: row.has_local_log,
@@ -605,24 +672,7 @@ impl Engine {
             };
             match report {
                 Ok(r) if r.data.players().any(|(player, _)| player == id) => {
-                    let now = self.clock.now();
-                    let event = self
-                        .read(move |s| {
-                            let players = s
-                                .save_report_with_players(
-                                    mid,
-                                    &r.raw,
-                                    postmatch::report_meta(&r.data),
-                                    now,
-                                )
-                                .map_err(|e| e.to_string())?;
-                            Ok(crate::reports::ReportEvent {
-                                pending: s.pending_reports().map_err(|e| e.to_string())?,
-                                archived: Some((mid, players)),
-                            })
-                        })
-                        .await?;
-                    let _ = self.archive_events.send(event);
+                    self.archive_fetched_report(mid, r).await?;
                     saved += 1;
                 }
                 Ok(_) => failure = Some("战报名单与玩家不符".into()),
@@ -686,6 +736,95 @@ impl Engine {
     pub async fn match_report(&self, id: MatchId) -> Result<Option<MatchReportView>, CommandError> {
         self.read(move |store| postmatch::load_view(store, id))
             .await
+    }
+
+    /// 定位所选比赛的原始日志。原件缺失时导出已有战报，或按同一对局号获取战报。
+    pub async fn match_file(&self, id: MatchId) -> Result<crate::MatchFile, CommandError> {
+        let mut known = self
+            .read(move |s| s.match_log_files(id).map_err(|e| e.to_string()))
+            .await?;
+        let snapshot = self.snapshot();
+        known.extend(
+            snapshot
+                .log
+                .selected_file
+                .iter()
+                .chain(&snapshot.log.file)
+                .map(PathBuf::from),
+        );
+        let dir = snapshot.log.dir.as_ref().map(PathBuf::from);
+        let index = Arc::clone(&self.log_index);
+        let local = tokio::task::spawn_blocking(move || {
+            let mut index = index
+                .lock()
+                .map_err(|_| CommandError::Rejected("无法读取日志索引".into()))?;
+            Ok(index.locate(id, known, dir.as_deref()))
+        })
+        .await
+        .map_err(|e| CommandError::Rejected(e.to_string()))??;
+        if let Some(path) = local {
+            return Ok(crate::MatchFile::GameLog(path));
+        }
+        self.report_file(id).await.map(crate::MatchFile::Report)
+    }
+
+    /// 导出本场战报。玩家档案和本地比赛记录共用相同的归档。
+    pub async fn report_file(&self, id: MatchId) -> Result<PathBuf, CommandError> {
+        let archived = self
+            .read(move |store| {
+                if store.report_cancelled(id).map_err(|e| e.to_string())? {
+                    return Err("准备阶段已取消，这场比赛没有战报。".into());
+                }
+                store.report(id).map_err(|e| e.to_string())
+            })
+            .await?;
+        let raw = match archived {
+            Some(report) => report.raw,
+            None => {
+                let report = self
+                    .client
+                    .match_report(id)
+                    .await
+                    .map_err(|e| CommandError::Rejected(format!("战报下载失败：{e}")))?;
+                self.archive_fetched_report(id, report).await?
+            }
+        };
+        let dir = self.store_path.with_file_name("match-reports");
+        let path =
+            tokio::task::spawn_blocking(move || crate::match_files::export_report(&dir, id, &raw))
+                .await
+                .map_err(|e| CommandError::Rejected(e.to_string()))?
+                .map_err(|e| CommandError::Rejected(format!("保存战报文件失败：{e}")))?;
+        Ok(path)
+    }
+
+    async fn archive_fetched_report(
+        &self,
+        id: MatchId,
+        report: bax_batrace::Fetched<bax_batrace::model::MatchInfo>,
+    ) -> Result<String, CommandError> {
+        let now = self.clock.now();
+        let (event, raw) = self
+            .read(move |store| {
+                let players = store
+                    .save_report_with_players(
+                        id,
+                        &report.raw,
+                        postmatch::report_meta(&report.data),
+                        now,
+                    )
+                    .map_err(|e| e.to_string())?;
+                Ok((
+                    crate::reports::ReportEvent {
+                        pending: store.pending_reports().map_err(|e| e.to_string())?,
+                        archived: Some((id, players)),
+                    },
+                    report.raw,
+                ))
+            })
+            .await?;
+        let _ = self.archive_events.send(event);
+        Ok(raw)
     }
 
     /// 立即去取一场比赛的战报；取不到时按时间表继续等。已经有战报时什么也不做。

@@ -3,7 +3,9 @@ import { computed } from "vue";
 import HoverTip from "./HoverTip.vue";
 import type { RosterRow } from "./roster";
 
-const props = defineProps<{ row: Pick<RosterRow, "labels" | "traceCount" | "profile"> }>();
+const props = defineProps<{ row: Pick<RosterRow, "labels" | "traceCount"> & {
+  profile: Pick<NonNullable<RosterRow["profile"]>, "level" | "rating"> | null;
+} }>();
 const names: Record<string, string> = {
   作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵分异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
   小: "疑似小号", 空: "固定翼补给占比", 车: "疑似组排",
