@@ -88,8 +88,7 @@ with tempfile.TemporaryDirectory() as directory:
                     totals["raptorSampleDeaths"] += sum(bool(u.get("DeathTime")) and not bool(u.get("WasRefunded")) for u in raptors)
                     totals["raptorSampleReturns"] += sum(bool(u.get("WasRefunded")) for u in raptors)
     totals.update(hitPlayerMatches=len(hits), uniquePlayersWithHits=len({h["player"] for h in hits}),
-                  yellowRecent=sum(1 <= sum(h) <= 2 for h in recent.values()),
-                  redRecent=sum(sum(h) >= 3 for h in recent.values()))
+                  redRecent=sum(any(history) for history in recent.values()))
     totals["scoreExceeded"] = len(score_cases)
     totals["scoreWithDisconnectEvidence"] = sum(case["caveat"] is not None for case in score_cases)
     output.write_text(json.dumps({"counts":dict(totals),"hits":hits,"scoreCases":score_cases}, indent=2,ensure_ascii=False),encoding="utf8")

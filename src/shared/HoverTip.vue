@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch, type CSSProperties } from "vue";
 
-const props = defineProps<{items: {key:string; title:string; detail:string}[]}>();
+const props = defineProps<{items: {key:string; title:string; detail:string}[]; footer?: string}>();
 const tooltipId = useId();
 const key = ref("");
 const active = computed(() => props.items.find(item => item.key === key.value));
@@ -78,6 +78,7 @@ function trigger(value: string) {
     <div v-if="active" :id="tooltipId" ref="tooltip" role="tooltip" class="label-tip" :style="position"
       @mouseenter="keepOpen" @mouseleave="leave">
       <strong>{{ active.title }}</strong><div>{{ active.detail }}</div>
+      <small v-if="footer" class="tip-footer">{{ footer }}</small>
     </div>
   </Teleport>
 </template>
@@ -85,4 +86,5 @@ function trigger(value: string) {
 .label-tip { position:fixed; z-index:1000; box-sizing:border-box; overflow:auto; overscroll-behavior:contain; padding:8px 10px; border:1px solid var(--bax-border); border-radius:var(--bax-radius-sm); background:var(--bax-surface,#18212a); color:var(--bax-fg); text-align:left; font-size:calc(12px * var(--bax-font-scale)); line-height:1.5; }
 .label-tip strong { display:block; margin-bottom:3px; }
 .label-tip div { white-space:pre-line; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.tip-footer { display:block; margin-top:6px; color:var(--bax-muted, #8b949e); font-size:.9em; text-align:right; }
 </style>

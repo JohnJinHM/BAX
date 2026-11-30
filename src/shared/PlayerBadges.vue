@@ -5,7 +5,7 @@ import type { RosterRow } from "./roster";
 
 const props = defineProps<{ row: Pick<RosterRow, "labels" | "traceCount" | "profile"> }>();
 const names: Record<string, string> = {
-  作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵或冷却异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
+  作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵分异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
   小: "疑似小号", 空: "固定翼补给占比", 车: "疑似组排",
 };
 const order = "作挂疑标远效小空车";
@@ -37,7 +37,7 @@ const tips = computed(() => badges.value.map(b => ({
 })));
 </script>
 <template>
-  <HoverTip v-slot="{ trigger }" :items="tips">
+  <HoverTip v-slot="{ trigger }" :items="tips" footer="标记仅供参考，请结合实际对局判断。">
     <span v-for="b in badges" :key="b.symbol" class="badge" :data-symbol="b.symbol"
       :aria-label="names[b.symbol]" v-bind="trigger(b.symbol)">{{ b.symbol }}</span>
   </HoverTip>

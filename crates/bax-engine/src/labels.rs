@@ -332,19 +332,19 @@ pub(crate) fn evaluate(
             }
         }
         if !scores.is_empty() || !cooldowns.is_empty() {
-            let red = clean_score || cooldowns.len() >= 3;
+            let red = clean_score || !cooldowns.is_empty();
             let mut reasons = Vec::new();
             if !scores.is_empty() {
                 let mut rule =
                     String::from("出兵分超限：出兵分 − 退款分 × 80% 超过 1000 + 5 × 对局秒数。");
                 if !clean_score {
-                    rule.push_str("\n每场超限都伴随队友离场或同队移交。掉线可能提高队友收入，判定可能不准确；由于阈值较高，仍有较大改分嫌疑。");
+                    rule.push_str("\n每场超限都伴随队友离场或同队移交。掉线可能提高队友收入，判定可能不准确。");
                 }
                 reasons.push(with_games(&rule, scores));
             }
             if !cooldowns.is_empty() {
                 let rule = format!(
-                    "单位冷却超限：最近最多 15 场有效排位中有 {} 场。1–2 场标「疑」，3 场及以上标「挂」。每场列出提前最多的一次出动。",
+                    "单位冷却超限：最近最多 15 场有效排位中有 {} 场。只要有一场超限，即标「挂」。每场列出提前最多的一次出动。",
                     cooldowns.len()
                 );
                 reasons.push(with_games(&rule, cooldowns));
@@ -653,7 +653,9 @@ mod tests {
                 spawn: 300,
                 earliest: 400,
             });
-            assert_eq!(label(&facts).symbol, if i == 2 { "挂" } else { "疑" });
+            let badge = label(&facts);
+            assert_eq!(badge.symbol, "挂");
+            assert!(badge.detail.contains(&format!("有 {} 场", i + 1)));
         }
     }
     #[test]
