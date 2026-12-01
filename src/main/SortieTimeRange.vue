@@ -1,0 +1,116 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { mmss } from "../shared/format";
+import { timeBins, type Entry } from "./sortie-layout";
+
+const props = defineProps<{ entries: Entry[]; duration: number; start: number; end: number; selected: Set<number> }>();
+const emit = defineEmits<{ range: [start: number, end: number]; select: [entries: Entry[], event: MouseEvent] }>();
+const bins = computed(() => timeBins(props.entries, 0, props.duration, props.duration / 80));
+const peak = computed(() => Math.max(1, ...bins.value.map(bin => bin.entries.length)));
+const time = (seconds: number) => mmss(seconds * 1000);
+type Edge = "start" | "end";
+let drag: { id: number; edge?: Edge; x: number; start: number; end: number; width: number; moved: boolean } | null = null;
+let suppressClick = false;
+
+function begin(event: PointerEvent) {
+  if (event.button !== 0 || drag) return;
+  const track = event.currentTarget as HTMLElement;
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
+  const edge = target?.dataset.edge as Edge | undefined;
+  drag = { id: event.pointerId, edge, x: event.clientX, start: props.start, end: props.end,
+    width: Math.max(1, track.getBoundingClientRect().width), moved: false };
+  suppressClick = false;
+  (target ?? track).setPointerCapture(event.pointerId);
+}
+
+function move(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) return;
+  const dx = event.clientX - drag.x;
+  if (!drag.moved && Math.abs(dx) < 4) return;
+  drag.moved = true;
+  const delta = Math.round(dx / drag.width * props.duration);
+  if (drag.edge === "start") emit("range", Math.max(0, Math.min(drag.end, drag.start + delta)), drag.end);
+  else if (drag.edge === "end") emit("range", drag.start, Math.max(drag.start, Math.min(props.duration, drag.end + delta)));
+  else {
+    const shift = Math.max(-drag.start, Math.min(props.duration - drag.end, delta));
+    emit("range", drag.start + shift, drag.end + shift);
+  }
+}
+
+function finish(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) return;
+  if (event.type === "pointerup") move(event);
+  suppressClick = drag.moved || event.type !== "pointerup";
+  drag = null;
+}
+
+function choose(units: Entry[], event: MouseEvent) {
+  if (!suppressClick || event.detail === 0) emit("select", units, event);
+}
+
+function recenter(event: MouseEvent) {
+  if (suppressClick || (event.target as HTMLElement).closest("button")) return;
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const at = (event.clientX - rect.left) / rect.width * props.duration;
+  if (at >= props.start && at <= props.end) return;
+  const span = props.end - props.start;
+  const start = Math.max(0, Math.min(props.duration - span, Math.round(at - span / 2)));
+  emit("range", start, start + span);
+}
+
+function edgeKey(event: KeyboardEvent, edge: Edge) {
+  const min = edge === "start" ? 0 : props.start;
+  const max = edge === "start" ? props.end : props.duration;
+  const step = event.shiftKey ? 10 : 1;
+  let value = props[edge];
+  switch (event.key) {
+    case "ArrowLeft": case "ArrowDown": value -= step; break;
+    case "ArrowRight": case "ArrowUp": value += step; break;
+    case "Home": value = min; break;
+    case "End": value = max; break;
+    default: return;
+  }
+  event.preventDefault();
+  value = Math.max(min, Math.min(max, value));
+  emit("range", edge === "start" ? value : props.start, edge === "end" ? value : props.end);
+}
+</script>
+
+<template>
+  <div class="navigator">
+    <div class="overview" role="group" aria-label="全场出兵时间条" @pointerdown="begin" @pointermove="move"
+      @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click="recenter">
+      <div class="range-window" :style="{ left: start / duration * 100 + '%', right: (1 - end / duration) * 100 + '%' }"></div>
+      <template v-for="(bin, i) in bins" :key="i">
+        <button v-if="bin.entries.length" type="button" class="density-bar"
+          :style="{ left: i / bins.length * 100 + '%', width: 100 / bins.length + '%', height: Math.max(12, bin.entries.length / peak * 88) + '%' }"
+          :aria-pressed="bin.entries.every(s => selected.has(s.key))"
+          :title="`${time(bin.start)}–${time(bin.end)} · ${bin.entries.length} 次出兵`"
+          :aria-label="`${time(bin.start)} 至 ${time(bin.end)}，选择 ${bin.entries.length} 次出兵`"
+          @click.stop="choose(bin.entries, $event)"></button>
+      </template>
+      <button v-for="edge in (['start', 'end'] as const)" :key="edge" type="button" role="slider" class="range-edge" :data-edge="edge"
+        :style="{ left: (edge === 'start' ? start : end) / duration * 100 + '%' }"
+        :aria-label="edge === 'start' ? '区间开始' : '区间结束'" :aria-valuemin="edge === 'start' ? 0 : start"
+        :aria-valuemax="edge === 'start' ? end : duration" :aria-valuenow="edge === 'start' ? start : end"
+        :aria-valuetext="time(edge === 'start' ? start : end)" @keydown="edgeKey($event, edge)"></button>
+    </div>
+    <p class="muted">单击白色统计条选择该时段出兵的单位。拖动时间条平移，拖动两端调整范围。</p>
+  </div>
+</template>
+
+<style scoped>
+.navigator { margin: 12px 0; padding: 0 12px; }
+.navigator p { margin: 4px 0 0; }
+.overview { position: relative; height: 40px; user-select: none; touch-action: none; cursor: grab; border-bottom: 1px solid var(--bax-border); }
+.overview:active { cursor: grabbing; }
+.range-window { position: absolute; inset-block: 0; border-block: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); pointer-events: none; }
+.density-bar { position: absolute; bottom: 0; min-width: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
+.density-bar::after { content: ""; position: absolute; inset: 0 10%; background: #f4f4f4; }
+.density-bar:hover::after, .density-bar:focus-visible::after, .density-bar[aria-pressed="true"]::after { background: var(--bax-accent); }
+.density-bar[aria-pressed="true"]::after { border-top: 2px solid white; }
+.range-edge { position: absolute; inset-block: 0; width: 12px; padding: 0; border: 1px solid var(--bax-accent); border-radius: 3px; background: var(--bax-surface-2); cursor: ew-resize; }
+.range-edge[data-edge="start"] { transform: translateX(-100%); }
+.range-edge::after { content: ""; position: absolute; inset: 25% 3px; border-inline: 1px solid var(--bax-accent); }
+button:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 2px; z-index: 1; }
+</style>
