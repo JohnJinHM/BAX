@@ -132,7 +132,10 @@ mod tests {
         assert_eq!(rank, 2.5);
         assert!(score_from_ranks(&[rank; 11]).is_none());
         assert_eq!(
-            format!("{:.1}", score_from_ranks(&[rank; 12]).unwrap()),
+            format!(
+                "{:.1}",
+                score_from_ranks(&[rank; 12]).expect("12 场有效样本")
+            ),
             "3.8"
         );
     }
