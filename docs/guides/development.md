@@ -127,4 +127,4 @@ npx vite                          # 然后打开下面的地址
 - 需要真实数据的检查（全量回放、原型缓存解析）通过命令行工具手动运行，结论写进 [validation/](../validation/README.md) 的记录，不进自动测试。
 - `fixtures/` 下的文件按原始字节保存（见 `.gitattributes`），不要用会改写换行或编码的编辑器处理。
 
-Dev / Portable / Installer 均支持 Full 与 Lite，默认是 Dev / Full。增量构建、数据目录、热更新和产物位置见 [打包指南](packaging.md)。Dev 只构建独立 Debug EXE，不会启动开发服务器。
+默认构建模式是 Dev。增量构建、数据目录、热更新和产物位置见 [打包指南](packaging.md)。Dev 只构建独立 Debug EXE，不会启动开发服务器。
