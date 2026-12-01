@@ -53,7 +53,7 @@ test('skin files only override variables that theme.css declares, inside their o
 
 test('unknown or missing skin ids fall back to the default skin', () => {
   assert.equal(defaultSkin, 'broken-arrow');
-  assert.deepEqual(skins.map(s => [s.id, s.name]), [['broken-arrow', '断箭'], ['default', '经典'], ['thermal', '热成像']]);
+  assert.deepEqual(skins.map(s => [s.id, s.name]), [['broken-arrow', '断箭'], ['default', '经典'], ['thermal', '热成像'], ['orbital', '轨道']]);
   for (const s of skins) assert.equal(normalizeSkin(s.id), s.id);
   for (const value of [undefined, null, '', 'missing', 3, { id: 'broken-arrow' }]) assert.equal(normalizeSkin(value), defaultSkin);
 });
@@ -97,8 +97,12 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// 作为文字出现的颜色。--bax-faint 只用于次要标注和禁用状态，不在此列。
-const textTokens = ['--bax-fg', '--bax-soft', '--bax-muted', '--bax-accent', '--bax-value', '--bax-good', '--bax-warn', '--bax-bad', '--bax-friend', '--bax-foe', '--bax-alpha', '--bax-bravo'];
+// 作为文字出现的颜色。--bax-faint 只用于次要标注和禁用状态，不在此列；强调色本身只作填充，文字用 --bax-accent-text。
+const textTokens = [
+  '--bax-fg', '--bax-soft', '--bax-muted', '--bax-accent-text', '--bax-value', '--bax-good', '--bax-warn', '--bax-bad', '--bax-friend', '--bax-foe', '--bax-alpha', '--bax-bravo',
+  // 链接、玩家标签、平局、样本提示与蛆指数五档
+  '--bax-link', '--bax-badge', '--bax-danger', '--bax-info', '--bax-draw', '--bax-caution', '--bax-tier-1', '--bax-tier-2', '--bax-tier-3', '--bax-tier-4', '--bax-tier-5',
+];
 
 test('text colours of every skin reach 4.5:1 on the background and both surfaces', () => {
   for (const { id } of skins) {
@@ -116,5 +120,43 @@ test('text colours of every skin reach 4.5:1 on the background and both surfaces
     const accent = color('--bax-accent');
     const onAccent = contrast(color('--bax-on-accent'), accent);
     assert.ok(onAccent >= 4.5, `${id}: 主按钮文字只有 ${onAccent.toFixed(2)}:1`);
+  }
+});
+
+/** 多层背景（图片、渐变加底色）取最后一层的底色。 */
+function groundOf(tokens, name) {
+  const value = resolve(tokens, name);
+  const layers = value.split(/,(?![^(]*\))/).map((s) => s.trim());
+  const last = layers.at(-1);
+  const ref = /^var\((--bax-[\w-]+)\)$/.exec(last);
+  return ref ? resolve(tokens, ref[1]) : last;
+}
+
+test('navigation and overlay header text colours reach 4.5:1 on their own grounds', () => {
+  for (const { id } of skins) {
+    const tokens = tokensOf(id);
+    const color = (name) => parseColor(resolve(tokens, name));
+    const bg = color('--bax-bg-rgb');
+    const nav = over(parseColor(groundOf(tokens, '--bax-nav-bg')), bg);
+    const navControl = over(color('--bax-nav-surface'), nav);
+    for (const name of ['--bax-nav-fg', '--bax-nav-muted', '--bax-nav-bad', '--bax-brand']) {
+      for (const [label, ground] of [['nav', nav], ['nav-surface', navControl]]) {
+        if (name === '--bax-brand' && label !== 'nav') continue;
+        const ratio = contrast(over(color(name), ground), ground);
+        assert.ok(ratio >= 4.5, `${id}: ${name} 在 ${label} 上只有 ${ratio.toFixed(2)}:1`);
+      }
+    }
+    const headValue = resolve(tokens, '--bax-overlay-head-bg');
+    const head = headValue === 'transparent' ? bg : over(parseColor(headValue), bg);
+    const chip = over(color('--bax-overlay-head-surface'), head);
+    for (const name of ['--bax-overlay-head-fg', '--bax-overlay-head-muted', '--bax-overlay-head-value']) {
+      const ratio = contrast(over(color(name), head), head);
+      assert.ok(ratio >= 4.5, `${id}: ${name} 在悬浮窗标题行上只有 ${ratio.toFixed(2)}:1`);
+    }
+    // 阶段标签：对局中、部署阶段的文字在标签底色上
+    for (const name of ['--bax-overlay-head-good', '--bax-overlay-head-warn', '--bax-overlay-head-muted']) {
+      const ratio = contrast(over(color(name), chip), chip);
+      assert.ok(ratio >= 4.5, `${id}: ${name} 在悬浮窗阶段标签上只有 ${ratio.toFixed(2)}:1`);
+    }
   }
 });

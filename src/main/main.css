@@ -10,21 +10,42 @@ body {
   background: var(--bax-app-bg);
 }
 
+main {
+  counter-reset: bax-section;
+}
+
 h2 {
   margin: 0 0 calc(12px * var(--bax-density));
   font-size: calc(15px * var(--bax-font-scale));
   font-weight: 600;
+  font-stretch: var(--bax-heading-stretch);
+  counter-increment: bax-section;
 }
 
-/* 皮肤可以在分区标题前加一道短竖线（--bax-heading-mark），默认宽度为 0 */
+/* 皮肤可以在分区标题前加一道短竖线（--bax-heading-mark），默认宽度为 0；
+   也可以放一个编号（--bax-heading-index），默认是空串，竖线的尺寸不受影响 */
 h2::before {
-  content: "";
+  content: var(--bax-heading-index);
   display: inline-block;
-  width: var(--bax-heading-mark);
+  min-width: var(--bax-heading-mark);
   height: 0.8em;
   margin-right: calc(var(--bax-heading-mark) * 2.5);
   background: var(--bax-heading-mark-color);
   vertical-align: -0.05em;
+  color: var(--bax-heading-index-color);
+  font-family: var(--bax-mono);
+  font-size: var(--bax-heading-index-size);
+  font-weight: 500;
+  font-stretch: normal;
+  line-height: 0.8em;
+  white-space: pre;
+}
+
+/* 只改列标题；表体里的 th 是玩家名这类行标题，不跟着变 */
+thead th {
+  font-family: var(--bax-label-font);
+  letter-spacing: var(--bax-label-spacing);
+  text-transform: var(--bax-label-transform);
 }
 
 h3 {
@@ -38,6 +59,7 @@ h3 {
   background: var(--bax-surface);
   border: 1px solid var(--bax-border);
   border-radius: var(--bax-radius);
+  box-shadow: var(--bax-card-shadow);
   padding: calc(16px * var(--bax-density));
 }
 
@@ -75,6 +97,7 @@ input[type="search"] {
   border: 1px solid var(--bax-border);
   border-radius: var(--bax-radius-sm);
   background: var(--bax-surface-2);
+  box-shadow: var(--bax-field-shadow);
   outline: none;
 }
 

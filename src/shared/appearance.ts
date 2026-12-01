@@ -4,9 +4,13 @@
 
 import { defaultSkin, normalizeSkin, skins, type SkinId } from "./skins";
 
-/** 可以改的颜色。一项可以对应几个皮肤变量：本方同时用于不知道本机队伍时的 Alpha。 */
+/**
+ * 可以改的颜色。一项可以对应几个皮肤变量：本方同时用于不知道本机队伍时的 Alpha；
+ * 强调色同时用于它作文字时的颜色（皮肤可以给强调色文字一个更深的值，个人改了以后两者一致）。
+ * 第一个变量是设置页显示的颜色；作文字时检查对比度的颜色是 text，没有时同第一个变量。
+ */
 export const colorSlots = [
-  { key: "accent", name: "强调色", vars: ["--bax-accent"], usage: "选中项、主按钮、链接与滑块" },
+  { key: "accent", name: "强调色", vars: ["--bax-accent", "--bax-accent-text"], text: "--bax-accent-text", usage: "选中项、主按钮、链接与滑块" },
   { key: "friend", name: "本方 / Alpha", vars: ["--bax-friend", "--bax-alpha"], usage: "名单、战报与图表里的本方" },
   { key: "foe", name: "对方 / Bravo", vars: ["--bax-foe", "--bax-bravo"], usage: "名单、战报与图表里的对方" },
   { key: "good", name: "胜利", vars: ["--bax-good"], usage: "胜利标签、加分与成功提示" },

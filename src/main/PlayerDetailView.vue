@@ -317,14 +317,14 @@ async function refresh(id: number) {
 .spec-chart li { display: grid; grid-template-columns: 28px minmax(100px, 1fr) minmax(60px, 2fr) 44px; align-items: center; gap: 10px; margin: 8px 0; }
 .spec-name { overflow-wrap: anywhere; font-size: calc(13px * var(--bax-font-scale)); }
 .spec-track { display: block; height: 8px; border-radius: min(3px, var(--bax-radius-xs)); background: var(--bax-surface-2); }
-.spec-track > span { display: block; height: 100%; border-radius: inherit; background: var(--bax-accent); }
+.spec-track > span { display: block; height: 100%; border-radius: inherit; background: var(--bax-data); }
 .spec-count { text-align: right; font-size: calc(12px * var(--bax-font-scale)); }
 
 .tag {
   padding: 1px 8px;
   border-radius: var(--bax-radius-xs);
   background: color-mix(in srgb, var(--bax-accent) 15%, transparent);
-  color: var(--bax-accent);
+  color: var(--bax-accent-text);
   font-size: calc(12px * var(--bax-font-scale));
 }
 
@@ -332,7 +332,7 @@ async function refresh(id: number) {
 .identity h2 { overflow-wrap: anywhere; }
 .favorite { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; background: transparent; border: 0; color: var(--bax-muted); }
 .favorite path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
-.favorite:hover, .favorite[aria-pressed="true"] { color: var(--bax-accent); }
+.favorite:hover, .favorite[aria-pressed="true"] { color: var(--bax-accent-text); }
 .favorite[aria-pressed="true"] path { fill: currentColor; }
 .favorite:focus-visible { outline: 2px solid var(--bax-accent); }
 .refresh { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
@@ -345,12 +345,12 @@ async function refresh(id: number) {
 .archive-summary p { margin:0; }
 .co-players { list-style:none; margin:0; padding:0; max-height:12em; overflow:auto; }
 .co-players li { display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:4px 2px; }
-.co-players a { overflow-wrap:anywhere; color:var(--bax-accent); }
+.co-players a { overflow-wrap:anywhere; color:var(--bax-link); }
 .co-players .num { flex:none; color:var(--bax-muted); }
 @container (max-width:520px) { .archive-summary { grid-template-columns:minmax(0,1fr); } }
 .overview {display:grid;grid-template-columns:minmax(185px,1fr) minmax(0,2fr);align-items:start;gap:16px;margin:20px 0 8px;}
 .radars {min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;}
-.sample-warning {grid-column:1/-1;text-align:center;margin:0;font-size:calc(12px * var(--bax-font-scale));line-height:1.45;color:#f4a261;}
+.sample-warning {grid-column:1/-1;text-align:center;margin:0;font-size:calc(12px * var(--bax-font-scale));line-height:1.45;color:var(--bax-caution);}
 @container (max-width:760px) {.overview {grid-template-columns:minmax(0,1fr);}.overview .stats {grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));}}
 @container (max-width:470px) {.radars {grid-template-columns:minmax(0,1fr);}.overview .radar {width:100%;}}
 .stats {

@@ -166,7 +166,7 @@ function animate(el: Element, entering: boolean, done: () => void) {
 nav {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;}
 .back {display:inline-flex;align-items:center;gap:4px;padding:4px 8px;min-height:30px;}
 .path {list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere;}
-.path li {display:inline-flex;align-items:baseline;gap:6px;}.path a {color:var(--bax-accent);text-underline-offset:3px;}
+.path li {display:inline-flex;align-items:baseline;gap:6px;}.path a {color:var(--bax-link);text-underline-offset:3px;}
 .tile > *, .group-name > *, .empty {opacity:var(--bax-tree-ink);}
 .total {margin-left:auto;}
 .surface {position:relative;height:clamp(280px,34vw,420px);background:var(--bax-surface-2);overflow:hidden;isolation:isolate;}
@@ -177,6 +177,8 @@ nav {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;}
 .group-name span {overflow:hidden;text-overflow:ellipsis;}.group-total {flex:none;}
 .tile {box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;margin:0;padding:6px 10px;border:1px solid var(--bax-surface-solid);border-radius:0;line-height:1.15;cursor:pointer;}
 .tile:hover,.tile:focus-visible {outline:2px solid currentColor;outline-offset:-3px;z-index:1;}
+/* 色块上的单位剪影保持原来的白色，不随浅色皮肤的图标滤镜变深 */
+.tile :deep(.unit-icon) {filter:none;}
 .tile-name,.tile small,.tile b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}
 .tile b {font-size:clamp(16px,2vw,26px);font-weight:600;}.tile-name {font-size:calc(14px * var(--bax-font-scale));}.tile small {font-size:calc(12px * var(--bax-font-scale));}
 .tile.small {padding:2px 4px;gap:0;}.small b,.small .tile-name {font-size:calc(12px * var(--bax-font-scale));}.tile.tiny {padding:1px 2px;}.tiny b,.tiny .tile-name,.tiny small {font-size:calc(11px * var(--bax-font-scale));}

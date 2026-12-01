@@ -206,7 +206,7 @@ form input:invalid { border-color:var(--bax-warn); }
 .map strong { overflow-wrap:anywhere; }.map small,.numbers,.archive nav { font-variant-numeric:tabular-nums; }
 .specs > span { display:flex; align-items:center; gap:5px; }.specs :deep(.spec-icon) { width:18px; height:18px; }
 .numbers { text-align:right; }.chevron { font-size:1.4em; } nav { justify-content:flex-end; margin-top:10px; }
-select { color-scheme:dark; color:var(--bax-fg); background:var(--bax-surface-2); border:1px solid var(--bax-border); border-radius:var(--bax-radius-xs); padding:4px 6px; font:inherit; }
+select { color-scheme:var(--bax-color-scheme); color:var(--bax-fg); background:var(--bax-surface-2); border:1px solid var(--bax-border); border-radius:var(--bax-radius-xs); padding:4px 6px; font:inherit; }
 .gain {color:var(--bax-good);} .loss {color:var(--bax-bad);}
 .chevron {grid-row:1;grid-column:5;}
 @container (max-width: 450px) {

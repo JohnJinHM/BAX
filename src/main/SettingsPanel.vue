@@ -118,7 +118,9 @@ const colorRows = computed(() => {
     const custom = own[slot.key];
     const parsed = parseCssColor(custom ?? rootVar(slot.vars[0]));
     const value = parsed ? toHex(parsed) : "#000000";
-    const ratio = worstContrast(value, grounds);
+    // 作文字时的颜色可能是另一个变量（强调色文字），对比度按它算
+    const text = parseCssColor(custom ?? rootVar("text" in slot ? slot.text : slot.vars[0]));
+    const ratio = worstContrast(text ? toHex(text) : value, grounds);
     return { key: slot.key, name: slot.name, usage: slot.usage, value, custom: custom != null, low: ratio != null && ratio < 4.5 ? ratio : null };
   });
 });

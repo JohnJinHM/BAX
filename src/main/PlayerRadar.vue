@@ -81,11 +81,11 @@ const tips = computed(() => [
 .radar {min-width:0;font-variant-numeric:tabular-nums;}header {display:flex;align-items:baseline;gap:8px;}
 h4 {margin:0;font-size:calc(14px * var(--bax-font-scale));}small,.legend {color:var(--bax-muted);font-size:calc(12px * var(--bax-font-scale));}
 svg {display:block;width:100%;max-height:224px;}.grid {stroke:var(--bax-border);fill:none;}.benchmark {fill:none;stroke:var(--bax-muted);stroke-dasharray:4 3;stroke-width:1.6;}
-.data {fill:color-mix(in srgb,var(--bax-accent) 16%,transparent);stroke:var(--bax-accent);stroke-width:2;}.partial {fill:none;}circle {fill:var(--bax-accent);}
+.data {fill:color-mix(in srgb,var(--bax-data) 16%,transparent);stroke:var(--bax-data);stroke-width:2;}.partial {fill:none;}circle {fill:var(--bax-data);}
 text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fill:var(--bax-muted);font-size:calc(11px * var(--bax-font-scale));}
 /* 效率轴标签右对齐于 x=66，长数值向内移，给图表左边留出 2px。 */
 .efficiency-label {transform-box:fill-box;transform:translateX(max(0px, calc(100% - 64px)));}
-.legend {display:flex;align-items:center;justify-content:center;gap:6px;}.legend i {width:15px;border-top:2px solid var(--bax-accent);}.legend .base {margin-left:6px;border-top:2px dashed var(--bax-muted);}
+.legend {display:flex;align-items:center;justify-content:center;gap:6px;}.legend i {width:15px;border-top:2px solid var(--bax-data);}.legend .base {margin-left:6px;border-top:2px dashed var(--bax-muted);}
 .axis-tip,.legend span {cursor:help;}
 .axis-tip text {pointer-events:bounding-box;}
 .legend span {display:inline-flex;gap:5px;align-items:center;}

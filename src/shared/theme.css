@@ -74,11 +74,85 @@
   --bax-nav-bg: var(--bax-surface);
   --bax-nav-active-bg: var(--bax-surface-2);
   --bax-nav-active-edge: transparent;
+  --bax-nav-active-edge-width: 2px;
   /* 分区标题前的短竖线，宽度为 0 时不显示 */
   --bax-heading-mark: 0px;
   --bax-heading-mark-color: var(--bax-accent);
   --bax-overlay-border: 1px solid var(--bax-border);
   --bax-overlay-unlocked-border: 1px dashed color-mix(in srgb, var(--bax-accent) 60%, transparent);
+
+  /* 以下供需要更多结构与装饰的皮肤覆盖，默认值不改变现状：不显示、为空或等于原来写死的值 */
+
+  /* 强调色作文字时的颜色。高饱和的强调色适合填充却不够 4.5:1 时，皮肤给一个更深的同色相；
+     个人改了强调色时两者一起改（appearance.ts） */
+  --bax-accent-text: var(--bax-accent);
+  /* 导航栏宽度（乘字号倍数），以及导航栏里的一套文字与控件颜色：皮肤可以把导航栏做成深色侧板 */
+  --bax-nav-width: 168px;
+  --bax-nav-fg: var(--bax-fg);
+  --bax-nav-muted: var(--bax-muted);
+  --bax-nav-surface: var(--bax-surface-2);
+  --bax-nav-border: var(--bax-border);
+  --bax-nav-bad: var(--bax-bad);
+  /* 每页顶部的刊头（页码、页名与英文代号），none 时不显示 */
+  --bax-masthead: none;
+  /* 悬浮窗标题行：背景、是否铺满到面板边缘（0 或 1），以及标题行里的一套文字与控件颜色 */
+  --bax-overlay-head-bg: transparent;
+  --bax-overlay-head-bleed: 0;
+  --bax-overlay-head-fg: var(--bax-fg);
+  --bax-overlay-head-muted: var(--bax-muted);
+  --bax-overlay-head-surface: var(--bax-surface-2);
+  --bax-overlay-head-good: var(--bax-good);
+  --bax-overlay-head-warn: var(--bax-warn);
+  --bax-overlay-head-value: var(--bax-overlay-value);
+
+  /* 卡片外沿、输入框的凹陷、导航栏与主区之间的接缝（第二条边），都是 box-shadow */
+  --bax-card-shadow: none;
+  --bax-field-shadow: none;
+  --bax-nav-shadow: none;
+  /* 导航项前的编号；none 时不生成，可以写 counter(bax-nav, decimal-leading-zero) */
+  --bax-nav-index: none;
+  /* 分区标题前的编号，与短竖线共用一个伪元素：默认空串，只显示竖线。可以写 counter(bax-section, …) */
+  --bax-heading-index: "";
+  --bax-heading-index-color: var(--bax-muted);
+  --bax-heading-index-size: 1em;
+  /* 分区标题、BAX 字样与悬浮窗计时的字宽，需要字体有宽度轴 */
+  --bax-heading-stretch: normal;
+  --bax-display-stretch: normal;
+  --bax-brand-size: 18px;
+  --bax-brand-spacing: 0.08em;
+  /* BAX 字样下方的一行说明与它上沿的色带；说明为 none 时两者都不显示 */
+  --bax-brand-caption: none;
+  --bax-brand-ribbon: none;
+  /* 表头文字 */
+  --bax-label-font: var(--bax-font);
+  --bax-label-spacing: normal;
+  --bax-label-transform: none;
+  /* 原色图片（专精徽章、单位剪影）在面板上的滤镜；出兵时间线标记里的单色剪影与文字的颜色 */
+  --bax-icon-filter: none;
+  --bax-glyph: #fff;
+  --bax-glyph-filter: brightness(0) invert(1);
+  /* 玩家标签、平局、样本提示与蛆指数五档（神、大腿、平均、小蛆、大蛆）的文字色 */
+  --bax-badge: #f2c14e;
+  --bax-danger: #ff7575;
+  --bax-info: #77baff;
+  --bax-draw: #f2c14e;
+  --bax-caution: #f4a261;
+  --bax-tier-1: #64db90;
+  --bax-tier-2: #afd363;
+  --bax-tier-3: #f2cd62;
+  --bax-tier-4: #ffa465;
+  --bax-tier-5: #ff7379;
+  /* 单一数据系列（雷达图、ELO 走势、专精占比条）与正文里的链接；默认跟随强调色 */
+  --bax-data: var(--bax-accent);
+  --bax-link: var(--bax-accent);
+  /* 原生下拉列表的配色 */
+  --bax-color-scheme: dark;
+  /* 悬浮窗叠在游戏画面上，重要数字靠一圈与底色相反的晕边保持可读 */
+  --bax-overlay-halo: 0 1px 2px rgb(0 0 0 / 95%), 0 0 3px rgb(0 0 0 / 75%);
+  /* 悬浮窗背景向左淡出的深度：1 完全按设置，0 不淡出。浅色底半透明叠在游戏上会发灰，可以调小 */
+  --bax-overlay-fade-depth: 1;
+  /* 悬浮窗解锁（可拖动）时面板上沿的一条标记，none 时不显示 */
+  --bax-overlay-service-mark: none;
 }
 
 *,
