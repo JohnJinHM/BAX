@@ -9,6 +9,26 @@ use std::sync::LazyLock;
 pub(crate) const VERSION: &str = "1.2.2.1";
 // First locally observed 1.2.2.1 startup, Nov 17 at 02:31:26 UTC.
 pub(crate) const FIRST_OBSERVED: i64 = 1_794_882_686;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VersionWindow {
+    observed_at: i64,
+}
+
+impl VersionWindow {
+    pub(crate) fn for_game(version: Option<&str>, observed_at: i64) -> Option<Self> {
+        (version == Some(VERSION)).then_some(Self { observed_at })
+    }
+
+    pub(crate) fn matches(self, recorded_version: Option<&str>, report: &MatchInfo) -> bool {
+        if let Some(version) = recorded_version {
+            return version == VERSION;
+        }
+        matches!((report.start_time, report.end_time), (Some(start), Some(end))
+            if FIRST_OBSERVED <= start && start < end && end <= self.observed_at)
+    }
+}
+
 #[derive(Deserialize)]
 struct Unit {
     name: String,
@@ -264,6 +284,33 @@ pub(crate) fn analyze(m: &MatchInfo) -> Hits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recorded_version_takes_precedence_over_report_dates() {
+        let first = FIRST_OBSERVED;
+        let last = first + 3600;
+        let window = VersionWindow::for_game(Some(VERSION), last).expect("matching game version");
+        let report = |start_time, end_time| MatchInfo {
+            start_time,
+            end_time,
+            ..MatchInfo::default()
+        };
+        let inside = report(Some(first), Some(last));
+        assert!(window.matches(None, &inside));
+        assert!(!window.matches(Some("1.2.2"), &inside));
+        let earlier = report(Some(first - 60), Some(first - 1));
+        assert!(window.matches(Some(VERSION), &earlier));
+        for unconfirmed in [
+            earlier,
+            report(None, Some(last)),
+            report(Some(first), None),
+            report(Some(last), Some(first)),
+            report(Some(first), Some(first)),
+        ] {
+            assert!(!window.matches(None, &unconfirmed));
+        }
+    }
+
     #[test]
     fn independent_copies_and_uncertain_exits() {
         let check = |intervals| strongest_overlap(intervals, 2, 391);

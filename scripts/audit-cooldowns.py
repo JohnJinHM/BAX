@@ -19,9 +19,11 @@ pairs = [{int(uid): cap for uid, cap in pair.items()} for pair in catalog["pairs
 fieldable = set().union(*(pair.keys() for pair in pairs))
 db = sqlite3.connect(archive.as_uri() + "?mode=ro", uri=True)
 db.execute("BEGIN")
-until = db.execute("""
-    SELECT COALESCE(MAX(COALESCE(ended_at, discovered_at)),0)/1000
-    FROM matches WHERE game_version='1.2.2.1'""").fetchone()[0]
+# Use the latest observed session, including an unknown or unsupported version.
+observation = db.execute("""
+    SELECT game_version, COALESCE(ended_at, discovered_at)/1000 FROM matches
+    ORDER BY COALESCE(ended_at, discovered_at) DESC, discovered_at DESC, id DESC
+    LIMIT 1""").fetchone() or (None, 0)
 query = """SELECT r.match_id,r.raw,m.game_version,m.self_id,m.rejoined,m.end_cause
            FROM match_reports r JOIN classified_reports v USING(match_id)
            LEFT JOIN matches m ON m.id=r.match_id WHERE v.mode='ranked'
@@ -30,12 +32,11 @@ with tempfile.TemporaryDirectory() as directory:
     source = Path(directory) / "archive.ndjson"
     result = Path(directory) / "results.ndjson"
     with source.open("w", encoding="utf8") as stream:
+        stream.write(json.dumps(observation) + "\n")
         for mid, raw, version, me, rejoined, cause in db.execute(query):
             match = json.loads(raw)["matchInfo"]
-            in_window = (match.get("StartTime") or 0) >= 1794882686 and 0 < (match.get("EndTime") or 0) <= until
-            supported = version == "1.2.2.1" if version else in_window
             local_dc = me if rejoined or cause == "connectionLost" else None
-            stream.write(json.dumps([mid, supported, local_dc, match], separators=(",", ":")) + "\n")
+            stream.write(json.dumps([mid, version, local_dc, match], separators=(",", ":")) + "\n")
     db.close()
     env = dict(os.environ, BAX_CD_REPLAY_INPUT=str(source), BAX_CD_REPLAY_OUTPUT=str(result))
     subprocess.run(["cargo", "test", "-p", "bax-engine", "--lib", "labels::replay::replay_archive",
@@ -67,6 +68,7 @@ with tempfile.TemporaryDirectory() as directory:
     # Independently cross-check how many histories really had an inferable deck
     # and enough spawns to require replaying per-copy timers.
     with source.open(encoding="utf8") as stream:
+        next(stream)  # Current session observation precedes the reports.
         for mid, _, _, match in map(json.loads, stream):
             for player in eligible.get(mid, ()):
                 units = (match["Data"][str(player)].get("UnitData") or {}).values()

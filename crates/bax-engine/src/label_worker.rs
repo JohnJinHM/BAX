@@ -1,5 +1,6 @@
 use crate::{
     ProfileSummary, Snapshot,
+    cooldowns::VersionWindow,
     labels::{self, Facts, History, Labels, Member},
     postmatch,
 };
@@ -20,8 +21,7 @@ use tokio::sync::mpsc;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Request {
     id: MatchId,
-    discovered: Timestamp,
-    current_catalog: bool,
+    cooldown_window: Option<VersionWindow>,
     members: Vec<Member>,
 }
 impl Request {
@@ -76,8 +76,10 @@ impl Request {
         members.retain(|m| !duplicates.contains(&m.id));
         (!members.is_empty()).then_some(Self {
             id: m.match_id,
-            discovered: m.discovered_at,
-            current_catalog: s.game_version.as_deref() == Some(crate::cooldowns::VERSION),
+            cooldown_window: VersionWindow::for_game(
+                s.game_version.as_deref(),
+                m.discovered_at.as_millis().div_euclid(1000),
+            ),
             members,
         })
     }
@@ -134,7 +136,7 @@ fn histories(
 }
 fn local_facts(
     store: &mut Store,
-    until: i64,
+    window: Option<VersionWindow>,
     id: MatchId,
     catalog: &HashMap<i64, UnitKind>,
 ) -> Option<Option<Facts>> {
@@ -146,7 +148,7 @@ fn local_facts(
         &response.match_info?,
         catalog,
         raw.fetched_at,
-        until,
+        window,
     ))
 }
 
@@ -156,22 +158,17 @@ fn ranked_facts(
     info: &MatchInfo,
     catalog: &HashMap<i64, UnitKind>,
     fetched: Timestamp,
-    until: i64,
+    window: Option<VersionWindow>,
 ) -> Option<Facts> {
     if store.report_mode(id).ok()? != Some(crate::MatchMode::Ranked) {
         return None;
     }
     let mut facts = Facts::ranked(info, catalog)?;
-    let log = store.match_record(id).ok().flatten();
+    let Ok(log) = store.match_record(id) else {
+        return Some(facts);
+    };
     let version = log.as_ref().and_then(|r| r.game_version.as_deref());
-    let supported = version.map_or_else(
-        || {
-            info.start_time
-                .is_some_and(|s| s >= crate::cooldowns::FIRST_OBSERVED)
-                && info.end_time.is_some_and(|e| e <= until)
-        },
-        |v| v == crate::cooldowns::VERSION,
-    );
+    let supported = window.is_some_and(|w| w.matches(version, info));
     if let Some(log) = log {
         if (log.rejoined || matches!(log.end_cause, Some(bax_core::ExitCause::ConnectionLost)))
             && let Some(me) = log.self_id
@@ -184,7 +181,7 @@ fn ranked_facts(
             .or_else(|| log.clock.map(|c| c.start_at.as_millis().div_euclid(1000)));
     }
     if supported {
-        let key = format!("cd/1.2.2.1/v4/{id}");
+        let key = format!("cd/{}/v4/{id}", crate::cooldowns::VERSION);
         let cached = store
             .reference(&key)
             .ok()
@@ -241,14 +238,6 @@ pub(crate) async fn scan(
         .filter(|id| *id != req.id)
         .collect();
     let mut facts = FactsMap::new();
-    let until = if req.current_catalog {
-        req.discovered.as_millis() / 1000
-    } else {
-        store
-            .latest_version_observation(crate::cooldowns::VERSION)
-            .unwrap_or(0)
-            / 1000
-    };
     let load = |facts: &mut FactsMap, store: &mut Store, catalog: &HashMap<i64, UnitKind>| {
         let mut visited = BTreeSet::new();
         for list in local.values() {
@@ -259,7 +248,7 @@ pub(crate) async fn scan(
                     continue;
                 }
                 if visited.insert(*id)
-                    && let Some(f) = local_facts(store, until, *id, catalog)
+                    && let Some(f) = local_facts(store, req.cooldown_window, *id, catalog)
                 {
                     facts.insert(*id, f);
                 }
@@ -321,7 +310,7 @@ pub(crate) async fn scan(
                 continue;
             }
             attempted.insert(id);
-            if let Some(f) = local_facts(&mut store, until, id, &catalog) {
+            if let Some(f) = local_facts(&mut store, req.cooldown_window, id, &catalog) {
                 facts.insert(id, f);
                 changed = true;
                 continue;
@@ -346,7 +335,14 @@ pub(crate) async fn scan(
                         }
                         facts.insert(
                             id,
-                            ranked_facts(&mut store, id, &r.data, &catalog, fetched, until),
+                            ranked_facts(
+                                &mut store,
+                                id,
+                                &r.data,
+                                &catalog,
+                                fetched,
+                                req.cooldown_window,
+                            ),
                         );
                         changed = true;
                     }
@@ -372,6 +368,80 @@ mod tests {
     use bax_core::PlayerId;
 
     #[test]
+    fn archived_m270_timeline_respects_version_window_and_labels_one_match() {
+        use serde_json::json;
+
+        let mut store = Store::open_in_memory().expect("打开测试归档");
+        let mid = MatchId(21);
+        let id = PlayerId(6);
+        let member = Member {
+            id,
+            name: "fixture".into(),
+            side: None,
+            enemy: false,
+            recent: vec![mid],
+        };
+        let history = [(
+            id,
+            History {
+                matches: vec![mid],
+                first_three_known: true,
+            },
+        )]
+        .into();
+        let first = crate::cooldowns::FIRST_OBSERVED;
+        let until = first + 2700;
+        let current = Some(crate::cooldowns::VERSION);
+        for (start, game, expected_red) in [
+            (first, current, true),
+            (first, None, false),
+            (first, Some("other"), false),
+            (first - 1, current, false),
+            (first + 1, current, false),
+        ] {
+            // Same cache key and fetch time also exercise rechecking eligibility for cached hits.
+            let mut data = (1..=10)
+                .map(|i| (i.to_string(), json!({"Id": i, "TeamId": i64::from(i > 5)})))
+                .collect::<serde_json::Map<_, _>>();
+            data["1"]["Deserter"] = json!(true);
+            data["6"]["UnitData"] = json!({
+                "a": {"Id":190,"OptionIds":[1604],"SpawnTime":start+138,"DeathTime":start+536},
+                "b": {"Id":190,"OptionIds":[1604],"SpawnTime":start+140,"DeathTime":start+533},
+                "c": {"Id":190,"OptionIds":[1604],"SpawnTime":start+924},
+                "d": {"Id":190,"OptionIds":[1604],"SpawnTime":start+926}
+            });
+            let raw = json!({"matchInfo": {"StartTime": start, "EndTime": start+2700,
+                "TotalPlayTimeInSec": 2700, "Data": data}})
+            .to_string();
+            store
+                .save_report(
+                    mid,
+                    &raw,
+                    bax_store::ReportMeta::default(),
+                    Timestamp::from_secs(until),
+                )
+                .expect("归档测试战报");
+            let window = VersionWindow::for_game(game, until);
+            let ranked = local_facts(&mut store, window, mid, &HashMap::new())
+                .flatten()
+                .expect("完整 5v5 排位");
+            let facts = [(mid, Some(ranked))].into();
+            let labels = labels::evaluate(std::slice::from_ref(&member), &history, &facts);
+            let red = labels
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .find(|l| l.symbol == "挂");
+            assert_eq!(red.is_some(), expected_red);
+            if let Some(label) = red {
+                assert!(label.detail.contains(
+                    "M270A2 GMLRS · 最多 2 份 · 15:24 出动，最早 28:44 可用 · 至少提前 800 秒"
+                ));
+            }
+        }
+    }
+
+    #[test]
     fn unresolved_prefix_blocks_air_but_known_custom_games_do_not() {
         let id = PlayerId(1);
         let ranked = || {
@@ -395,8 +465,7 @@ mod tests {
         };
         let req = Request {
             id: MatchId(10),
-            discovered: Timestamp::from_secs(1),
-            current_catalog: false,
+            cooldown_window: None,
             members: vec![member],
         };
         let mut facts = [
