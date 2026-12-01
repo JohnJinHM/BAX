@@ -27,7 +27,6 @@ function player(
     logName: name,
     traceCount: rating == null ? null : id === 102 ? 3 : 0,
     team,
-    country: id === 101 ? 1 : null,
     isSelf: false,
     profile:
       rating == null
@@ -162,7 +161,6 @@ export const fixtureSnapshot: Snapshot = {
     endedAt: null,
     selfTeam: "bravo",
     rosterKnown: true,
-      pregame: { players: [], status: "" },
     players,
     teams: [average("alpha"), average("bravo")],
   },

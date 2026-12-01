@@ -9,7 +9,7 @@ import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
 import { useNow } from "../shared/useNow";
 import { useCurrentReport } from "../shared/useCurrentReport";
-import { logStatus, matchSpecs, predictionHint, rosterSummary, rosterWaitingText, showOverlaySpecs } from "../shared/match-presentation";
+import { logStatus, matchSpecs, rosterSummary, rosterWaitingText, showOverlaySpecs } from "../shared/match-presentation";
 import AnimatedNumber from "../shared/AnimatedNumber.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
@@ -97,7 +97,7 @@ const teams = computed(() => rosterGroups(current.value)
   }));
 
 const maggotRatings = useMaggotRatings(() =>
-  teams.value.flatMap(group => group.players.flatMap(p => p.id == null ? [] : [p.id])),
+  teams.value.flatMap(group => group.players.map(p => p.id)),
 );
 
 /**
@@ -128,12 +128,12 @@ const emptyText = computed(() => {
 });
 
 function playerTitle(p: RosterRow): string {
-  const parts: string[] = p.provisional ? ["赛前识别，等待日志确认"] : [];
+  const parts: string[] = [];
   if (p.note) parts.push(`备注：${p.note}`);
   if (p.logName && p.logName !== p.name) parts.push(`日志名 ${p.logName}`);
   const e = p.encounters;
   if (e.total > 0) parts.push(`以前同场 ${e.total} 次（队友 ${e.asTeammate}，对手 ${e.asOpponent}）`);
-  if (!p.provisional && p.profile && !p.profileCurrent) parts.push("资料不是这场比赛取得的");
+  if (p.profile && !p.profileCurrent) parts.push("资料不是这场比赛取得的");
   const state = fetchText(p.fetch);
   if (state) parts.push(state);
   const result = p.id != null ? ratingResults.value.get(p.id) : null;
@@ -337,7 +337,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
           <li
             v-for="p in block.players"
             :key="p.key"
-            :class="{ self: p.isSelf, stale: !p.provisional && p.profile && !p.profileCurrent }"
+            :class="{ self: p.isSelf, stale: p.profile && !p.profileCurrent }"
             :title="playerTitle(p)"
           >
             <span class="elo num">{{ rating(beforeRating(p)) }}</span>
@@ -347,14 +347,13 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="met num">{{ p.encounters.total > 0 ? `遇${p.encounters.total}` : "" }}</span>
             <span class="name">
               <span class="name-line">
-                <a v-if="p.id != null" class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id!))">{{ p.name }}</a>
-                <span v-else class="nickname" :title="p.name">{{ p.name }}</span>
+                <a class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id))">{{ p.name }}</a>
                 <PlayerBadges :row="p" />
-                <MaggotRating v-if="p.id != null" :rating="maggotRatings[p.id]" />
+                <MaggotRating :rating="maggotRatings[p.id]" />
               </span>
               <span v-if="p.note" class="note" :title="p.note">{{ p.note }}</span>
               <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(p).length }" :aria-hidden="!specsVisible || !specsFor(p).length">
-                <span class="spec-hint" :title="current.phase === 'ended' ? specsFor(p).map(s => s.name).join(' + ') : predictionHint(p)"><span>{{ current.phase === 'ended' ? '本局专精' : '专精预测' }}</span><SpecIcon v-for="spec in specsFor(p).slice(0, 2)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /></span>
+                <span class="spec-hint" :title="specsFor(p).map(s => s.name).join(' + ')"><span>本局专精</span><SpecIcon v-for="spec in specsFor(p).slice(0, 2)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /></span>
               </span>
             </span>
             <span
@@ -369,7 +368,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </ul>
       </section>
       </div></div>
-      <p v-if="!current.rosterKnown" class="next" role="status">{{ rosterWaitingText(current) }}</p>
+      <p v-if="!current.rosterKnown" class="next" role="status">{{ rosterWaitingText }}</p>
     </template>
     <div v-else class="empty">{{ emptyText }}</div>
 

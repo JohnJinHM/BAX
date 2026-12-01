@@ -66,7 +66,6 @@ async function updateAction(action: () => Promise<void>) {
   updateError.value = "";
   try { await action(); } catch (error) { updateError.value = errorText(error); }
 }
-const ocr = useSetting(snapshot, "ui.ocr");
 const appearance = useSetting(snapshot, "ui.overlay");
 const overlaySliders = [
   { key: "scale", label: "缩放", min: 80, max: 150, step: 5 },
@@ -205,13 +204,13 @@ async function exportDiag() {
   </section>
   <section v-if="update" class="card">
     <h2>应用更新</h2>
-    <p>BAX {{ update.edition }} · {{ update.currentVersion }}</p>
+    <p>BAX {{ update.currentVersion }}</p>
     <p role="status" aria-live="polite" :class="update.state === 'error' ? 'error' : 'hint'">{{ update.message }}</p>
     <p v-if="update.state === 'downloading'" class="hint num">
       已下载 {{ (update.downloaded / 1048576).toFixed(1) }} MB<span v-if="update.total"> / {{ (update.total / 1048576).toFixed(1) }} MB</span>
     </p>
     <p v-if="!update.canInstall" class="hint">开发／便携版请从发布页下载对应版本。便携版更新时保留 data 文件夹。</p>
-    <p v-else class="hint">启动后自动检查。点击安装后会退出 BAX，更新当前 {{ update.edition }} 版本并保留本地数据。</p>
+    <p v-else class="hint">启动后自动检查。点击安装后会退出 BAX，更新BAX并保留本地数据。</p>
     <div class="row">
       <button :disabled="updateBusy" @click="updateAction(commands.checkUpdate)">{{ update.state === 'checking' ? '正在检查…' : '检查更新' }}</button>
       <button v-if="update.version && update.canInstall" class="primary" :disabled="updateBusy || matchActive" @click="updateAction(commands.installUpdate)">下载并安装 {{ update.version }}</button>
@@ -234,14 +233,6 @@ async function exportDiag() {
       退出 Broken Arrow 时关闭 BAX
     </label>
     <p v-if="lifecycleError" role="alert" class="error">{{ lifecycleError }}</p>
-  </section>
-  <section v-if="status?.ocrSupported" class="card">
-    <h2>赛前玩家识别</h2>
-    <label class="row">
-      <input type="checkbox" :checked="ocr.enabled" @change="run(() => saveSetting(ocr, 'ui.ocr', { enabled: !ocr.enabled }))" />
-      在日志名单出现前识别游戏画面的昵称与等级
-    </label>
-    <p class="hint">优先查找本地玩家，再查询在线候选；日志 ID 到达后更新。游戏切到后台后仍可识别，最小化时暂停采集，截图不保存。</p>
   </section>
   <section class="card">
     <h2>游戏日志</h2>

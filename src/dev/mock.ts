@@ -88,12 +88,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
     const m = fixtureSnapshot.current;
     fixtureSnapshot.alert = null;
     m.phase = "waitingRoom"; m.rosterKnown = false; m.clock = null;
-    m.pregame = { status: "候选待日志确认", players: m.players.map((p, i) => ({
-      observed: { country: 1, side: i < 5 ? "left" : "right", row: i % 5, friendly: i < 5, name: p.name ?? "Raven", level: p.profile?.level ?? 50, alternatives: [] },
-      candidates: i === 4 ? [] : [{ id: p.id, name: p.name ?? "Raven", level: p.profile?.level ?? 50, local: i % 2 === 0, profile: p.profile }],
-      ambiguous: i === 3,
-      traceCount: i === 3 || i === 4 ? null : p.traceCount,
-    })) }; m.players = []; m.teams = [];
+    m.players = []; m.teams = [];
   }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   mockIPC((cmd, args) => {
@@ -160,8 +155,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       }
       case "get_app_status":
         return {
-          update: { currentVersion: "0.2.0", edition: "Full", canInstall: true, state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
-          ocrSupported: !new URLSearchParams(location.search).has("lite"),
+          update: { currentVersion: "0.2.0", canInstall: true, state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
           overlayVisible: true,
           overlayLocked: options.locked ?? false,
           hotkeyErrors: [],

@@ -149,8 +149,6 @@ pub struct ApiErrorView {
 pub struct MatchView {
     pub labels: std::collections::BTreeMap<PlayerId, Vec<crate::labels::PlayerLabel>>,
     pub mode: crate::MatchMode,
-    /// 画面候选，与正式 ID 名单分开；日志到达即退出。
-    pub pregame: crate::pregame::PregameView,
     pub match_id: MatchId,
     pub phase: Phase,
     pub connection: Connection,
@@ -195,8 +193,6 @@ pub struct PlayerView {
     /// 用户写的备注。
     pub note: Option<String>,
     pub trace_count: Option<u32>,
-    // 本局赛前唯一匹配到此账号时观察到的国旗。
-    pub country: Option<u8>,
 }
 
 /// 一名玩家的资料请求进行到哪一步。

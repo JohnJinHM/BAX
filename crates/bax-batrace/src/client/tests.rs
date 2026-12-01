@@ -515,27 +515,6 @@ async fn name_search_encodes_unicode_and_query_delimiters() {
 }
 
 #[tokio::test]
-async fn authoritative_lookup_reuses_an_ocr_prefetch_across_client_clones() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/players/info"))
-        .respond_with(json(PLAYER_INFO))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let client = client(&server);
-    let first = client
-        .prefetch_player_info(PlayerId(100202))
-        .await
-        .expect("test result");
-    let actual = client
-        .clone()
-        .player_info(PlayerId(100202))
-        .await
-        .expect("test result");
-    assert_eq!(first, actual);
-}
-#[tokio::test]
 async fn rate_limit_cooldown_is_shared_with_authoritative_lookups() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

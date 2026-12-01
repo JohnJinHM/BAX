@@ -1,67 +1,24 @@
-# Windows Full / Lite 编译与打包
+# Windows 编译与打包
 
-状态：生效 · 更新：2026-11-21
+需要 Windows x64、PowerShell 7、Node.js 22、Rust 1.88、Visual Studio 2022 C++ 构建工具与 Windows SDK。
 
-## 版本与主线
-
-`main` 是唯一长期分支，同一提交构建 Full（完整版，含 OCR）与 Lite（无 OCR），见 [ADR-0011](../adr/0011-full-lite-builds.md)。两版共用日志解析、战报、档案和数据结构。
-
-## 统一构建入口
-
-需要 Windows x64、PowerShell 7、Node.js 22、Rust 1.88、Visual Studio 2022 C++ 构建工具与 Windows SDK。Full 另外需要 CMake 3.20+；构建与运行均不需要 Python。首次构建需联网获取依赖，Full 还会下载并校验 ONNX Runtime SDK 与两个识别模型。
-
-```powershell
-pwsh -File scripts/build.ps1 -Mode Dev -Edition Lite
-pwsh -File scripts/build.ps1 -Mode Dev -Edition Full
-pwsh -File scripts/build.ps1 -Mode Portable -Edition Lite
-pwsh -File scripts/build.ps1 -Mode Portable -Edition Full
-pwsh -File scripts/build.ps1 -Mode Installer -Edition Lite
-pwsh -File scripts/build.ps1 -Mode Installer -Edition Full
-```
-
-不传参数默认 `Dev / Full`。脚本只构建，不自动启动或安装应用。版本号读取 Tauri 配置，产物路径在成功后打印。
-
-| 模式 | 用途 | Full 产物 |
+| 模式 | 命令 | 默认产物 |
 |---|---|---|
-| Dev | 内置前端的 Debug 版，便于本机调试 | `target/debug/bax-app.exe` |
-| Portable | 优化的 Release 便携 ZIP | `target/release/bundle/portable/BAX-Full_0.2.3_x64-portable.zip` |
-| Installer | 优化的 Release NSIS 安装器 | `target/release/bundle/nsis/BAX-Full_0.2.3_x64-setup.exe` |
+| Dev | `./scripts/build.ps1 -Mode Dev` | `target/debug/bax-app.exe` |
+| Portable | `./scripts/build.ps1 -Mode Portable` | `target/release/bundle/portable/BAX_<版本>_x64-portable.zip` |
+| Installer | `./scripts/build.ps1 -Mode Installer` | `target/release/bundle/nsis/BAX_<版本>_x64-setup.exe` |
 
-Full 使用默认 `target`；Lite 位于 `target/editions/lite`，文件名使用 `BAX-Lite`。Portable 和 Installer 共用各自版本的 Release 编译缓存。`CARGO_TARGET_DIR` 可指定输出根目录，Full 直接使用该目录，Lite 在其下追加 `editions/lite`；结束后恢复环境变量及工作目录。
+默认构建 Dev。独立 Debug 程序内置前端，复制时请一并复制同目录的 `bax-game-watch.exe`。可用 `CARGO_TARGET_DIR` 指定构建目录。脚本默认执行 `npm ci`，依赖与锁文件一致时可加 `-SkipNpmInstall`。
 
-复制 Debug 或便携版时，将 `bax-game-watch.exe` 与 `bax-app.exe` 放在同一目录，供“随游戏启动”使用。Full 还需要同目录的 `ocr-runtime/`，其中包含原生工作进程、运行库、两个模型和许可证。
-
-Full 在所有模式下显式替换输出目录的 `ocr-runtime/`，逐文件校验 SHA-256，并从输出目录运行模型及协议自检。不能依赖 Tauri 的 `--no-bundle` 更新已有资源：旧目录可能残留 Python 工作进程。引擎要求原生工作进程协议版本 1，不兼容时会提示重新构建或安装 Full。
-
-## 增量构建与旧入口
-
-自动更新发布增加 `-SignUpdate`，只适用于 Installer；签名密钥、双版本清单和草稿 Release 工作流见[发布指南](releases.md)。普通本地构建仍不需要签名密钥。
-
-默认执行 `npm ci`，Full 默认重建原生 OCR。已有依赖、只改 Rust/Vue 时可以复用：
-
-```powershell
-pwsh -File scripts/build.ps1 -Mode Dev -Edition Full -SkipOcrBuild -SkipNpmInstall
-pwsh -File scripts/build.ps1 -Mode Dev -Edition Lite -SkipNpmInstall
-```
-
-`-SkipOcrBuild` 仅适用于 Full，仍检查原生 manifest、必需运行库和许可证、模型 SHA-256，不允许复用旧 Python 产物。`-SkipNpmInstall` 适用于全部模式；调用方负责确保依赖与锁文件一致，也可避免开发服务器占用文件时 `npm ci` 无法清理依赖目录。
-
-旧命令 `scripts/build-installer.ps1 -Edition Full|Lite` 保留，转交统一入口的 Installer 模式。两个 Skip 参数均支持。
-
-只构建原生 OCR：
-
-```powershell
-pwsh -File scripts/build-ocr-native.ps1
-pwsh -File scripts/build-ocr-native.ps1 -SkipDownload # 已有缓存，禁止下载
-```
+`scripts/build-installer.ps1` 也可构建安装包。签名发布使用 `-Mode Installer -SignUpdate`，详见[发布指南](releases.md)。
 
 ## Portable 使用方法
 
-ZIP 内有一层版本目录，包含 `bax-app.exe`、`bax-game-watch.exe`、`start.cmd`、使用说明和许可证；Full 另外含 `ocr-runtime/`。解压到可写目录后，通过 **start.cmd** 启动，BAX 的数据库、设置和诊断日志写入启动器旁边的 `data/`。支持从其他工作目录启动，也支持包含空格、中文的解压路径。
+ZIP 内有一层版本目录，包含 `bax-app.exe`、`bax-game-watch.exe`、`start.cmd`、使用说明和许可证。解压到可写目录后，通过 **start.cmd** 启动，BAX 的数据库、设置和诊断日志写入启动器旁边的 `data/`。支持从其他工作目录启动，也支持包含空格、中文的解压路径。
 
 直接双击 EXE 仍使用 `BAX_DATA_DIR` 或默认 `%LOCALAPPDATA%\BAX`。ZIP 不包含已有用户数据；更新时退出 BAX，保留旧 `data/` 并复制到新版本目录。构建仅打包程序与资源，不扫描或覆盖用户解压后的目录。
 
-目标电脑需要已安装 WebView2 Runtime，便携包不会自动补装；WebView2 自身缓存不保证随 `data/` 搬迁。两版、便携版与安装版共用应用身份，切换前退出已运行的 BAX。
+目标电脑需要已安装 WebView2 Runtime，便携包不会自动补装；WebView2 自身缓存不保证随 `data/` 搬迁。便携版与安装版共用应用身份，切换前退出已运行的 BAX。
 
 ## 热更新开发
 

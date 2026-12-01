@@ -4,18 +4,14 @@ import { pathToFileURL } from 'node:url';
 
 export async function releaseManifest(directory, version, notes = '') {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('发布版本必须是 X.Y.Z');
-  const platforms = {};
-  for (const edition of ['Full', 'Lite']) {
-    const name = `BAX-${edition}_${version}_x64-setup.exe`;
-    const file = path.join(directory, name);
-    if (!(await stat(file)).size) throw new Error(`安装包为空：${name}`);
-    const signature = (await readFile(`${file}.sig`, 'utf8')).trim();
-    if (!signature || !/^[A-Za-z0-9+/=\r\n]+$/.test(signature)) throw new Error(`无效签名：${name}`);
-    platforms[`windows-x86_64-${edition.toLowerCase()}`] = {
-      signature,
-      url: `https://github.com/JohnJinHM/BAX/releases/download/v${version}/${name}`,
-    };
-  }
+  const name = `BAX_${version}_x64-setup.exe`;
+  const file = path.join(directory, name);
+  if (!(await stat(file)).size) throw new Error(`安装包为空：${name}`);
+  const signature = (await readFile(`${file}.sig`, 'utf8')).trim();
+  if (!signature || !/^[A-Za-z0-9+/=\r\n]+$/.test(signature)) throw new Error(`无效签名：${name}`);
+  const installer = { signature, url: `https://github.com/JohnJinHM/BAX/releases/download/v${version}/${name}` };
+  // 已安装的旧客户端仍会按原 target 查询更新。
+  const platforms = { 'windows-x86_64': installer, 'windows-x86_64-full': installer, 'windows-x86_64-lite': installer };
   return { version, notes, pub_date: new Date().toISOString(), platforms };
 }
 

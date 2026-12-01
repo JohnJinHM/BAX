@@ -153,7 +153,6 @@ struct FetchStats {
 #[derive(Debug)]
 struct Slot {
     id: PlayerId,
-    country: Option<u8>,
     log_name: Option<String>,
     team: Option<Team>,
     record: Option<PlayerRecord>,
@@ -192,8 +191,6 @@ pub(crate) struct Parts {
 
 pub(crate) struct Session {
     labels: crate::labels::Labels,
-    pregame: crate::pregame::PregameView,
-    pregame_cutoff: u64,
     config: EngineConfig,
     clock: Arc<dyn Clock>,
     store: Store,
@@ -262,8 +259,6 @@ impl Session {
         let (_, log_rx) = mpsc::channel(1);
         let mut session = Session {
             labels: Default::default(),
-            pregame: Default::default(),
-            pregame_cutoff: 0,
             config,
             clock,
             store,
@@ -312,29 +307,10 @@ impl Session {
             self_known = self.self_hint.is_some(),
             "对局会话启动"
         );
-        let (ocr_tx, mut ocr_rx) = mpsc::channel(4);
-        #[cfg(feature = "ocr")]
-        let ocr_task = self.config.ocr_runtime.clone().map(|root| {
-            tokio::spawn(crate::pregame::worker::run(
-                root,
-                self.config.store_path.clone(),
-                self.client.clone(),
-                self.snapshot_tx.subscribe(),
-                ocr_tx,
-            ))
-        });
-        #[cfg(feature = "ocr")]
-        let _ocr_guard = OcrGuard(ocr_task);
-        #[cfg(not(feature = "ocr"))]
-        drop(ocr_tx);
         let (label_tx, mut label_rx) = mpsc::unbounded_channel();
         let mut label_tasks = tokio::task::JoinSet::new();
         let mut label_key = None;
         let mut label_seq = 0;
-        let mut trace_tasks = tokio::task::JoinSet::new();
-        let mut trace_ticket = None;
-        // 缺项为尚未查询，Some 为暂时失败后的补查时间，None 为本局已查完。
-        let mut trace_attempts = BTreeMap::<PlayerId, Option<Timestamp>>::new();
         loop {
             let input = tokio::select! {
                 command = commands.recv() => match command {
@@ -347,9 +323,6 @@ impl Session {
                 Some(update) = label_rx.recv() => Input::Labels(update),
                 Some(_) = label_tasks.join_next(), if !label_tasks.is_empty() => Input::Tick,
                 Some(event) = self.report_rx.recv() => Input::Report(event),
-                Some(message) = ocr_rx.recv() => Input::Pregame(message),
-                Some(Ok((key, id, at, count))) = trace_tasks.join_next(), if !trace_tasks.is_empty() =>
-                    Input::PregameTrace(key, id, at, count),
                 _ = tick.tick() => Input::Tick,
             };
             // 处理过程中的诊断记录都挂在当前比赛的 span 下
@@ -371,37 +344,6 @@ impl Session {
                     if seq == label_seq && self.labels != labels {
                         self.labels = labels;
                         self.dirty = true;
-                    }
-                }
-                Input::Pregame(message) => self.on_pregame(message),
-                Input::PregameTrace(key, id, at, result) => {
-                    if trace_ticket.as_ref() == Some(&key)
-                        && (self
-                            .pregame
-                            .players
-                            .iter()
-                            .any(|p| p.matched_id() == Some(id))
-                            || self.slots.iter().any(|s| s.id == id && s.team.is_some()))
-                    {
-                        let mut retry_at = None;
-                        match result {
-                            Ok(count) => {
-                                if let Err(err) = self.save_trace_count(id, count, at) {
-                                    tracing::warn!(player = %id, error = %err, "保存 BATrace 标记次数失败");
-                                }
-                            }
-                            Err(err) => {
-                                if err.is_transient() && !trace_attempts.contains_key(&id) {
-                                    let delay = err
-                                        .retry_after()
-                                        .unwrap_or_default()
-                                        .max(Duration::from_secs(60));
-                                    retry_at = Some(self.clock.now().plus_millis(millis(delay)));
-                                }
-                                tracing::debug!(player = %id, error = ?err.kind(), retry = retry_at.is_some(), "赛前标记查询失败");
-                            }
-                        }
-                        trace_attempts.insert(id, retry_at);
                     }
                 }
                 Input::Command(command) => self.on_command(command),
@@ -430,44 +372,6 @@ impl Session {
                 }
                 label_key = next_key;
             }
-            let ticket = crate::pregame::trace_ticket(&snapshot);
-            if ticket != trace_ticket {
-                trace_tasks.abort_all();
-                trace_attempts.clear();
-                trace_ticket = ticket.clone();
-            }
-            if ticket.is_none() || snapshot.current.as_ref().is_some_and(|m| m.roster_known) {
-                if self.pregame != Default::default() {
-                    self.dirty = true;
-                }
-                self.pregame = Default::default();
-                self.pregame_cutoff = self.revision + 1;
-            }
-            if let Some(key) = ticket {
-                // 单独串行查询已匹配的 ID，不占用 OCR 身份查询额度。
-                let at = self.clock.now();
-                if trace_tasks.is_empty()
-                    && let Some(id) = self
-                        .pregame
-                        .players
-                        .iter()
-                        .filter_map(|p| p.matched_id())
-                        .chain(
-                            self.slots
-                                .iter()
-                                .filter(|s| s.team.is_some() && trace_attempts.contains_key(&s.id))
-                                .map(|s| s.id),
-                        )
-                        .find(|id| match trace_attempts.get(id) {
-                            None => true,
-                            Some(retry_at) => retry_at.is_some_and(|t| t <= at),
-                        })
-                {
-                    let client = self.client.clone();
-                    trace_tasks
-                        .spawn(async move { (key, id, at, client.player_trace_count(id).await) });
-                }
-            }
             self.dispatch();
             if self.dirty && self.log.ready {
                 self.publish();
@@ -484,58 +388,7 @@ impl Session {
 
     // ------------------------------------------------------------ 输入
 
-    fn on_pregame(&mut self, mut message: crate::pregame::Message) {
-        if message.revision >= self.pregame_cutoff
-            && crate::pregame::ticket(&self.build_snapshot()).as_ref() == Some(&message.ticket)
-        {
-            for p in &mut message.view.players {
-                let Some(id) = p.matched_id() else {
-                    p.trace_count = None;
-                    continue;
-                };
-                p.trace_count = self
-                    .pregame
-                    .players
-                    .iter()
-                    .find(|old| old.matched_id() == Some(id))
-                    .map(|old| old.trace_count)
-                    .unwrap_or_else(|| {
-                        self.store
-                            .player(id)
-                            .ok()
-                            .flatten()
-                            .and_then(|r| r.trace_count)
-                    });
-                if let Some(candidate) = p.candidates.first_mut()
-                    && let Some(profile) = candidate.profile.as_mut()
-                {
-                    let previous = self
-                        .pregame
-                        .players
-                        .iter()
-                        .flat_map(|p| &p.candidates)
-                        .find(|c| c.id == candidate.id)
-                        .and_then(|c| c.profile.as_ref());
-                    if let Some(old) = previous {
-                        crate::specs::copy_usage(old, profile);
-                    } else {
-                        crate::specs::enrich(profile, &self.store, candidate.id);
-                    }
-                }
-            }
-            if self.pregame == message.view {
-                return;
-            }
-            self.pregame = message.view;
-            self.dirty = true;
-        }
-    }
-
     fn on_command(&mut self, command: Command) {
-        if matches!(&command, Command::SetUiSetting { key, .. } if key == "ui.ocr") {
-            self.pregame = Default::default();
-            self.pregame_cutoff = self.revision + 1;
-        }
         match command {
             Command::RefreshPlayers => {
                 let ids: Vec<PlayerId> = self.slots.iter().map(|s| s.id).collect();
@@ -721,16 +574,9 @@ impl Session {
     ) -> bax_store::Result<()> {
         self.store.save_trace_count(id, count, at)?;
         let record = self.store.player(id)?;
-        let saved = record.as_ref().and_then(|r| r.trace_count);
         if let Some(slot) = self.slot_mut(id) {
             slot.record = record;
             self.dirty = true;
-        }
-        for p in &mut self.pregame.players {
-            if p.matched_id() == Some(id) && p.trace_count != saved {
-                p.trace_count = saved;
-                self.dirty = true;
-            }
         }
         Ok(())
     }
@@ -1146,18 +992,6 @@ impl Session {
                 crate::specs::enrich(profile, &self.store, slot.id);
             }
         }
-        for candidate in self
-            .pregame
-            .players
-            .iter_mut()
-            .flat_map(|p| &mut p.candidates)
-        {
-            if affected.is_none_or(|ids| ids.contains(&candidate.id))
-                && let Some(profile) = &mut candidate.profile
-            {
-                crate::specs::enrich(profile, &self.store, candidate.id);
-            }
-        }
     }
 
     // ------------------------------------------------------------ 对局变化
@@ -1320,8 +1154,6 @@ impl Session {
             self.match_span
                 .in_scope(|| tracing::info!(phase = ?phase, rejoined, live, "发现新比赛"));
         }
-        self.pregame = Default::default();
-        self.pregame_cutoff = self.revision + 1;
         self.generation += 1;
         self.slots.clear();
         self.queue.clear();
@@ -1378,7 +1210,7 @@ impl Session {
         let mut previous = std::mem::take(&mut self.slots);
         let mut slots = Vec::with_capacity(roster.len());
         for entry in roster {
-            let mut slot = match previous.iter().position(|s| s.id == entry.id) {
+            let slot = match previous.iter().position(|s| s.id == entry.id) {
                 Some(index) => {
                     let mut slot = previous.swap_remove(index);
                     slot.team = Some(entry.team);
@@ -1387,15 +1219,6 @@ impl Session {
                 }
                 None => self.load_slot(entry.id, entry.name, Some(entry.team)),
             };
-            // 正式名单接管后会清空 OCR 视图，仅交接本局同一账号的国旗。
-            if let Some(row) = self
-                .pregame
-                .players
-                .iter()
-                .find(|p| p.matched_id() == Some(entry.id))
-            {
-                slot.country = row.observed.country;
-            }
             slots.push(slot);
         }
         self.slots = slots;
@@ -1428,7 +1251,6 @@ impl Session {
         });
         Slot {
             id,
-            country: None,
             log_name,
             team,
             record,
@@ -1473,8 +1295,6 @@ impl Session {
         let mut tracker = Tracker::new(self.config.tracker.clone());
         tracker.set_self_hint(self.self_hint);
         self.tracker = tracker;
-        self.pregame = Default::default();
-        self.pregame_cutoff = self.revision + 1;
         self.generation += 1;
         self.slots.clear();
         self.queue.clear();
@@ -1607,7 +1427,6 @@ impl Session {
                     let fetched_at = slot.fetched_at();
                     PlayerView {
                         id: slot.id,
-                        country: slot.country,
                         trace_count: slot.record.as_ref().and_then(|r| r.trace_count),
                         name: slot
                             .profile
@@ -1637,26 +1456,6 @@ impl Session {
                     m.has_ai,
                     m.roster.iter().any(|p| p.team == Team::Spectators),
                 ),
-                pregame: if m.roster.is_empty()
-                    && !m.has_ai
-                    && !crate::match_mode::scenario_is_pve(m.scenario.as_deref())
-                    && !m.rejoined
-                    && m.connection == Connection::Connected
-                    && matches!(
-                        m.phase,
-                        Phase::WaitingRoom | Phase::Loading | Phase::Deployment
-                    )
-                    && self
-                        .ui
-                        .get("ui.ocr")
-                        .and_then(|v| v.get("enabled"))
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(true)
-                {
-                    self.pregame.clone()
-                } else {
-                    Default::default()
-                },
                 match_id: m.match_id,
                 phase: m.phase,
                 connection: m.connection,
@@ -1736,13 +1535,6 @@ fn profile_update(id: PlayerId, fetched: &Fetched<PlayerInfoResponse>) -> Profil
 /// 会话循环一次处理的输入。
 enum Input {
     Labels(crate::label_worker::Update),
-    Pregame(crate::pregame::Message),
-    PregameTrace(
-        crate::pregame::Ticket,
-        PlayerId,
-        Timestamp,
-        Result<u32, ApiError>,
-    ),
     Command(Command),
     Log(LogMsg),
     // 资料结果比其他输入大得多，装箱避免每次循环都搬动整块内存
@@ -1784,18 +1576,3 @@ fn local_time(at: Timestamp) -> String {
 fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
-
-#[cfg(feature = "ocr")]
-struct OcrGuard(Option<tokio::task::JoinHandle<()>>);
-#[cfg(feature = "ocr")]
-impl Drop for OcrGuard {
-    fn drop(&mut self) {
-        if let Some(task) = &self.0 {
-            task.abort();
-        }
-    }
-}
-
-#[cfg(all(test, feature = "ocr"))]
-#[path = "pregame/session_tests.rs"]
-mod pregame_tests;

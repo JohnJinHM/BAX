@@ -65,16 +65,6 @@ SOFTWARE.
 
 “热成像”皮肤的英文字体 Barlow Semi Condensed 来自 npm 包 `@fontsource/barlow-semi-condensed`（5.3.0），woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
 
-## 本地 OCR 运行时
-
-赛前 OCR 使用自主实现的 C++ 工作进程、PaddleOCR 模型与 ONNX Runtime CPU，Windows 采集与图片解码使用系统 GDI/WIC，不分发 Python、OpenCV 或 NumPy。预处理及 CTC 解码口径参考 RapidOCR/PaddleOCR，C++ 实现未复制其源代码。
-
-- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)：模型，Apache-2.0，许可全文在 `ocr/licenses/PaddleOCR.txt`。
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime)：原生 CPU 推理，MIT；从 Microsoft.ML.OnnxRuntime 1.22.0 NuGet 包提取并校验 SHA-256。
-- MSVC Runtime：应用本地分发所需 Microsoft VC143 可再发行 DLL，来源为已安装 Visual Studio 的 Redist 目录。
-
-安装包附带模型与推理引擎的 `licenses/`、第三方声明，以及 `manifest.json` 中的版本、模型来源和哈希。模型和二进制不入库。
-
 ## 战报改型目录
 
 `crates/bax-engine/src/unit-variants.json` 由 BA-Units 的游戏 1.2.2.1 导出表（Units、Modifications、Options）和英文名称生成，更新命令为 `node scripts/import-unit-variants.mjs`。名称与图标的处理规则参考 BA-DeckEditor 的 `src/deck/label.ts`，由 BAX 在 Rust 中实现。改型图标沿用上文的游戏素材来源与权利归属。

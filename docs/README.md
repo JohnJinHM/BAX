@@ -13,15 +13,15 @@
 | [reference/batrace-api.md](reference/batrace-api.md) | 主源与 BATrace：路径、字段转换、缓存、回退及状态检查 | 数据从哪里来，哪些功能仍需补充源 |
 | [reference/sortie-explorer.md](reference/sortie-explorer.md) | 出兵分析：时间筛选、批次、价值、存续与单位图标 | 图表如何呈现与计算 |
 | [reference/battle-analytics.md](reference/battle-analytics.md) | 补给消耗与往来、玩家雷达图和归档偏好 | 查看统计口径与基准值 |
-| [reference/match-modes.md](reference/match-modes.md) | 自定义人数、旁观者、PvE 与 OCR | 特殊对局如何显示与识别 |
+| [reference/match-modes.md](reference/match-modes.md) | 自定义人数、旁观者与 PvE | 特殊对局如何显示与识别 |
 | [reference/skins.md](reference/skins.md) | 皮肤变量、内置皮肤的取值依据、新增皮肤 | 皮肤能改什么，怎么加一个 |
 | [guides/development.md](guides/development.md) | 开发环境、构建、测试与命令行工具 | 怎么在本机把项目跑起来 |
-| [guides/packaging.md](guides/packaging.md) | Windows Full / Lite 安装包 | 怎么一键编译打包 |
+| [guides/packaging.md](guides/packaging.md) | Windows 安装包与便携版 | 怎么一键编译打包 |
 | [guides/releases.md](guides/releases.md) | GitHub 签名更新与草稿发布 | 怎么发布可自动更新的版本 |
 | [reference/player-specializations.md](reference/player-specializations.md) | 常用专精试运行口径 | 专精倾向如何计算 |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 分支、提交、版本与发布约定 | 怎么提交改动 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 变更日志 | 每个版本变了什么 |
-| [../NOTICE.md](../NOTICE.md) | 原型、素材、字体与 OCR 运行时的来源与许可声明 | 复用了谁的代码和素材 |
+| [../NOTICE.md](../NOTICE.md) | 原型、素材与字体的来源与许可声明 | 复用了谁的代码和素材 |
 
 `reference/` 之后还会加入统计口径；`guides/` 之后还会加入构建发布与实机验收清单。`assets/`（文档引用的图片）在有内容时创建。
 

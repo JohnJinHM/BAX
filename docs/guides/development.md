@@ -51,9 +51,9 @@ cargo build --release -p bax-cli                # 构建命令行工具 target\r
 ```powershell
 npm install                       # 第一次
 npm run tauri dev                 # 开发：启动 Vite 并运行调试版，前端改动即时生效
-pwsh -File scripts/build.ps1 -Mode Dev -Edition Lite       # 独立 Debug EXE
-pwsh -File scripts/build.ps1 -Mode Portable -Edition Full  # 便携 ZIP
-pwsh -File scripts/build.ps1 -Mode Installer -Edition Full # NSIS 安装包
+pwsh -File scripts/build.ps1 -Mode Dev       # 独立 Debug EXE
+pwsh -File scripts/build.ps1 -Mode Portable  # 便携 ZIP
+pwsh -File scripts/build.ps1 -Mode Installer # NSIS 安装包
 npm run typecheck                 # 前端类型检查
 npm run bindings                  # Rust 一侧改了快照类型之后，重新生成 src/shared/bindings
 ```

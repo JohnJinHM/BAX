@@ -4,7 +4,7 @@
 
 安装 Pillow 后，在仓库根目录运行 `python scripts/generate-app-icons.py`，从主图生成各尺寸 PNG 与多尺寸 Windows ICO。修改 SVG 后，应先将其导出为同尺寸 `icon.png` 再运行脚本。
 
-Tauri 的 `bundle.icon` 提供应用和窗口图标；`src-tauri/src/tray.rs` 通过 `default_window_icon()` 复用同一图标。NSIS 的 `installerIcon` 和 `uninstallerIcon` 显式引用 `icon.ico`。Full/Lite 共用此配置。
+Tauri 的 `bundle.icon` 提供应用和窗口图标；`src-tauri/src/tray.rs` 通过 `default_window_icon()` 复用同一图标。NSIS 的 `installerIcon` 和 `uninstallerIcon` 显式引用 `icon.ico`。
 
 ## 验证（2026-11-21）
 

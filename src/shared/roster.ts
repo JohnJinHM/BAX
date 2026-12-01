@@ -17,21 +17,17 @@ export function playerLabels(id: number | undefined, labels: MatchView["labels"]
 export function archiveBadges(id: number, match: MatchView | null | undefined,
   cached?: Pick<BadgeProfile, "level" | "rating"> | null, traceCount?: number | null) {
   const player = match?.players.find(p => p.id === id);
-  const pregame = player || match?.rosterKnown ? undefined
-    : match?.pregame.players.find(p => !p.ambiguous && p.candidates[0]?.id === id);
   return {
     labels: playerLabels(id, match?.labels),
-    profile: player?.profile ?? pregame?.candidates[0]?.profile ?? cached ?? null,
-    traceCount: player?.traceCount ?? pregame?.traceCount ?? traceCount ?? null,
+    profile: player?.profile ?? cached ?? null,
+    traceCount: player?.traceCount ?? traceCount ?? null,
   };
 }
 
 /** Rendering only: matching and identity authority remain in the Rust engine. */
-export type RosterRow = Omit<PlayerView, 'id' | 'name'> & {
-  id: number | null;
+export type RosterRow = Omit<PlayerView, 'name'> & {
   name: string;
   key: string;
-  provisional: boolean;
   labels: PlayerLabel[];
   displayLevel: number | null;
 };
@@ -62,7 +58,7 @@ export function currentRelations(match: MatchView | null | undefined) {
 
 function confirmed(p: PlayerView, labels: MatchView["labels"]): RosterRow {
   return { ...p, labels: playerLabels(p.id, labels), name: p.name?.trim() || p.logName?.trim() || '资料读取中', key: `player-${p.id}`,
-    provisional: false, displayLevel: p.profile?.level ?? null };
+    displayLevel: p.profile?.level ?? null };
 }
 export function rosterGroups(m: MatchView | null): RosterGroup[] {
   if (!m) return [];
@@ -74,23 +70,6 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
       const tone = team === 'spectators' ? 'waiting' : mine ? (team === m.selfTeam ? 'mine' : 'enemy') : team;
       return group(team, title, tone, m.players.filter(p => p.team === team).map(p => confirmed(p,m.labels)));
     }).filter(g => g.count);
-  }
-  if (m.pregame.players.length) {
-    const groups = new Map<string, RosterGroup>();
-    for (const p of m.pregame.players) {
-      const friendly = p.observed.friendly;
-      const key = friendly === true ? 'mine' : friendly === false ? 'enemy' : p.observed.side;
-      const title = friendly === true ? '我方' : friendly === false ? '敌方' : p.observed.side === 'left' ? '左侧（队伍待确认）' : '右侧（队伍待确认）';
-      if (!groups.has(key)) groups.set(key, group(key, title, friendly == null ? 'waiting' : friendly ? 'mine' : 'enemy', []));
-      const candidate = p.ambiguous ? null : p.candidates[0];
-      groups.get(key)!.players.push({ id: null, key: `ocr-${p.observed.side}-${p.observed.row}`,
-        labels: playerLabels(candidate?.id, m.labels), name: p.observed.name, traceCount: candidate ? p.traceCount : null, logName: null, team: null, isSelf: false, provisional: true,
-        country: p.observed.country, displayLevel: p.observed.level, profile: candidate?.profile ?? null, profileFetchedAt: null,
-        profileCurrent: false, fetch: { state: 'idle' }, note: null,
-        encounters: { total: 0, asTeammate: 0, asOpponent: 0, firstAt: null, lastAt: null } });
-    }
-    return [...groups.values()].sort((a,b) => (a.key === 'mine' ? -1 : a.key === 'enemy' ? 1 : 0) - (b.key === 'mine' ? -1 : b.key === 'enemy' ? 1 : 0))
-      .map(g => group(g.key, g.title, g.tone, g.players));
   }
   return m.players.length ? [group('waiting', '等待室（队伍待确认）', 'waiting', m.players.map(p => confirmed(p,m.labels)))] : [];
 }
