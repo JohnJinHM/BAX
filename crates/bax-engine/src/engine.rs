@@ -605,6 +605,14 @@ impl Engine {
         .await
     }
 
+    pub async fn maggot_scores(
+        &self,
+        ids: Vec<PlayerId>,
+    ) -> Result<BTreeMap<PlayerId, f64>, CommandError> {
+        self.read(move |store| crate::maggot::scores(store, ids).map_err(|err| err.to_string()))
+            .await
+    }
+
     pub fn stop_player_fights(&self, id: PlayerId) {
         if let Some(stop) = self.fight_searches.lock().expect("fight searches").get(&id) {
             stop.send_replace(true);

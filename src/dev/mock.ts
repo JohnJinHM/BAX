@@ -176,6 +176,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       case "install_update":
       case "open_releases":
         return null;
+      case "maggot_scores": {
+        const { ids } = args as { ids: number[] };
+        return params.has("maggotDemo") && reportMode === "ranked" && ids.includes(202) ? { 202: 6.1 } : {};
+      }
       case "player_fights": {
         const id = Number((args as {id:number}).id);
         const player = fixtureDetail(id);

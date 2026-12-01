@@ -1,6 +1,6 @@
 //! 前端可以调用的命令。参数名在前端写作 camelCase（Tauri 默认转换）。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -64,6 +64,18 @@ pub async fn player_fights(
         .await
         .map_err(rejected("player_fights"))
 }
+#[tauri::command]
+pub async fn maggot_scores(
+    state: State<'_, AppState>,
+    ids: Vec<PlayerId>,
+) -> Result<BTreeMap<PlayerId, f64>, String> {
+    state
+        .engine
+        .maggot_scores(ids)
+        .await
+        .map_err(rejected("maggot_scores"))
+}
+
 #[tauri::command]
 pub fn stop_player_fights(state: State<'_, AppState>, id: PlayerId) {
     state.engine.stop_player_fights(id);

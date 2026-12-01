@@ -13,6 +13,8 @@ import { logStatus, matchSpecs, predictionHint, rosterSummary, rosterWaitingText
 import AnimatedNumber from "../shared/AnimatedNumber.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
+import MaggotRating from "../shared/MaggotRating.vue";
+import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { OverlayAutomation } from "../shared/overlay-automation";
 
 const snapshot = useSnapshot();
@@ -93,6 +95,10 @@ const teams = computed(() => rosterGroups(current.value)
     const values = g.players.flatMap(p => beforeRating(p) != null ? [beforeRating(p)!] : []);
     return { ...g, rated: values.length, averageValue: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
   }));
+
+const maggotRatings = useMaggotRatings(() =>
+  teams.value.flatMap(group => group.players.flatMap(p => p.id == null ? [] : [p.id])),
+);
 
 /**
  * 收起时的双色计量条：按 ELO 的期望得分公式，由两队均分差算出左边一队的胜率，
@@ -344,6 +350,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
                 <a v-if="p.id != null" class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id!))">{{ p.name }}</a>
                 <span v-else class="nickname" :title="p.name">{{ p.name }}</span>
                 <PlayerBadges :row="p" />
+                <MaggotRating v-if="p.id != null" :rating="maggotRatings[p.id]" />
               </span>
               <span v-if="p.note" class="note" :title="p.note">{{ p.note }}</span>
               <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(p).length }" :aria-hidden="!specsVisible || !specsFor(p).length">
