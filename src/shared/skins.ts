@@ -10,6 +10,7 @@ export interface SkinInfo {
 export const skins = [
   { id: "broken-arrow", name: "断箭", description: "炭灰底色、黄色强调与直角细线面板，参照游戏 HUD。" },
   { id: "default", name: "经典", description: "深蓝灰底色、蓝色强调与圆角面板。" },
+  { id: "thermal", name: "热成像", description: "冷紫黑底色、橙色热源强调，本方冷蓝、对方热红，取自热成像的铁虹色板。" },
 ] as const satisfies readonly SkinInfo[];
 
 export type SkinId = (typeof skins)[number]["id"];
