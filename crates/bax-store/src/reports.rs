@@ -353,6 +353,18 @@ impl Store {
         rows.map(|r| r.map_err(Into::into)).collect()
     }
 
+    pub fn rated_player_report_ids(&self, id: PlayerId) -> Result<Vec<MatchId>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT i.match_id FROM report_player_units i JOIN classified_reports c USING(match_id)
+             WHERE i.player_id = ?1 AND c.mode = 'ranked' AND abs(i.rating_delta) >= 0.01
+             ORDER BY i.start_time DESC, i.match_id DESC",
+        )?;
+        let rows = stmt.query_map([id_to_db(id.get())], |row| {
+            Ok(MatchId(id_from_db(row.get(0)?)))
+        })?;
+        rows.map(|row| row.map_err(Into::into)).collect()
+    }
+
     /// 最近各场的原出兵单位类型，包含没有可识别单位的场次。
     pub fn recent_player_units(
         &self,

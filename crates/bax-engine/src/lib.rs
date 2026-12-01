@@ -30,6 +30,7 @@ mod label_worker;
 mod labels;
 mod logthread;
 mod match_files;
+mod maggot;
 mod match_mode;
 mod player;
 mod postmatch;

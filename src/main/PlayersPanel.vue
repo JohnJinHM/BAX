@@ -11,6 +11,8 @@ import { useNow } from "../shared/useNow";
 import { playerSource, selectedPlayer } from "./navigation";
 import BatracePlayerSearch from "./BatracePlayerSearch.vue";
 import PlayerDetailView from "./PlayerDetailView.vue";
+import MaggotRating from "../shared/MaggotRating.vue";
+import { useMaggotRatings } from "../shared/useMaggotRatings";
 
 const now = useNow(60_000);
 const query = ref("");
@@ -22,6 +24,10 @@ const busy = ref(true);
 const more = ref(false);
 const PAGE = 80;
 const hits = ref<PlayerHit[]>([]);
+const maggotRatings = useMaggotRatings(() => [
+  ...(playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
+  ...(selectedPlayer.value == null ? [] : [selectedPlayer.value]),
+]);
 const failure = ref<string | null>(null);
 const selectedHit = ref<PlayerSearchHit | null>(null);
 const profileRevision = ref(0);
@@ -128,6 +134,7 @@ function title(hit: PlayerHit): string {
             <div class="row-top">
               <span class="name" :title="title(hit)">{{ title(hit) }}</span>
               <PlayerBadges :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
+              <MaggotRating :rating="maggotRatings[hit.id]" />
               <span v-if="hit.id === snapshot?.selfId" class="self-mark">本机</span>
               <span v-if="relations.has(hit.id)" class="relation">本局{{ relations.get(hit.id) }}</span>
               <span v-if="hit.hasNote" class="note-mark" title="有备注">✎</span>
@@ -147,6 +154,7 @@ function title(hit: PlayerHit): string {
       </template>
     </section>
     <PlayerDetailView v-if="selectedPlayer != null" :id="selectedPlayer"
+      :maggot-rating="maggotRatings[selectedPlayer]"
       :search-hit="selectedHit?.id === selectedPlayer ? selectedHit : null" @profile-saved="reloadList" />
     <section v-else-if="playerSource === 'local' && emptyArchive" class="card">
       <h2>还没有玩家档案</h2>

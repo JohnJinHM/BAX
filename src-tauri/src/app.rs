@@ -121,6 +121,7 @@ pub fn run() {
             commands::export_diag,
             commands::player_detail,
             commands::player_fights,
+            commands::maggot_scores,
             commands::sync_player_fights,
             commands::stop_player_fights,
             commands::search_players,

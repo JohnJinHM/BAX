@@ -18,6 +18,8 @@ import PlayerBadges from "../shared/PlayerBadges.vue";
 import { useCurrentReport } from "../shared/useCurrentReport";
 import { matchSpecs, predictionHint, rosterSummary, rosterWaitingText } from "../shared/match-presentation";
 import LogDirectory from "./LogDirectory.vue";
+import MaggotRating from "../shared/MaggotRating.vue";
+import { useMaggotRatings } from "../shared/useMaggotRatings";
 
 const snapshot = useSnapshot();
 const now = useNow(1000);
@@ -49,6 +51,9 @@ const clockLine = computed(() => {
   const elapsed = now.value - m.clock.startAt;
   return elapsed < 0 ? `距开局 ${mmss(-elapsed)}` : `已开局 ${mmss(elapsed)}`;
 });
+const maggotRatings = useMaggotRatings(() =>
+  groups.value.flatMap(group => group.players.flatMap(p => p.id != null && !p.provisional ? [p.id] : [])),
+);
 
 async function refresh() {
   message.value = null;
@@ -117,6 +122,7 @@ async function refresh() {
                   <a v-if="p.id != null && !p.provisional" class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
                   <span v-else class="name" title="赛前识别，等待日志确认">{{ p.name }}</span>
                   <PlayerBadges :row="p" />
+                  <MaggotRating v-if="p.id != null && !p.provisional" :rating="maggotRatings[p.id]" />
                 </div>
                 <div v-if="p.logName && p.logName !== p.name" class="hint">{{ p.logName }}</div>
                 <div v-if="p.note" class="note" :title="p.note">✎ {{ p.note }}</div>
