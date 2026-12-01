@@ -31,6 +31,6 @@ defineProps<{ kind: keyof typeof tags }>();
 }
 .win { color: var(--bax-good); }
 .loss { color: var(--bax-bad); }
-.draw { color: #f2c14e; }
-.together { color: var(--bax-accent); }
+.draw { color: var(--bax-draw); }
+.together { color: var(--bax-accent-text); }
 </style>

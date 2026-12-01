@@ -30,8 +30,8 @@ const shape = computed(() => {
 <template>
   <div class="spark">
     <svg v-if="shape" :viewBox="`0 0 ${width} ${height}`" :width="width" :height="height" role="img" aria-label="ELO 变化">
-      <polyline :points="shape.line" fill="none" stroke="var(--bax-accent)" stroke-width="2" stroke-linejoin="round" />
-      <circle :cx="shape.lastX" :cy="shape.lastY" r="3.5" fill="var(--bax-accent)" />
+      <polyline :points="shape.line" fill="none" stroke="var(--bax-data)" stroke-width="2" stroke-linejoin="round" />
+      <circle :cx="shape.lastX" :cy="shape.lastY" r="3.5" fill="var(--bax-data)" />
     </svg>
     <div v-if="shape" class="range num">最低 {{ Math.round(shape.min) }} · 最高 {{ Math.round(shape.max) }}</div>
     <div v-else class="hint">记录少于两次，还画不出变化。</div>

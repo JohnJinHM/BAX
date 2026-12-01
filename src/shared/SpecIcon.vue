@@ -12,6 +12,6 @@ const available = computed(() => [3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15, 16].inclu
 </template>
 
 <style scoped>
-.spec-icon { display: inline-block; width: 28px; height: 28px; object-fit: contain; flex-shrink: 0; vertical-align: middle; }
+.spec-icon { display: inline-block; width: 28px; height: 28px; object-fit: contain; flex-shrink: 0; vertical-align: middle; filter: var(--bax-icon-filter); }
 .fallback { text-align: center; line-height: 28px; color: var(--bax-muted); font-size: 11px; }
 </style>

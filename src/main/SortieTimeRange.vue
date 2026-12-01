@@ -95,7 +95,7 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
         :aria-valuemax="edge === 'start' ? end : duration" :aria-valuenow="edge === 'start' ? start : end"
         :aria-valuetext="time(edge === 'start' ? start : end)" @keydown="edgeKey($event, edge)"></button>
     </div>
-    <p class="muted">单击白色统计条选择该时段出兵的单位。拖动时间条平移，拖动两端调整范围。</p>
+    <p class="muted">单击统计条选择该时段出兵的单位。拖动时间条平移，拖动两端调整范围。</p>
   </div>
 </template>
 
@@ -106,9 +106,9 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 .overview:active { cursor: grabbing; }
 .range-window { position: absolute; inset-block: 0; border-block: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); pointer-events: none; }
 .density-bar { position: absolute; bottom: 0; min-width: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
-.density-bar::after { content: ""; position: absolute; inset: 0 10%; background: #f4f4f4; }
+.density-bar::after { content: ""; position: absolute; inset: 0 10%; background: var(--bax-plot-ink); }
 .density-bar:hover::after, .density-bar:focus-visible::after, .density-bar[aria-pressed="true"]::after { background: var(--bax-accent); }
-.density-bar[aria-pressed="true"]::after { border-top: 2px solid white; }
+.density-bar[aria-pressed="true"]::after { border-top: 2px solid var(--bax-glyph); }
 .range-edge { position: absolute; inset-block: 0; width: 12px; padding: 0; border: 1px solid var(--bax-accent); border-radius: 3px; background: var(--bax-surface-2); cursor: ew-resize; }
 .range-edge[data-edge="start"] { transform: translateX(-100%); }
 .range-edge::after { content: ""; position: absolute; inset: 25% 3px; border-inline: 1px solid var(--bax-accent); }

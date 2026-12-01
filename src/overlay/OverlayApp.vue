@@ -389,12 +389,23 @@ watch(appearance, () => requestAnimationFrame(relayout));
   overflow-y: auto;
   padding: 8px 10px 10px;
   border-radius: var(--bax-radius);
-  background: linear-gradient(to right, rgb(var(--bax-bg-rgb) / var(--bax-edge-opacity)) 0%, rgb(var(--bax-bg-rgb) / var(--bax-opacity)) var(--bax-fade-position));
+  /* 左缘的不透明度按设置淡出；皮肤可以用 --bax-overlay-fade-depth 只取一部分淡出深度（默认 1，完全按设置） */
+  background: linear-gradient(to right, rgb(var(--bax-bg-rgb) / calc(var(--bax-opacity) - (var(--bax-opacity) - var(--bax-edge-opacity)) * var(--bax-overlay-fade-depth))) 0%, rgb(var(--bax-bg-rgb) / var(--bax-opacity)) var(--bax-fade-position));
   /* 渐变铺满边框所在的一圈；默认从内边距开始，透明边框下会平铺出另一端的颜色 */
   background-origin: border-box;
   border: var(--bax-overlay-border);
   font-size: 13px;
   line-height: 1.35;
+  position: relative;
+}
+/* 解锁可拖动时，皮肤可以在面板上沿画一条标记（--bax-overlay-service-mark），绝对定位，不占位置 */
+.panel.unlocked::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--bax-overlay-service-mark);
+  pointer-events: none;
 }
 .panel.automatic-motion { --reveal-duration: 720ms; }
 .reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--reveal-duration) var(--reveal-easing), opacity var(--reveal-duration) var(--reveal-easing); }
@@ -427,10 +438,21 @@ watch(appearance, () => requestAnimationFrame(relayout));
 }
 
 header {
+  /* 标题行可以有自己的底色与一套文字颜色（皮肤把它做成深色读数条）；默认透明，颜色同全局。
+     --bax-overlay-head-bleed 为 1 时铺满到面板边缘，为 0 时保持原来的位置 */
+  --bax-fg: var(--bax-overlay-head-fg);
+  --bax-muted: var(--bax-overlay-head-muted);
+  --bax-surface-2: var(--bax-overlay-head-surface);
+  --bax-good: var(--bax-overlay-head-good);
+  --bax-warn: var(--bax-overlay-head-warn);
+  --bax-overlay-value: var(--bax-overlay-head-value);
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 24px;
+  margin: calc(-8px * var(--bax-overlay-head-bleed)) calc(-10px * var(--bax-overlay-head-bleed)) 0;
+  padding: calc(6px * var(--bax-overlay-head-bleed)) calc(10px * var(--bax-overlay-head-bleed));
+  background: var(--bax-overlay-head-bg);
 }
 
 .phase {
@@ -462,6 +484,7 @@ header {
 .timer {
   font-size: 18px;
   font-weight: 600;
+  font-stretch: var(--bax-display-stretch);
   color: var(--bax-overlay-value);
 }
 
@@ -663,7 +686,7 @@ li.self {
 }
 
 .elo, .side-avg, .team-avg .num, .rating-delta, .result-delta, .result-total {
-  text-shadow: 0 1px 2px rgb(0 0 0 / 95%), 0 0 3px rgb(0 0 0 / 75%);
+  text-shadow: var(--bax-overlay-halo);
 }
 
 li.stale .elo {
@@ -679,7 +702,7 @@ li.stale .elo {
 
 .met {
   font-size: 11px;
-  color: var(--bax-accent);
+  color: var(--bax-accent-text);
 }
 
 .name {
@@ -699,7 +722,7 @@ li.stale .elo {
 }
 
 .name a { color: inherit; text-decoration: underline; text-decoration-color: var(--bax-faint); text-underline-offset: 3px; }
-.name a:hover { color: var(--bax-accent); text-decoration-color: currentColor; }
+.name a:hover { color: var(--bax-accent-text); text-decoration-color: currentColor; }
 .name a:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 2px; border-radius: min(2px, var(--bax-radius-xs)); }
 
 .fetch {

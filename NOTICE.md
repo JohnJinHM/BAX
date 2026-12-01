@@ -65,6 +65,14 @@ SOFTWARE.
 
 “热成像”皮肤的英文字体 Barlow Semi Condensed 来自 npm 包 `@fontsource/barlow-semi-condensed`（5.3.0），woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
 
+## Archivo 字体
+
+“轨道”皮肤的英文字体 Archivo 来自 npm 包 `@fontsource-variable/archivo`（5.3.0），引入其中带宽度轴的 `wdth.css`，woff2 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
+
+## IBM Plex Mono 字体
+
+“轨道”皮肤的等宽字体 IBM Plex Mono 来自 npm 包 `@fontsource/ibm-plex-mono`（5.3.0），引入 400、500 两个字重，woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 IBM Corp. All rights reserved.`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
+
 ## 战报改型目录
 
 `crates/bax-engine/src/unit-variants.json` 由 BA-Units 的游戏 1.2.2.1 导出表（Units、Modifications、Options）和英文名称生成，更新命令为 `node scripts/import-unit-variants.mjs`。名称与图标的处理规则参考 BA-DeckEditor 的 `src/deck/label.ts`，由 BAX 在 Rust 中实现。改型图标沿用上文的游戏素材来源与权利归属。

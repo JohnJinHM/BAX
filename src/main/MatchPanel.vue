@@ -184,7 +184,7 @@ async function refresh() {
 .details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(7em, 1fr)); gap: 8px; margin: 4px 0 8px; }
 .details dt { color: var(--bax-muted); }
 .details dd { margin: 2px 0; font-variant-numeric: tabular-nums; }
-.hint a { color: var(--bax-accent); text-underline-offset: 3px; }
+.hint a { color: var(--bax-link); text-underline-offset: 3px; }
 
 .tag {
   padding: 1px 8px;
@@ -226,7 +226,7 @@ td.left .name {
 }
 
 td.left .name:hover {
-  color: var(--bax-accent);
+  color: var(--bax-accent-text);
   text-decoration: underline;
 }
 

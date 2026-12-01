@@ -7,7 +7,7 @@ import { logStatus } from "../shared/match-presentation";
 import { useSkin } from "../shared/skin";
 import HistoryPanel from "./HistoryPanel.vue";
 import MatchPanel from "./MatchPanel.vue";
-import { currentTab as tab } from "./navigation";
+import { currentTab as tab, tabs, type Tab } from "./navigation";
 import PlayersPanel from "./PlayersPanel.vue";
 import RemindersPanel from "./RemindersPanel.vue";
 import SettingsPanel from "./SettingsPanel.vue";
@@ -16,6 +16,15 @@ const snapshot = useSnapshot();
 const appStatus = useAppStatus();
 useSkin(snapshot);
 const panels = { match: MatchPanel, history: HistoryPanel, players: PlayersPanel, reminders: RemindersPanel, settings: SettingsPanel };
+/** 导航与刊头上的页名；英文代号只在皮肤打开刊头时显示 */
+const pages: Record<Tab, { title: string; code: string }> = {
+  match: { title: "当前对局", code: "LIVE MATCH" },
+  history: { title: "比赛记录", code: "MATCH LOG" },
+  players: { title: "玩家", code: "PLAYER FILES" },
+  reminders: { title: "提醒与计时", code: "TIMERS" },
+  settings: { title: "设置", code: "CONFIGURATION" },
+};
+const pageNumber = computed(() => String(tabs.indexOf(tab.value) + 1).padStart(2, "0"));
 
 const logLine = computed(() => logStatus(snapshot.value?.log).text);
 
@@ -32,11 +41,7 @@ const apiLine = computed(() => {
   <div class="shell">
     <nav>
       <div class="brand">BAX</div>
-      <button :class="{ active: tab === 'match' }" @click="tab = 'match'">当前对局</button>
-      <button :class="{ active: tab === 'history' }" @click="tab = 'history'">比赛记录</button>
-      <button :class="{ active: tab === 'players' }" @click="tab = 'players'">玩家</button>
-      <button :class="{ active: tab === 'reminders' }" @click="tab = 'reminders'">提醒与计时</button>
-      <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>
+      <button v-for="t in tabs" :key="t" :class="{ active: tab === t }" @click="tab = t">{{ pages[t].title }}</button>
       <div class="status">
         <button v-if="appStatus?.update?.version" @click="tab = 'settings'">新版本 {{ appStatus.update.version }}</button>
         <div :class="{ error: snapshot?.log.error }">{{ logLine }}</div>
@@ -46,6 +51,12 @@ const apiLine = computed(() => {
     </nav>
     <main>
       <div class="panel-content">
+        <!-- 刊头只是装饰，页名已经在导航里；默认不显示（--bax-masthead） -->
+        <header class="masthead" aria-hidden="true">
+          <span class="mast-number num">{{ pageNumber }}</span>
+          <span class="mast-title">{{ pages[tab].title }}</span>
+          <span class="mast-code">{{ pages[tab].code }}</span>
+        </header>
         <KeepAlive include="PlayersPanel,RemindersPanel">
           <component :is="panels[tab]" />
         </KeepAlive>
@@ -57,25 +68,51 @@ const apiLine = computed(() => {
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: calc(168px * var(--bax-font-scale)) minmax(0, 1fr);
+  grid-template-columns: calc(var(--bax-nav-width) * var(--bax-font-scale)) minmax(0, 1fr);
   height: 100vh;
 }
 
 nav {
+  /* 导航栏里的文字与控件改用导航栏自己的一套颜色；默认就是全局的那一套，皮肤可以做成深色侧板 */
+  --bax-fg: var(--bax-nav-fg);
+  --bax-muted: var(--bax-nav-muted);
+  --bax-surface-2: var(--bax-nav-surface);
+  --bax-border: var(--bax-nav-border);
+  --bax-bad: var(--bax-nav-bad);
   display: flex;
   flex-direction: column;
   gap: calc(4px * var(--bax-density));
   padding: calc(16px * var(--bax-density)) 10px;
   background: var(--bax-nav-bg);
+  color: var(--bax-fg);
   border-right: 1px solid var(--bax-border);
+  box-shadow: var(--bax-nav-shadow);
+  counter-reset: bax-nav;
 }
 
 .brand {
   padding: 0 8px 12px;
-  font-size: calc(18px * var(--bax-font-scale));
+  font-size: calc(var(--bax-brand-size) * var(--bax-font-scale));
   font-weight: 700;
-  letter-spacing: 0.08em;
+  font-stretch: var(--bax-display-stretch);
+  letter-spacing: var(--bax-brand-spacing);
   color: var(--bax-brand);
+}
+
+/* 皮肤可以在 BAX 字样下加一行说明，上沿带一条色带；--bax-brand-caption 为 none 时不生成 */
+.brand::after {
+  content: var(--bax-brand-caption);
+  display: block;
+  margin-top: 8px;
+  padding-top: 11px;
+  background: var(--bax-brand-ribbon);
+  color: var(--bax-muted);
+  font-family: var(--bax-mono);
+  font-size: calc(9px * var(--bax-font-scale));
+  font-weight: 500;
+  font-stretch: normal;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
 }
 
 nav button {
@@ -85,9 +122,27 @@ nav button {
   color: var(--bax-muted);
 }
 
+/* 导航项前的编号，--bax-nav-index 为 none 时不生成 */
+nav > button {
+  counter-increment: bax-nav;
+}
+
+nav > button::before {
+  content: var(--bax-nav-index);
+  margin-right: 0.75em;
+  font-family: var(--bax-mono);
+  font-size: 0.82em;
+  letter-spacing: 0.04em;
+  color: var(--bax-muted);
+}
+
+nav > button.active::before {
+  color: var(--bax-nav-active-edge);
+}
+
 nav button.active {
   background: var(--bax-nav-active-bg);
-  box-shadow: inset 2px 0 0 var(--bax-nav-active-edge);
+  box-shadow: inset var(--bax-nav-active-edge-width) 0 0 var(--bax-nav-active-edge);
   color: var(--bax-fg);
 }
 
@@ -106,13 +161,49 @@ main {
   padding: calc(20px * var(--bax-density)) calc(24px * var(--bax-density));
 }
 
+.masthead {
+  display: var(--bax-masthead);
+  align-items: baseline;
+  gap: calc(14px * var(--bax-density));
+  margin: 0 0 calc(18px * var(--bax-density));
+  padding-bottom: calc(10px * var(--bax-density));
+  border-bottom: 2px solid var(--bax-fg);
+}
+
+.mast-number {
+  font-size: calc(44px * var(--bax-font-scale));
+  font-weight: 800;
+  font-stretch: var(--bax-display-stretch);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+}
+
+.mast-title {
+  font-size: calc(22px * var(--bax-font-scale));
+  font-weight: 700;
+}
+
+.mast-code {
+  margin-left: auto;
+  color: var(--bax-muted);
+  font-family: var(--bax-mono);
+  font-size: calc(10px * var(--bax-font-scale));
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
 @media (max-width: 650px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  nav { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bax-border); }
+  nav { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bax-border); box-shadow: none; }
   .brand { padding: 0 8px; font-size: calc(16px * var(--bax-font-scale)); }
+  .brand::after { display: none; }
   nav button { padding: 5px 7px; font-size: calc(12px * var(--bax-font-scale)); }
   nav button.active { box-shadow: inset 0 -2px 0 var(--bax-nav-active-edge); }
   .status { display: none; }
   .panel-content { padding: calc(12px * var(--bax-density)); }
+  .mast-number { font-size: calc(30px * var(--bax-font-scale)); }
+  .mast-title { font-size: calc(18px * var(--bax-font-scale)); }
+  .mast-code { display: none; }
 }
 </style>

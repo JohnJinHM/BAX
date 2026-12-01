@@ -192,7 +192,7 @@ function title(hit: PlayerHit): string {
 .list-controls { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px; margin-top: 10px; }
 .list-controls label { display: grid; gap: 4px; color: var(--bax-muted); font-size: calc(12px * var(--bax-font-scale)); min-width: 0; }
 .list-controls select { width: 100%; padding: 6px 3px; border: 1px solid var(--bax-border); border-radius: var(--bax-radius-xs); background: var(--bax-surface-2); color: var(--bax-fg); }
-.self-mark { color: var(--bax-accent); font-size: calc(11px * var(--bax-font-scale)); }
+.self-mark { color: var(--bax-accent-text); font-size: calc(11px * var(--bax-font-scale)); }
 .more { width: 100%; }
 li:focus-visible, select:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 2px; }
 

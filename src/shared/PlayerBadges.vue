@@ -45,8 +45,8 @@ const tips = computed(() => badges.value.map(b => ({
   </HoverTip>
 </template>
 <style scoped>
-.badge { display:inline-grid; place-items:center; flex:none; width:1.45em; height:1.45em; border:1px solid currentColor; border-radius:3px; font-size:.86em; line-height:1; color:#f2c14e; background:var(--bax-surface); cursor:help; }
+.badge { display:inline-grid; place-items:center; flex:none; width:1.45em; height:1.45em; border:1px solid currentColor; border-radius:3px; font-size:.86em; line-height:1; color:var(--bax-badge); background:var(--bax-surface); cursor:help; }
 .badge[data-symbol="作"] { color: #2b2005; background: #edc462; border-color: #ffdf8a; font-weight: 700; }
-.badge[data-symbol="挂"] { color:var(--bax-danger,#ff7575); }
-.badge[data-symbol="车"] { color:var(--bax-info,#77baff); }
+.badge[data-symbol="挂"] { color:var(--bax-danger); }
+.badge[data-symbol="车"] { color:var(--bax-info); }
 </style>

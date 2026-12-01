@@ -702,7 +702,7 @@ tr.self .name {
 }
 
 .name:hover {
-  color: var(--bax-accent);
+  color: var(--bax-accent-text);
   text-decoration: underline;
 }
 
