@@ -61,6 +61,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Barlow Semi Condensed 字体
+
+“热成像”皮肤的英文字体 Barlow Semi Condensed 来自 npm 包 `@fontsource/barlow-semi-condensed`（5.3.0），woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
+
 ## 本地 OCR 运行时
 
 赛前 OCR 使用自主实现的 C++ 工作进程、PaddleOCR 模型与 ONNX Runtime CPU，Windows 采集与图片解码使用系统 GDI/WIC，不分发 Python、OpenCV 或 NumPy。预处理及 CTC 解码口径参考 RapidOCR/PaddleOCR，C++ 实现未复制其源代码。
