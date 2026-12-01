@@ -78,12 +78,17 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 
 <template>
   <div class="navigator">
-    <div class="overview" role="group" aria-label="全场出兵时间条" @pointerdown="begin" @pointermove="move"
+    <div class="overview" role="group" aria-label="全场出兵时间条" title="单击统计条选择单位，拖动时间条平移，拖动两端调整范围" @pointerdown="begin" @pointermove="move"
       @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click="recenter">
+      <svg :viewBox="`0 0 ${bins.length * 10} 40`" preserveAspectRatio="none" aria-hidden="true">
+        <rect v-for="(bin, i) in bins" :key="i" :x="i * 10" :y="38 - bin.entries.length / peak * 32"
+          width="8" :height="Math.max(1, bin.entries.length / peak * 32)"
+          :fill="bin.entries.length && bin.entries.every(s => selected.has(s.key)) ? 'var(--bax-accent)' : 'var(--bax-muted)'" />
+      </svg>
       <div class="range-window" :style="{ left: start / duration * 100 + '%', right: (1 - end / duration) * 100 + '%' }"></div>
       <template v-for="(bin, i) in bins" :key="i">
         <button v-if="bin.entries.length" type="button" class="density-bar"
-          :style="{ left: i / bins.length * 100 + '%', width: 100 / bins.length + '%', height: Math.max(12, bin.entries.length / peak * 88) + '%' }"
+          :style="{ left: i / bins.length * 100 + '%', width: 100 / bins.length + '%', height: bin.entries.length / peak * 80 + '%' }"
           :aria-pressed="bin.entries.every(s => selected.has(s.key))"
           :title="`${time(bin.start)}–${time(bin.end)} · ${bin.entries.length} 次出兵`"
           :aria-label="`${time(bin.start)} 至 ${time(bin.end)}，选择 ${bin.entries.length} 次出兵`"
@@ -95,20 +100,18 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
         :aria-valuemax="edge === 'start' ? end : duration" :aria-valuenow="edge === 'start' ? start : end"
         :aria-valuetext="time(edge === 'start' ? start : end)" @keydown="edgeKey($event, edge)"></button>
     </div>
-    <p class="muted">单击白色统计条选择该时段出兵的单位。拖动时间条平移，拖动两端调整范围。</p>
   </div>
 </template>
 
 <style scoped>
 .navigator { margin: 12px 0; padding: 0 12px; }
-.navigator p { margin: 4px 0 0; }
-.overview { position: relative; height: 40px; user-select: none; touch-action: none; cursor: grab; border-bottom: 1px solid var(--bax-border); }
+.compact .navigator { margin: 5px 0; }
+.overview { position: relative; height: 40px; user-select: none; touch-action: none; cursor: grab; }
+.compact .overview { height: 28px; }
+.overview svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .overview:active { cursor: grabbing; }
 .range-window { position: absolute; inset-block: 0; border-block: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); pointer-events: none; }
-.density-bar { position: absolute; bottom: 0; min-width: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
-.density-bar::after { content: ""; position: absolute; inset: 0 10%; background: #f4f4f4; }
-.density-bar:hover::after, .density-bar:focus-visible::after, .density-bar[aria-pressed="true"]::after { background: var(--bax-accent); }
-.density-bar[aria-pressed="true"]::after { border-top: 2px solid white; }
+.density-bar { position: absolute; bottom: 5%; min-width: 0; min-height: 6px; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
 .range-edge { position: absolute; inset-block: 0; width: 12px; padding: 0; border: 1px solid var(--bax-accent); border-radius: 3px; background: var(--bax-surface-2); cursor: ew-resize; }
 .range-edge[data-edge="start"] { transform: translateX(-100%); }
 .range-edge::after { content: ""; position: absolute; inset: 25% 3px; border-inline: 1px solid var(--bax-accent); }
