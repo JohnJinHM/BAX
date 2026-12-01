@@ -42,6 +42,7 @@ pub struct PlayerHit {
     pub has_note: bool,
     pub is_favorite: bool,
     pub trace_count: Option<u32>,
+    pub observed_warnings: Option<String>,
 }
 
 /// 与本机玩家的关系。
@@ -229,6 +230,10 @@ impl Store {
         let condition = match filter {
             "favorite" => "is_favorite = 1",
             "noted" => "has_note = 1",
+            "abnormal" => {
+                "observed_warnings IS NOT NULL OR trace_count > 0
+                OR (level < 30 AND rating > 2000) OR (level < 50 AND rating > 2500)"
+            }
             "encountered" => "encounters > 0",
             "rated" => "rating IS NOT NULL",
             _ => "1 = 1",
@@ -240,8 +245,9 @@ impl Store {
                     EXISTS (SELECT 1 FROM settings WHERE key = 'players.favorite.' || p.id) AS is_favorite,
                     EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = ?7 AND mp.player_id = p.id
                             AND mp.team IN ('alpha', 'bravo') AND mp.player_id IS NOT ?5) AS in_match,
-                    p.trace_count
+                    p.trace_count, w.raw AS observed_warnings
              FROM players p
+             LEFT JOIN reference_data w ON w.key = 'player-warning/' || p.id
              WHERE ?1 = ''
                 OR p.id = ?2
                 OR p.name LIKE ?3 ESCAPE '\\'
@@ -272,6 +278,7 @@ impl Store {
                     has_note: row.get(7)?,
                     is_favorite: row.get(8)?,
                     trace_count: row.get("trace_count")?,
+                    observed_warnings: row.get("observed_warnings")?,
                 })
             },
         )?;
@@ -528,6 +535,12 @@ mod tests {
     fn filters_and_default_order_apply_before_pagination() {
         let mut store = sample();
         store.set_note(PlayerId(201), "备注", t(1)).expect("备注");
+        store
+            .set_reference("player-warning/201", "挂", t(1))
+            .expect("保存异常标记");
+        store
+            .save_trace_count(PlayerId(301), 2, t(1))
+            .expect("保存社区标记");
         let ids = |sort, filter, offset, limit| -> Vec<u64> {
             store
                 .search_players_filtered("", limit, offset, sort, filter, Some(PlayerId(500)))
@@ -539,6 +552,9 @@ mod tests {
         assert_eq!(ids("default", "all", 0, 2), vec![500, 101]);
         assert_eq!(ids("default", "all", 2, 2), vec![301, 201]);
         assert_eq!(ids("default", "noted", 0, 1), vec![201]);
+        let abnormal = ids("recent", "abnormal", 0, 10);
+        assert!(abnormal.contains(&201) && abnormal.contains(&301) && !abnormal.contains(&500));
+        assert_eq!(ids("recent", "abnormal", 1, 1), abnormal[1..2]);
         assert_eq!(ids("ratingDesc", "rated", 0, 1), vec![101]);
         assert_eq!(ids("ratingAsc", "all", 0, 1), vec![101]);
         assert_eq!(ids("default", "encountered", 0, 10), vec![101, 301, 201]);

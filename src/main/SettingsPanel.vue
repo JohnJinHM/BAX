@@ -20,6 +20,7 @@ import { commands, errorText, useAppStatus, useSnapshot, type SourceCheck } from
 import { type DiagSettings, saveSetting, useSetting } from "../shared/settings";
 import { appearanceRevision } from "../shared/skin";
 import { type SkinId, skins } from "../shared/skins";
+import PlayerDisplaySettings from "./PlayerDisplaySettings.vue";
 import RadarBaselineSettings from "./RadarBaselineSettings.vue";
 import LogDirectory from "./LogDirectory.vue";
 
@@ -185,24 +186,7 @@ async function exportDiag() {
 </script>
 
 <template>
-  <section class="card" aria-labelledby="sources-heading" :aria-busy="sourcesBusy">
-    <h2 id="sources-heading">数据源</h2>
-    <p>玩家资料、近期比赛和战报来自 STB。BATrace 提供社区标记、昵称搜索和单位目录。</p>
-    <p class="hint">优先复用缓存。服务异常时暂停重试，已保存的资料与战报仍可查看。</p>
-    <button :disabled="sourcesBusy" @click="checkSources">{{ sourcesBusy ? "正在查询…" : "查询数据源状态" }}</button>
-    <p v-if="!sourceChecks && !sourcesBusy" class="hint">尚未查询。手动检查会请求少量公开样本，结果保留 30 秒。</p>
-    <p v-if="sourcesBusy" role="status">正在分别检查各接口，通常需要几秒钟…</p>
-    <p v-if="sourcesError" class="error" role="alert">{{ sourcesError }}</p>
-    <div v-if="sourceChecks" class="source-results" aria-live="polite">
-      <div v-for="source in sourceChecks" :key="source.name" class="source-result">
-        <strong>{{ source.name }}</strong>
-        <span :class="source.available ? 'hint' : 'error'">{{ source.available ? "可用" : "未通过" }} · {{ source.message }}</span>
-        <span class="hint num">{{ source.latencyMs }} ms · {{ new Date(source.checkedAt * 1000).toLocaleTimeString() }}</span>
-      </div>
-      <p class="hint">结果仅代表本机此次样本请求。战报样本可能过期；一个接口可用不代表所有功能正常。</p>
-    </div>
-  </section>
-  <section v-if="update" class="card">
+  <section v-if="update" id="app-update" class="card" tabindex="-1">
     <h2>应用更新</h2>
     <p>BAX {{ update.currentVersion }}</p>
     <p role="status" aria-live="polite" :class="update.state === 'error' ? 'error' : 'hint'">{{ update.message }}</p>
@@ -220,6 +204,24 @@ async function exportDiag() {
     <p v-if="updateError" class="error" role="alert">{{ updateError }}</p>
     <details v-if="update.notes"><summary>版本说明</summary><p class="release-notes">{{ update.notes }}</p></details>
   </section>
+  <section class="card" aria-labelledby="sources-heading" :aria-busy="sourcesBusy">
+    <h2 id="sources-heading">数据源</h2>
+    <p>玩家资料、近期比赛和战报来自 STB。BATrace 提供社区标记、昵称搜索和单位目录。</p>
+    <p class="hint">优先复用缓存。服务异常时暂停重试，已保存的资料与战报仍可查看。</p>
+    <button :disabled="sourcesBusy" @click="checkSources">{{ sourcesBusy ? "正在查询…" : "查询数据源状态" }}</button>
+    <p v-if="!sourceChecks && !sourcesBusy" class="hint">尚未查询。手动检查会请求少量公开样本，结果保留 30 秒。</p>
+    <p v-if="sourcesBusy" role="status">正在分别检查各接口，通常需要几秒钟…</p>
+    <p v-if="sourcesError" class="error" role="alert">{{ sourcesError }}</p>
+    <div v-if="sourceChecks" class="source-results" aria-live="polite">
+      <div v-for="source in sourceChecks" :key="source.name" class="source-result">
+        <strong>{{ source.name }}</strong>
+        <span :class="source.available ? 'hint' : 'error'">{{ source.available ? "可用" : "未通过" }} · {{ source.message }}</span>
+        <span class="hint num">{{ source.latencyMs }} ms · {{ new Date(source.checkedAt * 1000).toLocaleTimeString() }}</span>
+      </div>
+      <p class="hint">结果仅代表本机此次样本请求。战报样本可能过期；一个接口可用不代表所有功能正常。</p>
+    </div>
+  </section>
+  <PlayerDisplaySettings />
   <section class="card">
     <h2>随游戏启动与退出</h2>
     <label class="row">
@@ -234,11 +236,6 @@ async function exportDiag() {
     </label>
     <p v-if="lifecycleError" role="alert" class="error">{{ lifecycleError }}</p>
   </section>
-  <section class="card">
-    <h2>游戏日志</h2>
-    <LogDirectory settings />
-  </section>
-
   <section class="card" aria-labelledby="skin-heading">
     <h2 id="skin-heading">外观</h2>
     <div class="skins" role="radiogroup" aria-label="皮肤">
@@ -418,9 +415,10 @@ async function exportDiag() {
 
   <RadarBaselineSettings />
 
+
   <section class="card">
-    <h2>数据</h2>
-    <p class="hint">长期数据保存在 {{ status?.dataDir ?? "…" }}</p>
+    <h2>游戏日志</h2>
+    <LogDirectory settings />
   </section>
 
   <section class="card">
@@ -451,6 +449,11 @@ async function exportDiag() {
     <div class="row actions">
       <button class="primary" :disabled="!status?.diagDir" @click="exportDiag">导出诊断包</button>
     </div>
+  </section>
+
+  <section class="card">
+    <h2>数据</h2>
+    <p class="hint">长期数据保存在 {{ status?.dataDir ?? "…" }}</p>
   </section>
 
   <div v-if="message" class="toast">

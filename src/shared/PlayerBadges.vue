@@ -3,13 +3,13 @@ import { computed } from "vue";
 import HoverTip from "./HoverTip.vue";
 import type { RosterRow } from "./roster";
 
-const props = defineProps<{ row: Pick<RosterRow, "labels" | "traceCount"> & {
+import { badgeNames as names, shown, type DisplayPage } from "./player-display";
+import { useSnapshot } from "./engine";
+
+const snapshot = useSnapshot();
+const props = defineProps<{ page: DisplayPage; row: Pick<RosterRow, "labels" | "traceCount"> & {
   profile: Pick<NonNullable<RosterRow["profile"]>, "level" | "rating"> | null;
 } }>();
-const names: Record<string, string> = {
-  作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵分异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
-  小: "疑似小号", 空: "固定翼补给占比", 车: "疑似组排",
-};
 const order = "作挂疑标远效小空车";
 const badges = computed(() => {
   const { labels, traceCount, profile } = props.row;
@@ -31,7 +31,7 @@ const badges = computed(() => {
       ].join("\n"),
     });
   }
-  return list.sort((a, b) => order.indexOf(a.symbol) - order.indexOf(b.symbol));
+  return list.filter(b => shown(snapshot.value, props.page, b.symbol)).sort((a, b) => order.indexOf(a.symbol) - order.indexOf(b.symbol));
 });
 
 const tips = computed(() => badges.value.map(b => ({

@@ -224,6 +224,8 @@ export function fixtureHits(query: string): PlayerHit[] {
       rating: p.profile?.rating ?? null,
       level: p.profile?.level ?? null,
       traceCount: p.traceCount,
+      observedWarnings: fixtureSnapshot.current?.labels[p.id]?.map(tag => tag.symbol)
+        .filter(symbol => ["挂", "疑", "远", "效", "空"].includes(symbol)).join("、") || null,
       lastSeenAt: now - 600_000,
       encounters: p.encounters.total,
       hasNote: p.note != null,
@@ -308,6 +310,9 @@ export function fixtureReport(id: number): MatchReportView | null {
         class: u.cls,
         spawnSecs,
         deathSecs: dies ? Math.min(durationSecs, spawnSecs + Math.floor(rand() * 600)) : null,
+        // AH-64D 示例挂载 347 + 348。
+        configuration: u.id === 8 ? ["外侧挂架 · 8x 地狱火-L", "内侧挂架 · 38x 九头蛇"] : [],
+        loadout: u.id === 8 ? { points: 250, deathCooldownSecs: 735 } : null,
         cost: Math.round(u.cost * (1.1 + rand() * 0.4)),
         refunded: u.cls === "jet" && rand() < 0.4,
         airdropped: k % 9 === 0,
@@ -321,7 +326,10 @@ export function fixtureReport(id: number): MatchReportView | null {
     const units = new Map<number, PlayerReport["units"][number]>();
     for (const s of own) {
       const v = s.refunded ? 0 : s.cost;
-      valueByMinute[Math.min(minutes - 1, Math.floor(s.spawnSecs / 60))] += v;
+      if (!s.refunded || s.deathSecs != null) {
+        valueByMinute[Math.min(minutes - 1, Math.floor(s.spawnSecs / 60))] += s.cost;
+        if (s.refunded && s.deathSecs != null) valueByMinute[Math.min(minutes - 1, Math.floor(s.deathSecs / 60))] -= s.cost;
+      }
       const c = comp.get(s.class) ?? { count: 0, value: 0, damage: 0, lossValue: 0 };
       c.count++;
       c.value += s.cost;

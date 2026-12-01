@@ -14,6 +14,7 @@ import AnimatedNumber from "../shared/AnimatedNumber.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
+import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { OverlayAutomation } from "../shared/overlay-automation";
 
@@ -96,7 +97,7 @@ const teams = computed(() => rosterGroups(current.value)
     return { ...g, rated: values.length, averageValue: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
   }));
 
-const maggotRatings = useMaggotRatings(() =>
+const maggotRatings = useMaggotRatings(() => !shown(snapshot.value, "overlay", "rating") ? [] :
   teams.value.flatMap(group => group.players.map(p => p.id)),
 );
 
@@ -348,8 +349,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="name">
               <span class="name-line">
                 <a class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id))">{{ p.name }}</a>
-                <PlayerBadges :row="p" />
-                <MaggotRating :rating="maggotRatings[p.id]" />
+                <PlayerBadges page="overlay" :row="p" />
+                <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[p.id]" />
               </span>
               <span v-if="p.note" class="note" :title="p.note">{{ p.note }}</span>
               <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(p).length }" :aria-hidden="!specsVisible || !specsFor(p).length">
@@ -688,10 +689,9 @@ li.stale .elo {
   white-space: nowrap;
 }
 
-.name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; }
+.name-line { display: flex; align-items: center; gap: 2px; }
 .nickname, .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* 先按短昵称给标签排位，昵称再使用本行剩余宽度，短名后的标签仍然紧贴。 */
-.nickname { flex: 1 1 2.5em; max-width: max-content; }
+.nickname { flex: 0 1 auto; }
 .note {
   display: block;
   color: var(--bax-warn);

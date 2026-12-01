@@ -193,7 +193,7 @@ async function refresh(id: number) {
     <div class="row head">
       <div class="identity">
         <h2>{{ title }}</h2>
-        <PlayerBadges :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
+        <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
         <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
           :disabled="savingFavorites.has(id)" aria-label="收藏玩家" :title="detail.isFavorite ? '取消收藏' : '收藏玩家'" @click="toggleFavorite">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

@@ -184,6 +184,7 @@ impl PlayerInput {
 /// 已按战报选项解析的名称与图标。
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitAppearance {
+    pub configuration: Vec<String>,
     pub name: String,
     pub thumbnail: Option<String>,
 }
@@ -216,9 +217,19 @@ impl std::ops::AddAssign<&Self> for UnitMetrics {
     }
 }
 
+/// BA-Units 单位与本次出兵所选改装的目录值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct LoadoutStats {
+    pub points: i64,
+    pub death_cooldown_secs: Option<i64>,
+}
+
 /// 一个单位实例。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UnitInput {
+    pub loadout: Option<LoadoutStats>,
     pub metrics: UnitMetrics,
     pub option_ids: Vec<i64>,
     pub appearance: Option<UnitAppearance>,
@@ -370,6 +381,7 @@ pub struct UnitRow {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Sortie {
+    pub loadout: Option<LoadoutStats>,
     pub variant_key: String,
     pub unit_name: String,
     pub thumbnail: Option<String>,
@@ -387,6 +399,7 @@ pub struct Sortie {
     /// 转交给了谁。
     pub transferred_to: Option<PlayerId>,
     pub kills: i64,
+    pub configuration: Vec<String>,
 }
 
 /// 缩放系数的范围。超出范围多半是数据有问题，宁可按基础价格算。
@@ -530,6 +543,12 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             let value = if u.refunded { 0 } else { cost };
             if let Some(s) = spawn_secs {
                 value_by_minute[minute_of(s)] += value;
+                if u.refunded
+                    && let Some(at) = death_secs
+                {
+                    value_by_minute[minute_of(s)] += cost;
+                    value_by_minute[minute_of(at.max(s))] -= cost;
+                }
                 last_spawn = last_spawn.max(Some(s));
             }
             let entry = classes.entry(class).or_insert(ClassShare {
@@ -581,6 +600,12 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
 
             if let Some(spawn_secs) = spawn_secs {
                 sorties.push(Sortie {
+                    loadout: u.loadout,
+                    configuration: u
+                        .appearance
+                        .as_ref()
+                        .map(|a| a.configuration.clone())
+                        .unwrap_or_default(),
                     variant_key,
                     unit_name,
                     thumbnail,

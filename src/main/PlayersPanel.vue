@@ -12,6 +12,7 @@ import { playerSource, selectedPlayer } from "./navigation";
 import BatracePlayerSearch from "./BatracePlayerSearch.vue";
 import PlayerDetailView from "./PlayerDetailView.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
+import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 
 const now = useNow(60_000);
@@ -25,8 +26,8 @@ const more = ref(false);
 const PAGE = 80;
 const hits = ref<PlayerHit[]>([]);
 const maggotRatings = useMaggotRatings(() => [
-  ...(playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
-  ...(selectedPlayer.value == null ? [] : [selectedPlayer.value]),
+  ...(shown(snapshot.value, "sidebar", "rating") && playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
+  ...(!shown(snapshot.value, "profile", "rating") || selectedPlayer.value == null ? [] : [selectedPlayer.value]),
 ]);
 const failure = ref<string | null>(null);
 const selectedHit = ref<PlayerSearchHit | null>(null);
@@ -70,6 +71,10 @@ watch([query, sort, filter], () => {
 });
 watch([() => snapshot.value?.selfId, () => snapshot.value?.current?.matchId,
   () => Array.from(relations.value.entries()).join("|")], () => void search());
+watch(() => filter.value === "abnormal" ? JSON.stringify(snapshot.value?.current?.players.map(p =>
+  [p.id, p.traceCount, p.profile?.level, p.profile?.rating, snapshot.value?.current?.labels[p.id]])) : "", () => {
+  if (filter.value === "abnormal") void search();
+});
 onMounted(() => void search());
 // 设置页导入日志后，缓存的玩家列表需要重新读取同场次数与新增玩家。
 let archiveSeqWhenHidden: number | undefined;
@@ -112,6 +117,7 @@ function title(hit: PlayerHit): string {
         <div class="list-controls">
           <label>筛选<select v-model="filter">
             <option value="all">全部玩家</option>
+            <option value="abnormal">异常玩家</option>
             <option value="favorite">已收藏</option>
             <option value="noted">有备注</option>
             <option value="encountered">有同场记录</option>
@@ -119,6 +125,7 @@ function title(hit: PlayerHit): string {
           </select></label>
           <label>排序<select v-model="sort"><option value="recent">最近见过</option><option value="encounters">同场最多</option><option value="ratingDesc">ELO 从高到低</option><option value="ratingAsc">ELO 从低到高</option><option value="name">名字</option></select></label>
         </div>
+        <p v-if="filter === 'abnormal'" class="hint">含历史异常标签（挂、疑、远、效、空）、社区标记及疑似小号。</p>
         <p v-if="failure" class="error">{{ failure }}</p>
         <p class="hint" role="status">{{ busy ? '正在查询…' : `已显示 ${hits.length} 人` }}</p>
         <ul>
@@ -133,15 +140,16 @@ function title(hit: PlayerHit): string {
           >
             <div class="row-top">
               <span class="name" :title="title(hit)">{{ title(hit) }}</span>
-              <PlayerBadges :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
-              <MaggotRating :rating="maggotRatings[hit.id]" />
-              <span v-if="hit.id === snapshot?.selfId" class="self-mark">本机</span>
-              <span v-if="relations.has(hit.id)" class="relation">本局{{ relations.get(hit.id) }}</span>
-              <span v-if="hit.hasNote" class="note-mark" title="有备注">✎</span>
+              <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
+              <MaggotRating v-if="shown(snapshot, 'sidebar', 'rating')" :rating="maggotRatings[hit.id]" />
               <span class="elo num">{{ rating(hit.rating) }}</span>
             </div>
             <div class="row-sub hint">
               <span>ID {{ hit.id }}</span>
+              <span v-if="filter === 'abnormal' && hit.observedWarnings" class="note-mark">曾标记 {{ hit.observedWarnings }}</span>
+              <span v-if="hit.id === snapshot?.selfId" class="self-mark">本机</span>
+              <span v-if="relations.has(hit.id)" class="relation">本局{{ relations.get(hit.id) }}</span>
+              <span v-if="hit.hasNote" class="note-mark" title="有备注">✎</span>
               <span v-if="hit.encounters > 0">同场 {{ hit.encounters }} 次</span>
               <span>{{ ago(hit.lastSeenAt, now) }}</span>
             </div>
@@ -154,7 +162,7 @@ function title(hit: PlayerHit): string {
       </template>
     </section>
     <PlayerDetailView v-if="selectedPlayer != null" :id="selectedPlayer"
-      :maggot-rating="maggotRatings[selectedPlayer]"
+      :maggot-rating="shown(snapshot, 'profile', 'rating') ? maggotRatings[selectedPlayer] : undefined"
       :search-hit="selectedHit?.id === selectedPlayer ? selectedHit : null" @profile-saved="reloadList" />
     <section v-else-if="playerSource === 'local' && emptyArchive" class="card">
       <h2>还没有玩家档案</h2>
@@ -224,12 +232,13 @@ li.active {
 
 .row-top {
   display: flex;
-  flex-wrap: wrap;
+  white-space: nowrap;
   align-items: center;
   gap: 4px;
 }
 
 .name {
+  min-width: 0;
   line-height: 1.5;
   max-width: 100%;
   overflow: hidden;
@@ -249,7 +258,8 @@ li.active {
 
 .row-sub {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 
 @media (max-width: 900px) {

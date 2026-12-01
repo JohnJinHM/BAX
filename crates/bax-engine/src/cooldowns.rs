@@ -1,6 +1,7 @@
 //! Per-copy deployment limits for the BA-Units 1.2.2.1 catalog.
 use bax_batrace::model::{MatchInfo, MatchPlayer, UnitInstance};
 use bax_core::PlayerId;
+use bax_core::report::LoadoutStats;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
@@ -96,7 +97,7 @@ fn plane_return_floor(id: i64, plane: &Airframe, options: &[i64]) -> f64 {
     floor
 }
 
-fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
+fn loadout_values(id: i64, unit: &Unit, options: &[i64]) -> Option<(i64, f64)> {
     let mut cost = unit.price;
     let mut chosen = BTreeSet::new();
     let mut replacement = None;
@@ -117,7 +118,29 @@ fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
     if chosen.len() != unit.option_groups {
         return None;
     }
-    let modifier = replacement.unwrap_or(unit.modifier) + modifier;
+    Some((cost, replacement.unwrap_or(unit.modifier) + modifier))
+}
+
+pub(crate) fn report_loadout(id: i64, options: &[i64]) -> Option<LoadoutStats> {
+    let (points, modifier) = loadout_values(id, CATALOG.units.get(&id)?, options)?;
+    Some(LoadoutStats {
+        points,
+        death_cooldown_secs: configured_delay(id, options, points, modifier, false),
+    })
+}
+
+fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
+    let (cost, modifier) = loadout_values(id, unit, options)?;
+    configured_delay(id, options, cost, modifier, true)
+}
+
+fn configured_delay(
+    id: i64,
+    options: &[i64],
+    cost: i64,
+    modifier: f64,
+    allow_lower_bound: bool,
+) -> Option<i64> {
     if let Some(plane) = CATALOG.aircraft.get(&id) {
         let refund = plane_return_floor(id, plane, options);
         let mut pylons = BTreeMap::<usize, f64>::new();
@@ -125,6 +148,11 @@ fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
             for &(slot, power) in &upgrade.pylons {
                 // STB may list options in a different order. If two groups
                 // write one mount, give the player the shorter legal delay.
+                if !allow_lower_bound
+                    && pylons.get(&slot).is_some_and(|previous| *previous != power)
+                {
+                    return None;
+                }
                 pylons
                     .entry(slot)
                     .and_modify(|p| *p = p.min(power))
@@ -357,6 +385,14 @@ mod tests {
     #[test]
     fn raptor_recovery_and_death_have_different_earliest_returns() {
         let loadout = [1061, 1066];
+        assert_eq!(
+            report_loadout(297, &loadout),
+            Some(LoadoutStats {
+                points: 345,
+                death_cooldown_secs: Some(590)
+            })
+        );
+        assert_eq!(report_loadout(297, &[1061]), None);
         assert_eq!(
             plane_return_floor(297, &CATALOG.aircraft[&297], &loadout),
             60.
