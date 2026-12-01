@@ -25,6 +25,7 @@ import SupplyAnalysis from "./SupplyAnalysis.vue";
 import SortieExplorer from "./SortieExplorer.vue";
 import { openPlayer } from "./navigation";
 import MaggotRating from "../shared/MaggotRating.vue";
+import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { matchModeNames } from "../shared/match-presentation";
 
@@ -33,7 +34,7 @@ const emit = defineEmits<{ requested: [] }>();
 
 const snapshot = useSnapshot();
 const view = ref<MatchReportView | null>(null);
-const maggotRatings = useMaggotRatings(() => view.value?.analysis?.players.map(p => p.id) ?? []);
+const maggotRatings = useMaggotRatings(() => shown(snapshot.value, "history", "rating") ? view.value?.analysis?.players.map(p => p.id) ?? [] : []);
 const loading = ref(false);
 const failure = ref<string | null>(null);
 const expanded = ref<number | null>(null);
@@ -144,6 +145,10 @@ const players = computed<PlayerReport[]>(() => {
     (a, b) => order.indexOf(a.team ?? "spectators") - order.indexOf(b.team ?? "spectators"),
   );
 });
+
+const scoreboard = computed(() => [...players.value].sort((a, b) =>
+  (b.destructionScore ?? -1) - (a.destructionScore ?? -1),
+));
 
 function name(p: PlayerReport): string {
   return p.name ?? `ID ${p.id}`;
@@ -403,7 +408,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="p in players.filter(p => p.team === team)" :key="p.id" :class="{ self: p.id === (perspectiveId ?? view.selfId) }">
+                <tr v-for="p in scoreboard.filter(p => p.team === team)" :key="p.id" :class="{ self: p.id === (perspectiveId ?? view.selfId) }">
                   <th scope="row" class="left">
                     <a class="name" href="#" :title="name(p)" @click.prevent="openPlayer(p.id)">{{ name(p) }}</a>
                   </th>

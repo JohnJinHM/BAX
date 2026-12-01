@@ -342,6 +342,26 @@ impl Session {
                 }
                 Input::Labels(crate::label_worker::Update::Labels(seq, labels)) => {
                     if seq == label_seq && self.labels != labels {
+                        for (id, tags) in &labels {
+                            let warnings = tags
+                                .iter()
+                                .map(|tag| tag.symbol.as_str())
+                                .filter(|symbol| {
+                                    matches!(*symbol, "挂" | "疑" | "远" | "效" | "空")
+                                })
+                                .collect::<Vec<_>>()
+                                .join("、");
+                            if !warnings.is_empty()
+                                && self.labels.get(id) != Some(tags)
+                                && let Err(err) = self.store.set_reference(
+                                    &format!("player-warning/{id}"),
+                                    &warnings,
+                                    self.clock.now(),
+                                )
+                            {
+                                tracing::warn!(error=%err, "保存玩家异常标记失败");
+                            }
+                        }
                         self.labels = labels;
                         self.dirty = true;
                     }

@@ -7,11 +7,14 @@ const read = async (file) => JSON.parse(await readFile(path.join(root, file), 'u
 const units = await read('tables/Units.json');
 const mods = new Map((await read('tables/Modifications.json')).map(m => [m.Id, m]));
 const loc = new Map(Object.entries(await read('localization/eng.json')).map(([k, v]) => [k.toLowerCase(), v]));
+const chinese = new Map(Object.entries(await read('localization/chi.json')).map(([k, v]) => [k.toLowerCase(), v]));
+const caption = key => key ? (chinese.get(key.toLowerCase()) || label(key)) : null;
 const label = key => key ? (loc.get(key.toLowerCase()) ?? key) : null;
 const options = (await read('tables/Options.json')).map(o => {
   const mod = mods.get(o.ModificationId);
   if (!mod) throw new Error(`Missing modification ${o.ModificationId}`);
   return { id: o.Id, unit: mod.UnitId, mod: mod.Id, order: mod.Order,
+    config: [caption(mod.UIName), caption(o.UIName)].filter(Boolean).join(" · "),
     replace: o.ReplaceUnitId, name: label(o.ReplaceUnitName), suffix: label(o.ConcatenateWithUnitName), thumbnail: o.ThumbnailOverride };
 });
 const files = new Set([...units.map(u => u.ThumbnailFileName), ...options.map(o => o.thumbnail)].filter(Boolean));

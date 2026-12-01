@@ -1,9 +1,9 @@
 <script setup lang="ts">
-defineProps<{ rating?: string }>();
+defineProps<{ rating?: string; numeric?: boolean }>();
 </script>
 
 <template>
-  <span v-if="rating" class="maggot-rating" :data-rating="rating" :aria-label="`蛆指数评级 ${rating}`" title="蛆指数评级">{{ rating }}</span>
+  <span v-if="rating" class="maggot-rating" :class="{ numeric }" :data-rating="rating" :aria-label="`蛆指数评级 ${rating}`" title="蛆指数评级">{{ numeric ? rating.split(" ")[0] : rating }}</span>
 </template>
 
 <style scoped>
@@ -18,6 +18,7 @@ defineProps<{ rating?: string }>();
   font-size: .85em;
   white-space: nowrap;
 }
+.maggot-rating.numeric { margin-inline-start: 0; padding-inline: 1px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .maggot-rating[data-rating$=" 神"] { color: #64db90; }
 .maggot-rating[data-rating$=" 大腿"] { color: #afd363; }
 .maggot-rating[data-rating$=" 平均"] { color: #f2cd62; }

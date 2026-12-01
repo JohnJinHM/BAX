@@ -172,7 +172,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         return null;
       case "maggot_scores": {
         const { ids } = args as { ids: number[] };
-        return params.has("maggotDemo") && reportMode === "ranked" && ids.includes(202) ? { 202: 6.1 } : {};
+        const sample: Record<number, number> = { 101: 2.0, 102: 4.3, 201: 7.6, 202: 6.1, 204: 9.2 };
+        return params.has("maggotDemo") && reportMode === "ranked"
+          ? Object.fromEntries(ids.filter(id => id in sample).map(id => [id, sample[id]])) : {};
       }
       case "player_fights": {
         const id = Number((args as {id:number}).id);
@@ -261,6 +263,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
             switch (filter) {
               case "favorite": return p.isFavorite;
               case "noted": return p.hasNote;
+              case "abnormal": return !!p.observedWarnings || (p.traceCount ?? 0) > 0 ||
+                (p.level != null && p.rating != null && ((p.level < 30 && p.rating > 2000) || (p.level < 50 && p.rating > 2500)));
               case "rated": return p.rating != null;
               case "encountered": return p.encounters > 0;
               default: return true;

@@ -19,6 +19,7 @@ import { useCurrentReport } from "../shared/useCurrentReport";
 import { matchSpecs, rosterSummary, rosterWaitingText } from "../shared/match-presentation";
 import LogDirectory from "./LogDirectory.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
+import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 
 const snapshot = useSnapshot();
@@ -50,7 +51,7 @@ const clockLine = computed(() => {
   const elapsed = now.value - m.clock.startAt;
   return elapsed < 0 ? `距开局 ${mmss(-elapsed)}` : `已开局 ${mmss(elapsed)}`;
 });
-const maggotRatings = useMaggotRatings(() =>
+const maggotRatings = useMaggotRatings(() => !shown(snapshot.value, "match", "rating") ? [] :
   groups.value.flatMap(group => group.players.map(p => p.id)),
 );
 
@@ -119,7 +120,7 @@ async function refresh() {
               <td class="left" :colspan="group.specHeading ? 1 : 2">
                 <div class="name-line">
                   <a class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
-                  <PlayerBadges :row="p" />
+                  <PlayerBadges page="match" :row="p" />
                   <MaggotRating :rating="maggotRatings[p.id]" />
                 </div>
                 <div v-if="p.logName && p.logName !== p.name" class="hint">{{ p.logName }}</div>

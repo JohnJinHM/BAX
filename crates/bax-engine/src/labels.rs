@@ -342,7 +342,7 @@ pub(crate) fn evaluate(
             }
             if !cooldowns.is_empty() {
                 let rule = format!(
-                    "单位冷却超限：最近最多 15 场有效排位中有 {} 场。只要有一场超限，即标「挂」。每场列出提前最多的一次出动。",
+                    "最近最多 15 场有效排位中，当前版本有 {} 场单位冷却超限。单场超限即标「挂」。每场列出提前最多的一次出动。",
                     cooldowns.len()
                 );
                 reasons.push(with_games(&rule, cooldowns));

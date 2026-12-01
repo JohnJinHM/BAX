@@ -8,6 +8,7 @@ fn variants_stay_separate_and_transferred_units_keep_their_appearance() {
     let mut modified = unit("modified", 1, 20);
     modified.option_ids = vec![20, 10];
     modified.appearance = Some(UnitAppearance {
+        configuration: vec!["Upgrade".into()],
         name: "Tank A upgraded".into(),
         thumbnail: Some("tank.webp".into()),
     });
@@ -152,6 +153,8 @@ fn unit_costs_are_scaled_to_the_official_total() {
     let analysis = analyze(&input(vec![p]), &catalog());
     let p = find(&analysis, 1);
 
+    assert_eq!(p.value_by_minute[3], 0);
+    assert_eq!(p.value_by_minute.last(), Some(&0));
     assert_eq!(p.deployed_value, Some(400));
     let total: i64 = p.value_by_minute.iter().sum();
     assert!((total - 400).abs() <= 1, "估算总数应与官方一致：{total}");

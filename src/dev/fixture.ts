@@ -114,11 +114,11 @@ export const fixtureSnapshot: Snapshot = {
       "", "11/24 20:15  煤山  ·  对局 ID 9000101  ·  净出兵 8620.0 / 上限 8000 · 同队有单位移交，可能短暂掉线",
     ].join("\n")}], 103:[{symbol:"挂",detail:[
       "仅统计多人对战（5v5）。",
-      "单位冷却超限：最近最多 15 场有效排位中有 1 场。只要有一场超限，即标「挂」。每场列出提前最多的一次出动。",
+      "最近最多 15 场有效排位中，当前版本有 1 场单位冷却超限。单场超限即标「挂」。每场列出提前最多的一次出动。",
       "", "11/24 20:15  煤山  ·  对局 ID 9000101  ·  AAVP MICLIC · 最多 2 份 · 14:30 出动，最早 15:14 可用 · 至少提前 44 秒",
      ].join("\n")}], 201:[{symbol:"挂",detail:[
       "仅统计多人对战（5v5）。",
-      "单位冷却超限：最近最多 15 场有效排位中有 3 场。只要有一场超限，即标「挂」。每场列出提前最多的一次出动。",
+      "最近最多 15 场有效排位中，当前版本有 3 场单位冷却超限。单场超限即标「挂」。每场列出提前最多的一次出动。",
       "", "11/24 20:15  煤山  ·  对局 ID 9000101  ·  AAVP MICLIC · 最多 2 份 · 14:30 出动，最早 15:14 可用 · 至少提前 44 秒",
       "11/23 18:10  黑海岸  ·  对局 ID 9000102  ·  M142 HIMARS · 最多 2 份 · 20:30 出动，最早 22:00 可用 · 至少提前 90 秒",
       "11/22 12:40  煤山  ·  对局 ID 9000103  ·  Motostrelki · 最多 8 份 · 6:00 出动，最早 6:25 可用 · 至少提前 25 秒",
@@ -224,6 +224,8 @@ export function fixtureHits(query: string): PlayerHit[] {
       rating: p.profile?.rating ?? null,
       level: p.profile?.level ?? null,
       traceCount: p.traceCount,
+      observedWarnings: fixtureSnapshot.current?.labels[p.id]?.map(tag => tag.symbol)
+        .filter(symbol => ["挂", "疑", "远", "效", "空"].includes(symbol)).join("、") || null,
       lastSeenAt: now - 600_000,
       encounters: p.encounters.total,
       hasNote: p.note != null,
@@ -308,6 +310,9 @@ export function fixtureReport(id: number): MatchReportView | null {
         class: u.cls,
         spawnSecs,
         deathSecs: dies ? Math.min(durationSecs, spawnSecs + Math.floor(rand() * 600)) : null,
+        // AH-64D 示例挂载 347 + 348。
+        configuration: u.id === 8 ? ["外侧挂架 · 8x 地狱火-L", "内侧挂架 · 38x 九头蛇"] : [],
+        loadout: u.id === 8 ? { points: 250, deathCooldownSecs: 735 } : null,
         cost: Math.round(u.cost * (1.1 + rand() * 0.4)),
         refunded: u.cls === "jet" && rand() < 0.4,
         airdropped: k % 9 === 0,
@@ -321,7 +326,10 @@ export function fixtureReport(id: number): MatchReportView | null {
     const units = new Map<number, PlayerReport["units"][number]>();
     for (const s of own) {
       const v = s.refunded ? 0 : s.cost;
-      valueByMinute[Math.min(minutes - 1, Math.floor(s.spawnSecs / 60))] += v;
+      if (!s.refunded || s.deathSecs != null) {
+        valueByMinute[Math.min(minutes - 1, Math.floor(s.spawnSecs / 60))] += s.cost;
+        if (s.refunded && s.deathSecs != null) valueByMinute[Math.min(minutes - 1, Math.floor(s.deathSecs / 60))] -= s.cost;
+      }
       const c = comp.get(s.class) ?? { count: 0, value: 0, damage: 0, lossValue: 0 };
       c.count++;
       c.value += s.cost;

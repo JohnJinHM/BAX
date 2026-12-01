@@ -128,6 +128,7 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                 .iter()
                 .filter_map(|(key, u)| {
                     Some(UnitInput {
+                        loadout: crate::cooldowns::report_loadout(u.id?, &u.option_ids),
                         metrics: unit_metrics(u),
                         key: key.clone(),
                         option_ids: u.option_ids.clone(),

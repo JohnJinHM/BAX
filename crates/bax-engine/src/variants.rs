@@ -20,6 +20,7 @@ struct OptionRow {
     replace: i64,
     name: Option<String>,
     suffix: Option<String>,
+    config: String,
     thumbnail: Option<String>,
 }
 
@@ -55,6 +56,7 @@ pub(crate) fn resolve(id: i64, option_ids: &[i64]) -> Option<UnitAppearance> {
     }
     let mut name = unit.name.clone();
     let mut thumbnail = unit.thumbnail.clone();
+    let configuration = chosen.iter().map(|o| o.config.clone()).collect();
     for o in chosen {
         if let Some(replacement) = o.name.as_ref().filter(|s| !s.is_empty()) {
             name.clone_from(replacement);
@@ -65,7 +67,11 @@ pub(crate) fn resolve(id: i64, option_ids: &[i64]) -> Option<UnitAppearance> {
             thumbnail.clone_from(&o.thumbnail);
         }
     }
-    Some(UnitAppearance { name, thumbnail })
+    Some(UnitAppearance {
+        name,
+        thumbnail,
+        configuration,
+    })
 }
 
 #[cfg(test)]
@@ -78,6 +84,7 @@ mod tests {
         assert_eq!(resolve(3, &[470, 470]).expect("BMP").name, "BMP-3M");
         let epokha = resolve(3, &[471]).expect("BMP");
         assert_eq!(epokha.name, "BMP-3M Epokha");
+        assert!(epokha.configuration[0].contains("Epokha"));
         assert_eq!(
             epokha.thumbnail.as_deref(),
             Some("RU_BMP3_EPOKHA-Label.webp")

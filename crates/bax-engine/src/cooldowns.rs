@@ -1,6 +1,7 @@
 //! Per-copy deployment limits for the BA-Units 1.2.2.1 catalog.
 use bax_batrace::model::{MatchInfo, MatchPlayer, UnitInstance};
 use bax_core::PlayerId;
+use bax_core::report::LoadoutStats;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
@@ -9,6 +10,26 @@ use std::sync::LazyLock;
 pub(crate) const VERSION: &str = "1.2.2.1";
 // First locally observed 1.2.2.1 startup, Nov 17 at 02:31:26 UTC.
 pub(crate) const FIRST_OBSERVED: i64 = 1_794_882_686;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VersionWindow {
+    observed_at: i64,
+}
+
+impl VersionWindow {
+    pub(crate) fn for_game(version: Option<&str>, observed_at: i64) -> Option<Self> {
+        (version == Some(VERSION)).then_some(Self { observed_at })
+    }
+
+    pub(crate) fn matches(self, recorded_version: Option<&str>, report: &MatchInfo) -> bool {
+        if let Some(version) = recorded_version {
+            return version == VERSION;
+        }
+        matches!((report.start_time, report.end_time), (Some(start), Some(end))
+            if FIRST_OBSERVED <= start && start < end && end <= self.observed_at)
+    }
+}
+
 #[derive(Deserialize)]
 struct Unit {
     name: String,
@@ -76,7 +97,7 @@ fn plane_return_floor(id: i64, plane: &Airframe, options: &[i64]) -> f64 {
     floor
 }
 
-fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
+fn loadout_values(id: i64, unit: &Unit, options: &[i64]) -> Option<(i64, f64)> {
     let mut cost = unit.price;
     let mut chosen = BTreeSet::new();
     let mut replacement = None;
@@ -97,7 +118,29 @@ fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
     if chosen.len() != unit.option_groups {
         return None;
     }
-    let modifier = replacement.unwrap_or(unit.modifier) + modifier;
+    Some((cost, replacement.unwrap_or(unit.modifier) + modifier))
+}
+
+pub(crate) fn report_loadout(id: i64, options: &[i64]) -> Option<LoadoutStats> {
+    let (points, modifier) = loadout_values(id, CATALOG.units.get(&id)?, options)?;
+    Some(LoadoutStats {
+        points,
+        death_cooldown_secs: configured_delay(id, options, points, modifier, false),
+    })
+}
+
+fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
+    let (cost, modifier) = loadout_values(id, unit, options)?;
+    configured_delay(id, options, cost, modifier, true)
+}
+
+fn configured_delay(
+    id: i64,
+    options: &[i64],
+    cost: i64,
+    modifier: f64,
+    allow_lower_bound: bool,
+) -> Option<i64> {
     if let Some(plane) = CATALOG.aircraft.get(&id) {
         let refund = plane_return_floor(id, plane, options);
         let mut pylons = BTreeMap::<usize, f64>::new();
@@ -105,6 +148,11 @@ fn death_delay(id: i64, unit: &Unit, options: &[i64]) -> Option<i64> {
             for &(slot, power) in &upgrade.pylons {
                 // STB may list options in a different order. If two groups
                 // write one mount, give the player the shorter legal delay.
+                if !allow_lower_bound
+                    && pylons.get(&slot).is_some_and(|previous| *previous != power)
+                {
+                    return None;
+                }
                 pylons
                     .entry(slot)
                     .and_modify(|p| *p = p.min(power))
@@ -264,6 +312,33 @@ pub(crate) fn analyze(m: &MatchInfo) -> Hits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recorded_version_takes_precedence_over_report_dates() {
+        let first = FIRST_OBSERVED;
+        let last = first + 3600;
+        let window = VersionWindow::for_game(Some(VERSION), last).expect("matching game version");
+        let report = |start_time, end_time| MatchInfo {
+            start_time,
+            end_time,
+            ..MatchInfo::default()
+        };
+        let inside = report(Some(first), Some(last));
+        assert!(window.matches(None, &inside));
+        assert!(!window.matches(Some("1.2.2"), &inside));
+        let earlier = report(Some(first - 60), Some(first - 1));
+        assert!(window.matches(Some(VERSION), &earlier));
+        for unconfirmed in [
+            earlier,
+            report(None, Some(last)),
+            report(Some(first), None),
+            report(Some(last), Some(first)),
+            report(Some(first), Some(first)),
+        ] {
+            assert!(!window.matches(None, &unconfirmed));
+        }
+    }
+
     #[test]
     fn independent_copies_and_uncertain_exits() {
         let check = |intervals| strongest_overlap(intervals, 2, 391);
@@ -310,6 +385,14 @@ mod tests {
     #[test]
     fn raptor_recovery_and_death_have_different_earliest_returns() {
         let loadout = [1061, 1066];
+        assert_eq!(
+            report_loadout(297, &loadout),
+            Some(LoadoutStats {
+                points: 345,
+                death_cooldown_secs: Some(590)
+            })
+        );
+        assert_eq!(report_loadout(297, &[1061]), None);
         assert_eq!(
             plane_return_floor(297, &CATALOG.aircraft[&297], &loadout),
             60.

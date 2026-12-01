@@ -523,11 +523,6 @@ impl Store {
         Ok(players)
     }
 
-    /// 用本机实际观察到的版本界定无版本号的历史战报。
-    pub fn latest_version_observation(&self, version: &str) -> Result<i64> {
-        Ok(self.conn.query_row("SELECT COALESCE(MAX(COALESCE(ended_at, discovered_at)),0) FROM matches WHERE game_version=?1",[version],|row|row.get(0))?)
-    }
-
     /// 一场比赛的战报原文。
     pub fn report(&self, id: MatchId) -> Result<Option<StoredRaw>> {
         Ok(self

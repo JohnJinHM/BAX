@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref } from "vue";
 
 import { useAppStatus, useSnapshot } from "../shared/engine";
 import { errorNames } from "../shared/format";
@@ -15,6 +15,17 @@ import SettingsPanel from "./SettingsPanel.vue";
 const snapshot = useSnapshot();
 const appStatus = useAppStatus();
 useSkin(snapshot);
+const dismissedVersion = ref<string | null>(null);
+const updateVersion = computed(() => {
+  const update = appStatus.value?.update;
+  return update?.state === "available" && update.version !== dismissedVersion.value ? update.version : null;
+});
+async function openUpdate() {
+  dismissedVersion.value = appStatus.value?.update.version ?? null;
+  tab.value = "settings";
+  await nextTick();
+  document.getElementById("app-update")?.focus();
+}
 const panels = { match: MatchPanel, history: HistoryPanel, players: PlayersPanel, reminders: RemindersPanel, settings: SettingsPanel };
 
 const logLine = computed(() => logStatus(snapshot.value?.log).text);
@@ -38,7 +49,7 @@ const apiLine = computed(() => {
       <button :class="{ active: tab === 'reminders' }" @click="tab = 'reminders'">提醒与计时</button>
       <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>
       <div class="status">
-        <button v-if="appStatus?.update?.version" @click="tab = 'settings'">新版本 {{ appStatus.update.version }}</button>
+        <button v-if="appStatus?.update?.version" @click="openUpdate">新版本 {{ appStatus.update.version }}</button>
         <div :class="{ error: snapshot?.log.error }">{{ logLine }}</div>
         <div v-if="apiLine">{{ apiLine }}</div>
         <div v-if="snapshot?.archive.pending">{{ snapshot.archive.pending }} 场在等战报</div>
@@ -51,10 +62,21 @@ const apiLine = computed(() => {
         </KeepAlive>
       </div>
     </main>
+    <aside v-if="updateVersion" class="update-toast" aria-label="应用更新">
+      <strong role="status">BAX {{ updateVersion }} 可更新</strong>
+      <button type="button" aria-label="关闭更新提醒" class="dismiss" @click="dismissedVersion = updateVersion">×</button>
+      <span class="hint">当前版本 {{ appStatus?.update.currentVersion }}</span>
+      <button type="button" class="primary" @click="openUpdate">查看更新</button>
+    </aside>
   </div>
 </template>
 
 <style scoped>
+.update-toast { position: fixed; z-index: 10; right: 16px; bottom: 16px; max-width: calc(100vw - 32px); box-sizing: border-box;
+  width: 280px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 16px; padding: 12px 16px;
+  background: var(--bax-surface); border: 1px solid var(--bax-border); border-left: 3px solid var(--bax-accent);
+  border-radius: var(--bax-radius-sm); box-shadow: 0 6px 24px #0005; }
+.dismiss { justify-self: end; padding: 0; width: 28px; height: 28px; background: transparent; border: none; color: var(--bax-muted); font-size: calc(20px * var(--bax-font-scale)); }
 .shell {
   display: grid;
   grid-template-columns: calc(168px * var(--bax-font-scale)) minmax(0, 1fr);

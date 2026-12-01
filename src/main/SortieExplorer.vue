@@ -74,7 +74,11 @@ function resizeKey(event: KeyboardEvent) {
 }
 const fullEnd = computed(() => Math.max(1, props.analysis.minutes * 60, props.analysis.durationSecs ?? 0, ...props.analysis.sorties.map((s) => s.spawnSecs)));
 const recordEnd = computed(() => Math.max(1, props.analysis.durationSecs ?? 0, ...props.analysis.sorties.flatMap((s) => [s.spawnSecs, s.deathSecs ?? 0])));
-const entries = computed<Entry[]>(() => props.analysis.sorties.map((s, key) => ({ ...s, key })));
+function unitEnd(s: Pick<Entry, "refunded" | "deathSecs" | "spawnSecs">) {
+  if (s.refunded && s.deathSecs == null) return null;
+  return Math.max(s.spawnSecs, s.deathSecs ?? recordEnd.value);
+}
+const entries = computed(() => props.analysis.sorties.map((s, key) => ({ ...s, key, endsAt: unitEnd(s) })));
 const owners = computed(() => new Map(props.players.map((p) => [p.id, p])));
 const playerName = (id: number) => owners.value.get(id)?.name ?? `ID ${id}`;
 const time = (seconds: number) => mmss(seconds * 1000);
@@ -100,7 +104,7 @@ const summaries = computed(() => props.teams.map((t) => {
 }));
 const rows = computed(() => visiblePlayers.value.filter(() => filtered.value.length && mode.value !== "tree").map((p) => {
   const units = filtered.value.filter((s) => s.player === p.id && (mode.value === "life"
-    ? s.spawnSecs <= end.value && (s.refunded ? s.spawnSecs >= start.value : (s.deathSecs ?? recordEnd.value) >= start.value)
+    ? s.spawnSecs <= end.value && (unitEnd(s) ?? s.spawnSecs) >= start.value
     : inRange(s, start.value, end.value)));
   const row = { player: p, count: units.length, expanded: expandedPlayers.value.has(p.id) };
   if (!row.expanded) return { ...row, marks: [], height: 0 };
@@ -116,8 +120,8 @@ const rows = computed(() => visiblePlayers.value.filter(() => filtered.value.len
     const minimum = mode.value === "life" ? lifeMinimum(iconWidth, first.refunded)
       : tiles.length === 1 ? lifeMinimum(iconWidth, first.refunded) + (tiles[0].count > 1 ? 22 : 0) : columns * tileWidth + 10;
     const x = Math.max(0, (c.start - start.value) / span.value * plotWidth.value);
-    const lifeWidth = ((first.deathSecs ?? recordEnd.value) - Math.max(start.value, c.start)) / span.value * plotWidth.value;
-    const desiredWidth = mode.value === "life" && !first.refunded ? lifeWidth : minimum;
+    const lifeWidth = ((unitEnd(first) ?? first.spawnSecs) - Math.max(start.value, c.start)) / span.value * plotWidth.value;
+    const desiredWidth = mode.value === "life" ? lifeWidth : minimum;
     const height = mode.value === "life" ? 30 : Math.ceil(tiles.length / columns) * (compact ? 24 : 32) + (compact ? 4 : 6);
     return { ...c, ...fitMark(x, desiredWidth, plotWidth.value, minimum), iconWidth, tiles, columns, height };
   }));
@@ -206,10 +210,23 @@ function escapeSelection(event: KeyboardEvent) {
   else selected.value = [];
   event.stopPropagation();
 }
+function endLabel(s: Entry) {
+  if (s.refunded) return "回收";
+  if (s.deathSecs != null) return "阵亡";
+  return props.analysis.durationSecs != null ? "比赛结束" : "记录结束";
+}
+
+function displayName(s: Entry) {
+  return s.unitName === `单位 #${s.unitId}` ? "未知单位" : s.unitName;
+}
+
 function title(units: Entry[]) {
-  const first = units[0];
-  const last = Math.max(...units.map((s) => s.spawnSecs));
-  return `${playerName(first.player)} · ${time(first.spawnSecs)}${last !== first.spawnSecs ? `–${time(last)}` : ''} · ${[...new Set(units.map((s) => s.unitName))].join("、")} ×${units.length}${units.some((s) => s.refunded) ? ` · 含回收 ${units.filter((s) => s.refunded).length} 次` : ''} · 净估算价值 ${count(netValue(units))} 分`;
+  return units.map(s => {
+    const points = s.loadout ? `${s.loadout.points}分` : "分数未知";
+    const at = unitEnd(s);
+    const range = at == null ? `${time(s.spawnSecs)} 出兵 · 回收时间未知` : `${time(s.spawnSecs)}–${time(at)} ${endLabel(s)}`;
+    return `${displayName(s)} · ${range} · ${points}`;
+  }).join("\n");
 }
 function selectFromTimeBar(units: Entry[], event: MouseEvent) {
   select(units, event);
@@ -289,7 +306,7 @@ watch(mode, async () => {
           </div>
           <div v-show="row.expanded" :id="`${laneId}-${row.player.id}`" class="lane" :style="{ height: `${row.height}px` }">
             <i v-for="n in 5" :key="n" class="gridline" :style="{ left: `${(n - 1) * 25}%` }" />
-            <button v-for="mark in row.marks" :key="mark.entries[0].key" :data-key="mark.entries[0].key" class="mark" :class="{ batch: mode !== 'life', life: mode === 'life' && !mark.entries[0].refunded, selected: mark.entries.some((s) => selectedSet.has(s.key)) }" :style="{ left: `${mark.x}px`, top: `${mark.top}px`, height: `${mark.height}px`, width: `${mark.width}px`, '--team-color': teamColor(row.player.team) }" :title="title(mark.entries)" :aria-label="title(mark.entries)" :aria-pressed="mark.entries.some((s) => selectedSet.has(s.key))" @click="select(mark.entries, $event)">
+            <button v-for="mark in row.marks" :key="mark.entries[0].key" :data-key="mark.entries[0].key" class="mark" :class="{ batch: mode !== 'life', life: mode === 'life' && unitEnd(mark.entries[0]) != null, selected: mark.entries.some((s) => selectedSet.has(s.key)) }" :style="{ left: `${mark.x}px`, top: `${mark.top}px`, height: `${mark.height}px`, width: `${mark.width}px`, '--team-color': teamColor(row.player.team) }" :title="title(mark.entries)" :aria-label="title(mark.entries)" :aria-pressed="mark.entries.some((s) => selectedSet.has(s.key))" @click="select(mark.entries, $event)">
               <template v-if="mode === 'life'">
                 <span class="mark-visual" :style="{ width: `${mark.iconWidth}px` }">
                   <UnitIcon unit-only :id="mark.entries[0].unitId" :thumbnail="mark.entries[0].thumbnail" :name="mark.entries[0].unitName" :kind="mark.entries[0].class" />
@@ -329,7 +346,20 @@ watch(mode, async () => {
       <section class="detail" aria-label="选中单位详情" aria-live="polite">
         <div class="heading"><h4>单位详情 <span v-if="detail.length" class="muted">{{ detail.length }} 次出兵</span></h4><button v-if="detail.length" @click="selected = []">取消选择</button></div>
         <p v-if="!detail.length" class="muted">点击时间线上的单位，详情固定在这里。</p>
-        <div v-else class="detail-list"><article v-for="s in detail" :key="s.key"><div class="unit-title"><UnitIcon unit-only :id="s.unitId" :thumbnail="s.thumbnail" :name="s.unitName" :kind="s.class" /><button class="text-button" @click="query = s.unitName">{{ s.unitName }}</button><span class="muted">{{ unitClassNames[s.class] }}</span><ReturnBadge v-if="s.refunded" /></div><p>{{ playerName(s.player) }} · {{ time(s.spawnSecs) }} 出兵<br />{{ s.refunded ? '已回收，时间未知' : s.deathSecs != null ? `${time(s.deathSecs)} 阵亡 · 存续 ${time(Math.max(0, s.deathSecs - s.spawnSecs))}` : '未记录阵亡' }}<br />估算成本 {{ count(s.cost) }} 分 · 击毁 {{ s.kills }}<span v-if="s.airdropped"> · 空投</span><span v-if="s.transferredTo != null"><br />转交给 {{ playerName(s.transferredTo) }}</span></p></article></div>
+        <div v-else class="detail-list">
+          <article v-for="s in detail" :key="s.key">
+            <div class="unit-title">
+              <UnitIcon unit-only :id="s.unitId" :thumbnail="s.thumbnail" :name="displayName(s)" :kind="s.class" />
+              <button class="text-button" @click="query = s.unitName">{{ displayName(s) }}</button>
+              <span v-for="(option, index) in s.configuration" :key="index" class="config-option">{{ option }}</span>
+              <span class="muted">{{ unitClassNames[s.class] }}</span>
+              <ReturnBadge v-if="s.refunded" />
+            </div>
+            <p><span v-if="owners.get(s.player)?.name">{{ owners.get(s.player)?.name }} · </span>{{ s.loadout ? s.loadout.points + '分' : '分数未知' }} · 阵亡 CD {{ s.loadout?.deathCooldownSecs != null ? time(s.loadout.deathCooldownSecs) : '未知' }}</p>
+            <p class="sortie-times">出兵 {{ time(s.spawnSecs) }} · <template v-if="s.endsAt != null">{{ endLabel(s) }} {{ time(s.endsAt) }} · 存续 {{ time(s.endsAt - s.spawnSecs) }}</template><template v-else>回收时间未知</template></p>
+            <p>击毁 {{ s.kills }}<span v-if="s.airdropped"> · 空投</span><span v-if="s.transferredTo != null"> · 转交给 {{ owners.get(s.transferredTo)?.name ?? '队友' }}</span></p>
+          </article>
+        </div>
       </section>
     </div>
     </template>
@@ -380,6 +410,9 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .lane { position: relative; }.gridline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bax-border); pointer-events: none; }
 .gridline:last-of-type { transform: translateX(-1px); }
 .mark { position: absolute; display: flex; align-items: center; justify-content: flex-start; gap: 3px; height: 30px; padding: 0 4px; border-radius: var(--bax-radius-xs); border-color: var(--bax-faint); overflow: hidden; font-size: 11px; /* 固定尺寸框，字号不缩放 */ }
+.mark > * { pointer-events: none; }
+.config-option { padding: 1px 6px; border-radius: var(--bax-radius-xs); background: var(--bax-surface-2); color: var(--bax-soft); font-size: calc(12px * var(--bax-font-scale)); }
+.sortie-times { font-variant-numeric: tabular-nums; white-space: nowrap; overflow-x: auto; }
 .mark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.mark b { margin-left: auto; flex-shrink: 0; }
 .mark.batch { color: white; }.mark.life { border-bottom: 2px solid var(--team-color); }.mark.selected { outline: 2px solid var(--bax-accent); outline-offset: 1px; }
 .mark-visual { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 24px; min-width: 0; }

@@ -9,20 +9,28 @@ use std::{
 #[test]
 #[ignore = "requires a local archive export"]
 fn replay_archive() -> Result<(), Box<dyn std::error::Error>> {
-    let input = BufReader::new(File::open(env::var("BAX_CD_REPLAY_INPUT")?)?);
+    let mut lines = BufReader::new(File::open(env::var("BAX_CD_REPLAY_INPUT")?)?).lines();
+    let (current_version, observed_at): (Option<String>, i64) =
+        serde_json::from_str(&lines.next().ok_or("missing replay version observation")??)?;
+    let window = crate::cooldowns::VersionWindow::for_game(current_version.as_deref(), observed_at);
     let mut output = BufWriter::new(File::create(env::var("BAX_CD_REPLAY_OUTPUT")?)?);
     let catalog = HashMap::new();
     let mut elapsed = std::time::Duration::ZERO;
     let mut analyzed = 0;
-    for line in input.lines() {
-        let (mid, supported, disconnected, info): (MatchId, bool, Option<PlayerId>, MatchInfo) =
-            serde_json::from_str(&line?)?;
+    for line in lines {
+        let (mid, version, disconnected, info): (
+            MatchId,
+            Option<String>,
+            Option<PlayerId>,
+            MatchInfo,
+        ) = serde_json::from_str(&line?)?;
         let Some(mut f) = Facts::ranked(&info, &catalog) else {
             continue;
         };
         if let Some(id) = disconnected {
             f.local_disconnect(id);
         }
+        let supported = window.is_some_and(|w| w.matches(version.as_deref(), &info));
         if supported {
             let started = std::time::Instant::now();
             let hits = crate::cooldowns::analyze(&info);
