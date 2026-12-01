@@ -24,6 +24,8 @@ import MatchTag from "../shared/MatchTag.vue";
 import SupplyAnalysis from "./SupplyAnalysis.vue";
 import SortieExplorer from "./SortieExplorer.vue";
 import { openPlayer } from "./navigation";
+import MaggotRating from "../shared/MaggotRating.vue";
+import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { matchModeNames } from "../shared/match-presentation";
 
 const props = defineProps<{ id: number; perspectiveId?: number; previewMap?: string | null; row?: HistoryRow | null }>();
@@ -31,6 +33,7 @@ const emit = defineEmits<{ requested: [] }>();
 
 const snapshot = useSnapshot();
 const view = ref<MatchReportView | null>(null);
+const maggotRatings = useMaggotRatings(() => view.value?.analysis?.players.map(p => p.id) ?? []);
 const loading = ref(false);
 const failure = ref<string | null>(null);
 const expanded = ref<number | null>(null);
@@ -458,6 +461,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
               <td class="left">
                 <span class="swatch" :style="{ background: teamColor(p.team) }" />
                 <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                <MaggotRating :rating="maggotRatings[p.id]" />
                 <span v-if="p.deserter" class="flag" title="游戏记录的离场">离场</span>
               </td>
               <td class="num">

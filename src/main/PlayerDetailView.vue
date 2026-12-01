@@ -19,8 +19,9 @@ import PlayerBadges from "../shared/PlayerBadges.vue";
 import { countries } from "../../crates/bax-engine/src/spec-units.json";
 import Sparkline from "./Sparkline.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
+import MaggotRating from "../shared/MaggotRating.vue";
 
-const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null }>();
+const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; maggotRating?: string }>();
 const emit = defineEmits<{ profileSaved: [] }>();
 
 const archiveReady = ref(false);
@@ -201,6 +202,7 @@ async function refresh(id: number) {
           </svg>
         </button>
       </div>
+      <MaggotRating :rating="maggotRating" />
       <span v-if="detail?.isSelf" class="tag">本机</span>
       <span class="hint">ID {{ id }}</span>
       <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">日志名 {{ detail.logName }}</span>
