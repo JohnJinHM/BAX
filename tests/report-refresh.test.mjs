@@ -132,7 +132,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   let loads = 0;
   const report = component('ReportView', { useSnapshot: () => snapshot, commands: {
     matchReport: async id => { loads++; return { analysis: { matchId: id } }; },
-  } });
+  } }, { '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) } });
   const app = renderer.createApp({ render: () => h(report, { id: row.value.matchId, row: row.value }) });
   app.mount({});
   try {

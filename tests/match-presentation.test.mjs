@@ -15,25 +15,10 @@ test('log discovery distinguishes retrying, reading an empty folder and waiting 
   assert.match(logStatus({ ...log, ready: true, error: '权限不足' }).text, /权限不足/);
 });
 
-test('an empty OCR roster retains the reason and the log fallback', () => {
-  const m = { mode: 'custom', pregame: { players: [], status: 'OCR 模型未就绪' } };
-  assert.match(rosterWaitingText(m), /模型未就绪.*游戏日志/);
-  assert.equal(rosterWaitingText({ ...m, pregame: { players: [], status: '' } }), '等待游戏日志提供正式名单。');
-  assert.match(rosterWaitingText({ ...m, mode: 'pve' }), /PvE.*暂停/);
-});
-
-test('overlay shows same-country predictions only during selection, then this match after completion', () => {
-  for (const phase of ['waitingRoom', 'loading', 'deployment', 'inBattle', 'ended']) {
-    assert.equal(showOverlaySpecs({ phase, mode: 'unknown' }), ['waitingRoom', 'ended'].includes(phase));
-  }
-  assert.equal(showOverlaySpecs({ phase: 'waitingRoom', mode: 'pve' }), false);
-  assert.equal(showOverlaySpecs({ phase: 'ended', mode: 'pve' }), false);
-  const player = { id: 101, team: 'alpha', profile: { lastSpecs: ['previous'] } };
-  const selection = { phase:'waitingRoom' };
-  assert.deepEqual(matchSpecs(player, selection, null), []);
-  const known = { ...player, country:2, profile:{ lastSpecs:['other'], countrySpecs:{2:['same-country']} } };
-  assert.deepEqual(matchSpecs(known, selection, null), ['same-country']);
-  assert.deepEqual(matchSpecs({ ...known, country:1 }, selection, null), []);
+test('anonymous lobbies wait for the log and specializations come from this match report', () => {
+  assert.match(rosterWaitingText, /等待游戏日志/);
+  const player = { id: 101, team: 'alpha' };
+  assert.equal(showOverlaySpecs({ phase: 'waitingRoom', mode: 'ranked' }), false);
   const match = { matchId: 1, phase: 'ended' };
   assert.deepEqual(matchSpecs(player, match, null), []);
   assert.deepEqual(matchSpecs(player, match, { mode:'ranked', matchId: 2, specs: { 101: ['wrong match'] } }), []);

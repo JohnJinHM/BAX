@@ -16,7 +16,7 @@ import { openMatch, openPlayer, openPlayerSearch } from "./navigation";
 import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import { useCurrentReport } from "../shared/useCurrentReport";
-import { matchSpecs, predictionHint, rosterSummary, rosterWaitingText } from "../shared/match-presentation";
+import { matchSpecs, rosterSummary, rosterWaitingText } from "../shared/match-presentation";
 import LogDirectory from "./LogDirectory.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
@@ -38,9 +38,8 @@ function toggleStats(key: string) {
 
 const groups = computed(() => rosterGroups(current.value).map(g => ({
   ...g,
-  specHeading: current.value?.mode === 'custom' || current.value?.mode === 'pve' || (report.value && report.value.mode !== 'ranked') ? null
-    : current.value?.phase === 'ended' ? (g.key === 'spectators' ? null : '本局专精')
-    : g.tone === 'enemy' ? '专精预测' : null,
+  specHeading: current.value?.phase === 'ended' && current.value.mode !== 'custom' && current.value.mode !== 'pve'
+    && (!report.value || report.value.mode === 'ranked') && g.key !== 'spectators' ? '本局专精' : null,
   title: g.key === 'spectators' ? `旁观者 · ${g.count} 人` : `${g.title} · ${g.count} 人　均分 ${rating(g.averageValue)}（${g.rated} 人有分）`,
 })));
 
@@ -52,7 +51,7 @@ const clockLine = computed(() => {
   return elapsed < 0 ? `距开局 ${mmss(-elapsed)}` : `已开局 ${mmss(elapsed)}`;
 });
 const maggotRatings = useMaggotRatings(() =>
-  groups.value.flatMap(group => group.players.flatMap(p => p.id != null && !p.provisional ? [p.id] : [])),
+  groups.value.flatMap(group => group.players.map(p => p.id)),
 );
 
 async function refresh() {
@@ -90,7 +89,7 @@ async function refresh() {
       <template v-else>比赛已结束。BATrace 收录战报后会自动归档，通常要几分钟：<a href="#" @click.prevent="openMatch(current.matchId)">比赛记录</a></template>
     </p>
 
-    <p v-if="!current.rosterKnown" class="hint" role="status">{{ rosterWaitingText(current) }}</p>
+    <p v-if="!current.rosterKnown" class="hint" role="status">{{ rosterWaitingText }}</p>
     <div v-for="group in groups" :key="group.key" class="group">
       <h3>{{ group.title }}</h3>
       <div class="roster-table"><table>
@@ -119,20 +118,19 @@ async function refresh() {
             <tr :class="{ self: p.isSelf }">
               <td class="left" :colspan="group.specHeading ? 1 : 2">
                 <div class="name-line">
-                  <a v-if="p.id != null && !p.provisional" class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
-                  <span v-else class="name" title="赛前识别，等待日志确认">{{ p.name }}</span>
+                  <a class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
                   <PlayerBadges :row="p" />
-                  <MaggotRating v-if="p.id != null && !p.provisional" :rating="maggotRatings[p.id]" />
+                  <MaggotRating :rating="maggotRatings[p.id]" />
                 </div>
                 <div v-if="p.logName && p.logName !== p.name" class="hint">{{ p.logName }}</div>
                 <div v-if="p.note" class="note" :title="p.note">✎ {{ p.note }}</div>
               </td>
-              <td v-if="group.specHeading"><span class="specs" :title="current.phase === 'ended' ? undefined : predictionHint(p)"><SpecIcon v-for="spec in specsFor(p)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /><span v-if="!specsFor(p).length" class="hint" :title="current.phase === 'ended' && p.team !== 'spectators' ? (report ? '本场战报尚不能确定专精组合' : '等待本场战报') : ''">–</span></span></td>
+              <td v-if="group.specHeading"><span class="specs"><SpecIcon v-for="spec in specsFor(p)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /><span v-if="!specsFor(p).length" class="hint" :title="current.phase === 'ended' && p.team !== 'spectators' ? (report ? '本场战报尚不能确定专精组合' : '等待本场战报') : ''">–</span></span></td>
               <td class="num strong">{{ rating(p.profile?.rating) }}</td>
               <td class="num">{{ p.displayLevel ?? '–' }}</td>
               <td class="num">{{ percent(p.profile?.ranked?.winRate) }}</td>
               <td class="num">
-                {{ p.provisional ? '待确认' : `${p.encounters.total} 次` }}
+                {{ p.encounters.total }} 次
                 <div v-if="p.encounters.total" class="hint">友 {{ p.encounters.asTeammate }} / 敌 {{ p.encounters.asOpponent }}</div>
               </td>
               <td>

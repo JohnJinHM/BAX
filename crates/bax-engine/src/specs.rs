@@ -117,16 +117,6 @@ pub(crate) fn from_store(raw: Option<&str>, store: &Store, id: PlayerId) -> Opti
     Some(profile)
 }
 
-pub(crate) fn copy_usage(old: &ProfileSummary, new: &mut ProfileSummary) {
-    new.favorite_specs = old.favorite_specs.clone();
-    new.favorite_spec_pairs = old.favorite_spec_pairs.clone();
-    new.country_specs.clone_from(&old.country_specs);
-    new.last_specs = old.last_specs.clone();
-    new.last_spec_match = old.last_spec_match;
-    new.spec_sample_matches = old.spec_sample_matches;
-    new.spec_identified_matches = old.spec_identified_matches;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

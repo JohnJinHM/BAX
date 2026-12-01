@@ -36,37 +36,20 @@ impl Request {
         }
         let recent =
             |p: Option<&ProfileSummary>| p.map(|p| p.recent_matches.clone()).unwrap_or_default();
-        let mut members: Vec<_> = if m.roster_known || m.pregame.players.is_empty() {
-            m.players
-                .iter()
-                .filter(|p| p.team != Some(Team::Spectators))
-                .map(|p| Member {
-                    id: p.id,
-                    side: p.team.map(|t| format!("{t:?}")),
-                    enemy: m.self_team.is_some_and(|t| {
-                        matches!(t, Team::Alpha | Team::Bravo) && p.team.is_some_and(|v| v != t)
-                    }),
-                    recent: recent(p.profile.as_ref()),
-                    name: p.name.clone().unwrap_or_else(|| p.id.to_string()),
-                })
-                .collect()
-        } else {
-            m.pregame
-                .players
-                .iter()
-                .filter_map(|p| {
-                    let id = p.matched_id()?;
-                    let candidate = p.candidates.first()?;
-                    Some(Member {
-                        id,
-                        side: p.observed.friendly.map(|b| b.to_string()),
-                        enemy: p.observed.friendly == Some(false),
-                        recent: recent(candidate.profile.as_ref()),
-                        name: candidate.name.clone(),
-                    })
-                })
-                .collect()
-        };
+        let mut members: Vec<_> = m
+            .players
+            .iter()
+            .filter(|p| p.team != Some(Team::Spectators))
+            .map(|p| Member {
+                id: p.id,
+                side: p.team.map(|t| format!("{t:?}")),
+                enemy: m.self_team.is_some_and(|t| {
+                    matches!(t, Team::Alpha | Team::Bravo) && p.team.is_some_and(|v| v != t)
+                }),
+                recent: recent(p.profile.as_ref()),
+                name: p.name.clone().unwrap_or_else(|| p.id.to_string()),
+            })
+            .collect();
         members.sort_by_key(|m| m.id);
         let duplicates: BTreeSet<_> = members
             .windows(2)

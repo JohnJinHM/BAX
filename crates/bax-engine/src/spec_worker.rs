@@ -25,41 +25,20 @@ fn targets(snapshot: &Snapshot) -> Vec<(PlayerId, MatchId)> {
     if snapshot.api.in_flight + snapshot.api.queued > 0 || snapshot.api.paused_until.is_some() {
         return vec![];
     }
-    if m.roster_known {
-        let Some(team @ (Team::Alpha | Team::Bravo)) = m.self_team else {
-            return vec![];
-        };
-        m.players
-            .iter()
-            .filter(|p| {
-                matches!(p.team, Some(Team::Alpha | Team::Bravo))
-                    && p.team != Some(team)
-                    && !p.is_self
-            })
-            .filter_map(|p| Some((p.id, p.profile.as_ref()?.recent_matches.first().copied()?)))
-            .filter(|(_, id)| *id != m.match_id)
-            .collect()
-    } else {
-        let enemies: Vec<_> = m
-            .pregame
-            .players
-            .iter()
-            .filter(|p| p.observed.friendly == Some(false))
-            .collect();
-        // 单个玩家未匹配成功，不阻塞其他已完成的身份。
-        if !m.pregame.queries_complete {
-            return vec![];
-        }
-        enemies
-            .into_iter()
-            .filter(|p| !p.ambiguous)
-            .filter_map(|p| {
-                let c = p.candidates.first()?;
-                Some((c.id, c.profile.as_ref()?.recent_matches.first().copied()?))
-            })
-            .filter(|(_, id)| *id != m.match_id)
-            .collect()
+    if !m.roster_known {
+        return vec![];
     }
+    let Some(team @ (Team::Alpha | Team::Bravo)) = m.self_team else {
+        return vec![];
+    };
+    m.players
+        .iter()
+        .filter(|p| {
+            matches!(p.team, Some(Team::Alpha | Team::Bravo)) && p.team != Some(team) && !p.is_self
+        })
+        .filter_map(|p| Some((p.id, p.profile.as_ref()?.recent_matches.first().copied()?)))
+        .filter(|(_, id)| *id != m.match_id)
+        .collect()
 }
 
 #[derive(Default)]
@@ -170,7 +149,6 @@ mod tests {
         s.log.ready = true;
         let players = (101..=106)
             .map(|id| PlayerView {
-                country: None,
                 trace_count: None,
                 id: PlayerId(id),
                 name: None,
@@ -191,7 +169,6 @@ mod tests {
         s.current = Some(MatchView {
             labels: Default::default(),
             mode: crate::MatchMode::Unknown,
-            pregame: Default::default(),
             match_id: MatchId(900001),
             phase: Phase::Deployment,
             connection: Connection::Connected,
@@ -226,39 +203,6 @@ mod tests {
         let mut s = snapshot();
         s.current.as_mut().expect("match").roster_known = false;
         assert!(targets(&s).is_empty());
-        for n in 0..5 {
-            s.current.as_mut().expect("match").pregame.players.push(
-                crate::pregame::PregamePlayer {
-                    trace_count: None,
-                    observed: crate::pregame::Observation {
-                        side: "right".into(),
-                        row: n,
-                        country: None,
-                        friendly: Some(false),
-                        name: "Raven".into(),
-                        level: 50,
-                        alternatives: vec![],
-                    },
-                    candidates: vec![crate::pregame::Candidate {
-                        id: PlayerId(102 + n as u64),
-                        name: "Raven".into(),
-                        level: Some(50),
-                        local: true,
-                        profile: ProfileSummary::from_json(
-                            r#"{"info":{"id":102},"last_fights_data":["900202"]}"#,
-                        ),
-                    }],
-                    ambiguous: false,
-                },
-            );
-        }
-        assert!(targets(&s).is_empty());
-        s.current.as_mut().expect("match").pregame.queries_complete = true;
-        assert_eq!(targets(&s).len(), 5);
-        s.current.as_mut().expect("match").pregame.players[0].ambiguous = true;
-        assert_eq!(targets(&s).len(), 4);
-        s.current.as_mut().expect("match").pregame.players[1].candidates[0].profile = None;
-        assert_eq!(targets(&s).len(), 3);
     }
 
     #[tokio::test]

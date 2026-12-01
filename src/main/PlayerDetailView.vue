@@ -98,8 +98,7 @@ watch(() => snapshot.value?.archive.seq, (next, previous) => {
 });
 watch(() => {
   const match = snapshot.value?.current;
-  return match?.players?.find(p => p.id === props.id)?.traceCount
-    ?? match?.pregame?.players.find(p => !p.ambiguous && p.candidates[0]?.id === props.id)?.traceCount;
+  return match?.players?.find(p => p.id === props.id)?.traceCount;
 }, count => {
   if (count != null && count !== detail.value?.traceCount) void load();
 });

@@ -21,11 +21,10 @@ const APP_STATUS_EVENT = "bax://app";
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
   update: {
-    currentVersion: string; edition: string; canInstall: boolean;
+    currentVersion: string; canInstall: boolean;
     state: string; version: string | null; notes: string | null;
     downloaded: number; total: number | null; message: string;
   };
-  ocrSupported: boolean;
   overlayVisible: boolean;
   overlayLocked: boolean;
   /** 注册失败的快捷键及原因 */

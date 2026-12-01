@@ -11,10 +11,6 @@ concurrency:
 jobs:
   build:
     runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        edition: [Full, Lite]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,9 +37,9 @@ jobs:
         run: |
           cargo fmt --all --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --workspace --locked --features bax-app/ocr,bax-app/installed-updater
+          cargo test --workspace --locked --features bax-app/installed-updater
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo clippy --workspace --all-targets --locked --features bax-app/ocr,bax-app/installed-updater -- -D warnings
+          cargo clippy --workspace --all-targets --locked --features bax-app/installed-updater -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run test:ui
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -54,33 +50,25 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: ./scripts/build.ps1 -Mode Installer -Edition ${{ matrix.edition }} -SignUpdate -SkipNpmInstall
+        run: ./scripts/build.ps1 -Mode Installer -SignUpdate -SkipNpmInstall
       - name: Build portable package
         shell: pwsh
-        run: |
-          $buildOptions = @{ Mode='Portable'; Edition='${{ matrix.edition }}'; SkipNpmInstall=$true }
-          if ($buildOptions.Edition -eq 'Full') { $buildOptions.SkipOcrBuild = $true }
-          ./scripts/build.ps1 @buildOptions
+        run: ./scripts/build.ps1 -Mode Portable -SkipNpmInstall
       - name: Verify installer against embedded public key
         shell: pwsh
         run: |
-          $edition = '${{ matrix.edition }}'.ToLowerInvariant()
-          $targetRoot = if ($edition -eq 'full') { 'target' } else { "target/editions/$edition" }
-          $files = @(Get-ChildItem "$targetRoot/release/bundle/nsis/BAX-*.exe" | ForEach-Object FullName)
+          $files = @(Get-ChildItem "target/release/bundle/nsis/BAX_*.exe" | ForEach-Object FullName)
           if ($files.Count -ne 1) { throw 'Expected one installer' }
           cargo run --locked -p bax-app --example verify-update -- @files
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-${{ matrix.edition }}
+          name: windows-x64
           if-no-files-found: error
           path: |
-            target/release/bundle/nsis/BAX-*.exe
-            target/release/bundle/nsis/BAX-*.sig
-            target/release/bundle/portable/BAX-*.zip
-            target/editions/*/release/bundle/nsis/BAX-*.exe
-            target/editions/*/release/bundle/nsis/BAX-*.sig
-            target/editions/*/release/bundle/portable/BAX-*.zip
+            target/release/bundle/nsis/BAX_*.exe
+            target/release/bundle/nsis/BAX_*.sig
+            target/release/bundle/portable/BAX_*.zip
   draft:
     needs: build
     runs-on: ubuntu-latest
@@ -93,14 +81,14 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          pattern: windows-*
+          name: windows-x64
           path: artifacts
       - name: Assemble update feed
         run: |
           mkdir release
           find artifacts -type f -exec cp '{}' release/ \;
           node scripts/release-manifest.mjs release "${GITHUB_REF_NAME#v}"
-          cd release && sha256sum BAX-* > SHA256SUMS.txt
+          cd release && sha256sum BAX_* > SHA256SUMS.txt
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -13,15 +13,16 @@
 | [0005](0005-storage-separation.md) | 长期数据与缓存分成两个数据库文件 | 提议 | 2026-11-16 |
 | [0006](0006-frontend-stack.md) | 前端采用 Vue 3＋TypeScript＋Vite，通信类型由 ts-rs 生成 | 提议 | 2026-11-17 |
 | [0007](0007-diagnostic-logging.md) | 诊断日志写入本机文件，分享时导出脱敏副本 | 已采纳 | 2026-11-17 |
-| [0008](0008-pregame-ocr.md) | 赛前 OCR 候选与日志身份分离 | 已采纳 | 2026-11-18 |
-| [0009](0009-bundled-ocr.md) | 随安装包分发离线 OCR 运行时 | 打包实现被 ADR-0010 取代 | 2026-11-19 |
-| [0010](0010-native-fixed-region-ocr.md) | 独立 OCR 分支使用原生固定区域识别 | 分支约定被 ADR-0011 取代 | 2026-11-19 |
-| [0011](0011-full-lite-builds.md) | 同一主线构建 Full 与 Lite | 已采纳 | 2026-11-19 |
-| [0012](0012-signed-github-updates.md) | GitHub Release 签名更新与双版本发布 | 已采纳 | 2026-11-19 |
+| [0008](0008-pregame-ocr.md) | 赛前 OCR 候选与日志身份分离 | 被 ADR-0017 取代 | 2026-11-18 |
+| [0009](0009-bundled-ocr.md) | 随安装包分发离线 OCR 运行时 | 被 ADR-0017 取代 | 2026-11-19 |
+| [0010](0010-native-fixed-region-ocr.md) | 独立 OCR 分支使用原生固定区域识别 | 被 ADR-0017 取代 | 2026-11-19 |
+| [0011](0011-full-lite-builds.md) | 同一主线构建 Full 与 Lite | 被 ADR-0017 取代 | 2026-11-19 |
+| [0012](0012-signed-github-updates.md) | GitHub Release 签名更新与双版本发布 | 双版本发布被 ADR-0017 取代 | 2026-11-19 |
 | [0013](0013-last-match-specializations.md) | 通过最近战报补充敌方上次专精 | 已采纳 | 2026-11-19 |
 | [0014](0014-skins.md) | 皮肤是内置的 CSS 变量组 | 提议 | 2026-11-21 |
 | [0015](0015-primary-source-with-batrace-fallback.md) | 游戏数据源优先，BATrace 补充与回退 | 回退策略被 ADR-0016 取代 | 2026-11-21 |
 | [0016](0016-player-labels-and-stb-history.md) | 玩家标签与 STB 历史战报 | 已采纳 | 2026-11-26 |
+| [0017](0017-anonymous-opening.md) | 匿名开局与统一 Windows 构建 | 已采纳 | 2026-12-01 |
 
 ## 什么时候写
 

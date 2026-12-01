@@ -4,10 +4,11 @@ import type { MatchAnalysis } from "../shared/bindings/MatchAnalysis";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
 import { count, mmss, unitClassNames } from "../shared/format";
-import { clusterNearby, unitTiles, lifeMinimum, fitMark, inRange, netValue, packLanes, timeBins } from "./sortie-layout";
+import { clusterNearby, unitTiles, lifeMinimum, fitMark, inRange, netValue, packLanes } from "./sortie-layout";
 import type { Entry } from "./sortie-layout";
 import { keysInBox, selectionBox, selectKeys } from "./sortie-selection";
 import type { Point, SelectionBox, SelectionMark } from "./sortie-selection";
+import SortieTimeRange from "./SortieTimeRange.vue";
 import DeploymentTreemap from "./DeploymentTreemap.vue";
 import UnitIcon from "./UnitIcon.vue";
 import ReturnBadge from "./ReturnBadge.vue";
@@ -97,8 +98,6 @@ const summaries = computed(() => props.teams.map((t) => {
   }).filter((x) => x.count);
   return { team: t, entries: units, value: netValue(units), classes };
 }));
-const overview = computed(() => timeBins(filtered.value, 0, fullEnd.value, fullEnd.value / 80));
-const overviewMax = computed(() => Math.max(1, ...overview.value.map((b) => b.entries.length)));
 const rows = computed(() => visiblePlayers.value.filter(() => filtered.value.length && mode.value !== "tree").map((p) => {
   const units = filtered.value.filter((s) => s.player === p.id && (mode.value === "life"
     ? s.spawnSecs <= end.value && (s.refunded ? s.spawnSecs >= start.value : (s.deathSecs ?? recordEnd.value) >= start.value)
@@ -212,24 +211,11 @@ function title(units: Entry[]) {
   const last = Math.max(...units.map((s) => s.spawnSecs));
   return `${playerName(first.player)} · ${time(first.spawnSecs)}${last !== first.spawnSecs ? `–${time(last)}` : ''} · ${[...new Set(units.map((s) => s.unitName))].join("、")} ×${units.length}${units.some((s) => s.refunded) ? ` · 含回收 ${units.filter((s) => s.refunded).length} 次` : ''} · 净估算价值 ${count(netValue(units))} 分`;
 }
-let dragAnchor: number | null = null;
-function pointerTime(event: PointerEvent) {
-  const rect = (event.currentTarget as Element).getBoundingClientRect();
-  return Math.max(0, Math.min(fullEnd.value, (event.clientX - rect.left) / rect.width * fullEnd.value));
-}
-function beginDrag(event: PointerEvent) {
-  if (event.button !== 0) return;
-  dragAnchor = pointerTime(event);
-  (event.currentTarget as Element).setPointerCapture(event.pointerId);
-}
-function drag(event: PointerEvent) {
-  if (dragAnchor != null) setRange(dragAnchor, pointerTime(event));
-}
-function finishDrag(event: PointerEvent) {
-  if (dragAnchor == null) return;
-  const at = pointerTime(event);
-  if (Math.abs(at - dragAnchor) > 2) setRange(dragAnchor, at);
-  dragAnchor = null;
+function selectFromTimeBar(units: Entry[], event: MouseEvent) {
+  select(units, event);
+  for (const unit of units) {
+    if (selectedSet.value.has(unit.key)) expandedPlayers.value.add(unit.player);
+  }
 }
 let observer: ResizeObserver | undefined;
 let resizeFrame = 0;
@@ -281,13 +267,8 @@ watch(mode, async () => {
         <button @click="setRange(0, fullEnd)">全局</button>
         <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
       </div>
-      <div class="navigator">
-        <svg class="overview" viewBox="0 0 800 40" preserveAspectRatio="none" aria-label="全局出兵密度，拖动选择时间范围" @pointerdown="beginDrag" @pointermove="drag" @pointerup="finishDrag" @pointercancel="dragAnchor = null">
-          <rect v-for="(b, i) in overview" :key="i" :x="i * 10" :y="38 - b.entries.length / overviewMax * 32" width="8" :height="Math.max(1, b.entries.length / overviewMax * 32)" fill="var(--bax-muted)" />
-          <rect :x="start / fullEnd * 800" y="1" :width="Math.max(2, span / fullEnd * 800)" height="38" fill="var(--bax-accent)" fill-opacity=".13" stroke="var(--bax-accent)" />
-        </svg>
-        <div class="ranges"><label>从 {{ time(start) }}<input aria-label="区间开始" type="range" min="0" :max="fullEnd" :value="start" @input="setRange(Math.min(Number(($event.target as HTMLInputElement).value), end), end)" /></label><label>至 {{ time(end) }}<input aria-label="区间结束" type="range" min="0" :max="fullEnd" :value="end" @input="setRange(start, Math.max(Number(($event.target as HTMLInputElement).value), start))" /></label></div>
-      </div>
+      <SortieTimeRange :entries="filtered" :duration="fullEnd" :start="start" :end="end" :selected="selectedSet"
+        @range="setRange" @select="selectFromTimeBar" />
 
       <p v-if="mode === 'life'" class="selection-help muted">空白处拖动框选；Shift + 点击增减选择，Shift + 框选追加。Esc 取消框选。</p>
       <div class="axis" :style="{ width: `${plotWidth}px` }"><span v-for="(tick, i) in ticks" :key="i">{{ time(tick) }}</span></div>
@@ -372,8 +353,6 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .search { flex: 1; min-width: 140px; }.search input { width: 100%; max-width: none; }
 .check { flex-direction: row; align-items: center; min-height: 32px; }
 .toolbar { margin: 16px 0 10px; }.toolbar label { flex-direction: row; align-items: center; margin-left: auto; }
-.navigator { margin: 12px 0; }.overview { width: 100%; height: 40px; cursor: crosshair; touch-action: none; }
-.ranges { display: flex; gap: 24px; }.ranges label { flex: 1; }.ranges input { width: 100%; }
 .plot { min-width: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-color: var(--bax-faint) var(--bax-surface); }
 .plot-content { position: relative; }
 @media (prefers-reduced-motion: no-preference) { .plot-content { animation: timeline-in 180ms ease-out; } }
@@ -422,12 +401,10 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .compact .modes {margin:6px 0 8px;}
 .compact .modes button {padding:4px 0;}
 .compact .toolbar {margin:8px 0 5px;}
-.compact .navigator {margin:5px 0;}
-.compact .overview {height:28px;}
 .legend { margin: 10px 0 18px; line-height: 1.7; }.empty { padding: 24px 0; text-align: center; color: var(--bax-soft); }
 .analysis-bottom { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--bax-border); gap: 24px; padding-top: 16px; }.analysis-bottom > section { min-width: 0; }.comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }.comparison p { font-size: calc(12px * var(--bax-font-scale)); }.comparison b { font-size: calc(16px * var(--bax-font-scale)); font-weight: 500; }.stat-line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: calc(12px * var(--bax-font-scale)); }.stat-line > span:last-child { white-space: nowrap; }.detail-list { max-height: 270px; overflow-y: auto; margin-top: 8px; }.detail-list article { padding: 10px 0; border-bottom: 1px solid var(--bax-border); }.detail-list p { margin: 4px 0; font-size: calc(12px * var(--bax-font-scale)); line-height: 1.8; }.unit-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }.text-button { border: 0; background: transparent; padding: 0; text-align: left; color: var(--bax-accent); }.text-button:hover { text-decoration: underline; }details { margin-top: 12px; }summary { cursor: pointer; color: var(--bax-soft); }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 3px; }
 @media (max-width: 850px) { .analysis-bottom { grid-template-columns: 1fr; }.filters label:not(.check) { flex: 1 1 140px; }.filters select { max-width: none; width: 100%; }.toolbar label { margin-left: 0; } }
 @container (max-width: 680px) { .analysis-bottom { grid-template-columns: 1fr; } }
-@media (max-width: 500px) { .comparison { gap: 12px; }.modes { gap: 12px; }.ranges { gap: 12px; } }
+@media (max-width: 500px) { .comparison { gap: 12px; }.modes { gap: 12px; } }
 </style>

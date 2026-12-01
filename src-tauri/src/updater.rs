@@ -12,7 +12,6 @@ use crate::app::{AppState, MAIN_LABEL};
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
     pub current_version: String,
-    pub edition: String,
     pub can_install: bool,
     pub state: String,
     pub version: Option<String>,
@@ -26,12 +25,6 @@ impl Default for UpdateStatus {
     fn default() -> Self {
         Self {
             current_version: env!("CARGO_PKG_VERSION").into(),
-            edition: if cfg!(feature = "ocr") {
-                "Full"
-            } else {
-                "Lite"
-            }
-            .into(),
             can_install: cfg!(all(
                 feature = "installed-updater",
                 not(debug_assertions),
@@ -81,13 +74,8 @@ async fn check(app: &AppHandle) -> Result<(), String> {
         s.total = None;
     });
     let result = async {
-        let target = if cfg!(feature = "ocr") {
-            "windows-x86_64-full"
-        } else {
-            "windows-x86_64-lite"
-        };
         app.updater_builder()
-            .target(target)
+            .target("windows-x86_64")
             .timeout(Duration::from_secs(20))
             .build()?
             .check()
@@ -239,27 +227,5 @@ mod tests {
             assert!(!blocks_install(phase, Disconnected));
         }
         assert!(!blocks_install(Ended, Connected));
-    }
-
-    #[test]
-    fn updater_protocol_keeps_editions_separate_and_rejects_missing_targets() {
-        let release: tauri_plugin_updater::RemoteRelease = serde_json::from_value(serde_json::json!({
-            "version": "0.2.1", "notes": "fixture", "platforms": {
-                "windows-x86_64-full": { "url": "https://github.com/JohnJinHM/BAX/releases/download/v0.2.1/BAX-Full_0.2.1_x64-setup.exe", "signature": "full-fixture" },
-                "windows-x86_64-lite": { "url": "https://github.com/JohnJinHM/BAX/releases/download/v0.2.1/BAX-Lite_0.2.1_x64-setup.exe", "signature": "lite-fixture" }
-            }
-        })).expect("有效更新协议");
-        assert!(
-            release
-                .download_url("windows-x86_64-full")
-                .expect("Full")
-                .path()
-                .contains("BAX-Full")
-        );
-        assert_eq!(
-            release.signature("windows-x86_64-lite").expect("Lite"),
-            "lite-fixture"
-        );
-        assert!(release.download_url("windows-aarch64-full").is_err());
     }
 }

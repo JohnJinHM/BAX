@@ -53,7 +53,7 @@ test('skin files only override variables that theme.css declares, inside their o
 
 test('unknown or missing skin ids fall back to the default skin', () => {
   assert.equal(defaultSkin, 'broken-arrow');
-  assert.deepEqual(skins.map(s => [s.id, s.name]), [['broken-arrow', '断箭'], ['default', '经典']]);
+  assert.deepEqual(skins.map(s => [s.id, s.name]), [['broken-arrow', '断箭'], ['default', '经典'], ['thermal', '热成像']]);
   for (const s of skins) assert.equal(normalizeSkin(s.id), s.id);
   for (const value of [undefined, null, '', 'missing', 3, { id: 'broken-arrow' }]) assert.equal(normalizeSkin(value), defaultSkin);
 });

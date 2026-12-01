@@ -4,4 +4,12 @@
    按文字所属的字符集分块，中文不在其中 */
 @import "@fontsource-variable/inter";
 
+/* 热成像皮肤的英文字体 Barlow Semi Condensed（SIL OFL 1.1，见 NOTICE.md）。静态字体，按界面用到的
+   四个字重分别引入；同样按字符集分块，只在页面用到时加载 */
+@import "@fontsource/barlow-semi-condensed/400.css";
+@import "@fontsource/barlow-semi-condensed/500.css";
+@import "@fontsource/barlow-semi-condensed/600.css";
+@import "@fontsource/barlow-semi-condensed/700.css";
+
 @import "./broken-arrow.css";
+@import "./thermal.css";

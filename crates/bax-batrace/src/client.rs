@@ -67,7 +67,6 @@ pub struct Fetched<T> {
 
 #[derive(Debug, Default)]
 struct SharedRequests {
-    ocr_profiles: HashMap<PlayerId, (Instant, Fetched<PlayerInfoResponse>)>,
     cooldowns: HashMap<String, (Instant, ApiError)>,
     cache: HashMap<String, upstream::CacheSlot>,
 }
@@ -127,19 +126,6 @@ impl BatraceClient {
 
     /// 玩家资料、累计统计和近期比赛 ID。站点没有这名玩家时返回 [`ApiError::NotFound`]。
     pub async fn player_info(&self, id: PlayerId) -> Result<Fetched<PlayerInfoResponse>, ApiError> {
-        // Only OCR-prefetched profiles are reused, once, when the authoritative ID arrives.
-        let cached = self
-            .shared
-            .lock()
-            .expect("request state")
-            .ocr_profiles
-            .remove(&id);
-        if let Some((at, fetched)) = cached
-            && at.elapsed() < Duration::from_secs(120)
-        {
-            tracing::debug!(endpoint = "players.info", "复用 OCR 已获取资料");
-            return Ok(fetched);
-        }
         if self.upstream.is_some() {
             return self.combined_player(id).await;
         }
@@ -152,24 +138,6 @@ impl BatraceClient {
             .await?;
         if fetched.data.info.is_none() {
             return Err(ApiError::NotFound);
-        }
-        Ok(fetched)
-    }
-
-    /// 赛前只保存按 ID 获取的资料响应；不把 OCR 名单或身份推断写入数据库。
-    pub async fn prefetch_player_info(
-        &self,
-        id: PlayerId,
-    ) -> Result<Fetched<PlayerInfoResponse>, ApiError> {
-        let fetched = self.player_info(id).await?;
-        let mut shared = self.shared.lock().expect("request state");
-        shared
-            .ocr_profiles
-            .retain(|_, (at, _)| at.elapsed() < Duration::from_secs(120));
-        if shared.ocr_profiles.len() < 64 {
-            shared
-                .ocr_profiles
-                .insert(id, (Instant::now(), fetched.clone()));
         }
         Ok(fetched)
     }
