@@ -91,6 +91,7 @@ async function refresh() {
     </p>
 
     <p v-if="!current.rosterKnown && current.connection === 'connected' && current.phase !== 'ended'" class="hint" role="status">{{ rosterWaitingText }}</p>
+    <p v-if="current.connectingNames.length && current.connection === 'connected' && current.phase !== 'ended'" class="connecting-names">已连接昵称（队伍待确认） · {{ current.connectingNames.join('、') }}</p>
     <div v-for="group in groups" :key="group.key" class="group">
       <h3>{{ group.title }}</h3>
       <div class="roster-table"><table>
@@ -169,6 +170,7 @@ async function refresh() {
 </template>
 
 <style scoped>
+.connecting-names { overflow-wrap: anywhere; }
 .player-search { margin-bottom: 12px; }
 .head h2 {
   margin: 0;

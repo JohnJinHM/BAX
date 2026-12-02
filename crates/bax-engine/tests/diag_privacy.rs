@@ -31,7 +31,14 @@ const ROSTER: [(u64, &str, &str); 4] = [
     (ME, "Marlowe", "Bravo"),
 ];
 const DECK: &str = "Glasswing Vanguard";
-const FORBIDDEN: [&str; 5] = ["Zephyrine", "Quillon", "Marlowe", "Profile-", DECK];
+const FORBIDDEN: [&str; 6] = [
+    "Zephyrine",
+    "Quillon",
+    "Marlowe",
+    "PreviewPilot",
+    "Profile-",
+    DECK,
+];
 
 #[derive(Debug, Clone)]
 struct ProfileResponder;
@@ -189,6 +196,7 @@ async fn diagnostics_keep_names_out_and_ids_in_their_fields() {
             "18:53:01.979",
             &format!("Log: FID:{MATCH} v1.2.2.1 - Marlowe (2026-11-17 02:52)"),
         ) + &entered("GameRoom", "WaitClients", "18:53:01.979")
+            + &rec("18:53:01.979", "Log: Client name - PreviewPilot")
             + &list
             + "\n"
             + &rec("18:53:33.861", "Log: Scenario controller loaded")),
@@ -229,7 +237,8 @@ async fn diagnostics_keep_names_out_and_ids_in_their_fields() {
         "本场资料请求汇总",
         "房间玩家线索处理",
         "reason=accepted",
-        "等待室线索覆盖情况",
+        "ClientName",
+        "正式名单前的 ID 线索覆盖情况",
         "比赛结束",
     ] {
         assert!(

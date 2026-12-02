@@ -72,7 +72,7 @@ pub struct BattleClock {
     pub source: ClockSource,
 }
 
-/// 等待室里先于名单出现的玩家，队伍未知。
+/// 在房间日志中先于名单出现的玩家，队伍未知。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarlyPlayer {
@@ -109,6 +109,8 @@ pub struct MatchState {
     pub deck: Option<String>,
     pub game_version: Option<String>,
     pub early: Vec<EarlyPlayer>,
+    #[serde(default)]
+    pub connecting_names: Vec<String>,
     pub roster: Vec<RosterEntry>,
     #[serde(default)]
     pub has_ai: bool,
@@ -151,6 +153,7 @@ impl MatchState {
             deck: None,
             game_version: None,
             early: Vec::new(),
+            connecting_names: Vec::new(),
             roster: Vec::new(),
             has_ai: false,
             self_name: None,
@@ -172,6 +175,17 @@ impl MatchState {
     pub fn my_team(&self) -> Option<Team> {
         let me = self.self_id?;
         self.roster.iter().find(|p| p.id == me).map(|p| p.team)
+    }
+
+    pub fn anonymous_opening(&self) -> bool {
+        let mut parts = self.game_version.as_deref().unwrap_or_default().split('.');
+        match (
+            parts.next().and_then(|v| v.parse::<u32>().ok()),
+            parts.next().and_then(|v| v.parse::<u32>().ok()),
+        ) {
+            (Some(major), Some(minor)) => (major, minor) >= (1, 3),
+            _ => false,
+        }
     }
 
     /// 正式开局以来经过的毫秒数；尚未开局时为负，没有计时基准时为 `None`。
@@ -201,7 +215,7 @@ pub enum Update {
     MatchDiscovered { match_id: MatchId },
     /// 上一场比赛没有等到结束信号就被新比赛取代。它可能在断线期间已经结束。
     MatchSuperseded { match_id: MatchId },
-    /// 等待室日志里新取得的玩家线索，不代表玩家加入。
+    /// 房间日志里新取得的玩家 ID 线索，队伍待正式名单确认。
     EarlyPlayers {
         match_id: MatchId,
         players: Vec<PlayerId>,
@@ -245,6 +259,8 @@ impl Default for TrackerConfig {
 pub struct Tracker {
     config: TrackerConfig,
     current: Option<MatchState>,
+    /// 不带比赛号的名单和昵称只能归入当前仍在的房间。
+    room: Option<RoomKind>,
     persona: Option<String>,
     game_version: Option<String>,
     deck: Option<String>,
@@ -264,6 +280,7 @@ impl Tracker {
         Tracker {
             config,
             current: None,
+            room: None,
             persona: None,
             game_version: None,
             deck: None,
@@ -293,6 +310,7 @@ impl Tracker {
     /// 忘掉当前比赛。
     pub fn clear(&mut self) {
         self.current = None;
+        self.room = None;
     }
 
     /// 告诉跟踪器本机玩家的 ID。名单里有这个 ID 时直接采用，比按名字匹配可靠。
@@ -345,6 +363,20 @@ impl Tracker {
             } => self.on_room_exited(at, *room, *match_id, *cause, *status, &mut out),
             LogEvent::RoomClient { room, player, name } => {
                 self.on_room_client(*room, *player, name.as_deref(), &mut out)
+            }
+            LogEvent::ClientName { name } => {
+                if self.room == Some(RoomKind::GameRoom)
+                    && let Some(m) = self.current.as_mut()
+                    && m.connection == Connection::Connected
+                    && m.phase <= Phase::Deployment
+                    && m.roster.is_empty()
+                    && !m.connecting_names.contains(name)
+                {
+                    m.connecting_names.push(name.clone());
+                    out.push(Update::Changed {
+                        match_id: m.match_id,
+                    });
+                }
             }
             LogEvent::LoadingStarted { map, scenario } => {
                 self.on_loading(at, map, scenario.as_deref(), &mut out)
@@ -437,6 +469,7 @@ impl Tracker {
         status: Option<RoomStatus>,
         out: &mut Vec<Update>,
     ) {
+        self.room = Some(room);
         let same = self
             .current
             .as_ref()
@@ -542,6 +575,10 @@ impl Tracker {
         if match_id.is_some_and(|id| id != m.match_id) {
             return;
         }
+        if self.room == Some(room) {
+            self.room = None;
+            m.connecting_names.clear();
+        }
         let ended = status == Some(RoomStatus::End) || cause == Some(ExitCause::MatchEnded);
         match (room, cause) {
             // 从等待室转入对局房间，或者旧版日志里不带原因的标记：连接没有断
@@ -592,14 +629,14 @@ impl Tracker {
         name: Option<&str>,
         out: &mut Vec<Update>,
     ) {
-        if room != RoomKind::WaitingRoom {
+        if self.room != Some(room) {
             return;
         }
         if let Some(m) = self.current.as_mut()
-            && m.phase <= Phase::Loading
+            && m.phase <= Phase::Deployment
             && m.connection == Connection::Connected
             && m.roster.is_empty()
-            && !m.game_version.as_deref().is_some_and(anonymous_opening)
+            && (m.phase != Phase::WaitingRoom || !m.anonymous_opening())
             && !m.early.iter().any(|p| p.id == player)
         {
             m.early.push(EarlyPlayer {
@@ -642,13 +679,14 @@ impl Tracker {
     }
 
     fn on_player_list(&mut self, players: &[RosterEntry], out: &mut Vec<Update>) {
-        // 名单必须紧跟在进入对局房间之后；其他场合打印的名单不属于当前比赛
+        // 只在当前实战房间内接收不带比赛号的名单，允许名单早于 GameRoom 或场景就绪。
         if let Some(m) = self.current.as_mut()
-            && m.times.game_room_at.is_some()
+            && self.room.is_some()
             && m.connection == Connection::Connected
             && m.phase != Phase::Ended
             && m.roster != players
         {
+            m.connecting_names.clear();
             m.roster = players.to_vec();
             m.self_id = identify_self(
                 &m.roster,
@@ -709,17 +747,6 @@ impl Tracker {
     }
 }
 
-fn anonymous_opening(version: &str) -> bool {
-    let mut parts = version.split('.');
-    match (
-        parts.next().and_then(|v| v.parse::<u32>().ok()),
-        parts.next().and_then(|v| v.parse::<u32>().ok()),
-    ) {
-        (Some(major), Some(minor)) => (major, minor) >= (1, 3),
-        _ => false,
-    }
-}
-
 fn mark_ended(
     m: &mut MatchState,
     at: Option<Timestamp>,
@@ -730,6 +757,7 @@ fn mark_ended(
         return;
     }
     m.phase = Phase::Ended;
+    m.connecting_names.clear();
     m.times.ended_at = at;
     m.end_cause = cause;
     out.push(Update::MatchEnded {

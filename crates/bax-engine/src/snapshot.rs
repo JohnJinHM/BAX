@@ -162,12 +162,14 @@ pub struct MatchView {
     pub discovered_at: Timestamp,
     pub ended_at: Option<Timestamp>,
     pub self_team: Option<Team>,
-    /// 已经有完整名单。为 `false` 时 `players` 是等待室里先到的玩家，队伍未知。
+    /// 已收到正式名单中的玩家行。在此之前按日志 ID 预取的玩家队伍未知。
     pub roster_known: bool,
     /// 按日志名单的顺序。
     pub players: Vec<PlayerView>,
     /// Alpha 与 Bravo 两队的汇总。
     pub teams: Vec<TeamSummary>,
+    // 日志只给出昵称的连接记录，正式名单到达后清空。
+    pub connecting_names: Vec<String>,
 }
 
 /// 比赛里的一名玩家。

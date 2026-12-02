@@ -109,6 +109,8 @@ pub enum LogEvent {
         player: PlayerId,
         name: Option<String>,
     },
+    /// 对局房间里正在连接的昵称，日志不带账号 ID 或队伍。
+    ClientName { name: String },
     /// 开始加载战场。
     LoadingStarted {
         map: String,

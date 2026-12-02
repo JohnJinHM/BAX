@@ -554,6 +554,66 @@ fn ambiguous_names_do_not_identify_anyone() {
 }
 
 #[test]
+fn official_roster_needs_an_active_match_room_but_not_a_loaded_scene() {
+    let mut tr = Tracker::default();
+    let list = LogEvent::PlayerList { players: roster() };
+    assert!(tr.apply(t(0), &list).is_empty());
+    tr.apply(t(1), &entered(RoomKind::WaitingRoom, MATCH, None));
+    assert_eq!(
+        tr.apply(t(2), &list),
+        [Update::RosterReady { match_id: MATCH }]
+    );
+    assert_eq!(current(&tr).phase, Phase::WaitingRoom);
+    assert_eq!(current(&tr).clock, None);
+    tr.apply(t(3), &entered(RoomKind::WaitingRoom, OTHER, None));
+    assert!(current(&tr).roster.is_empty());
+    tr.apply(
+        t(4),
+        &exited(
+            RoomKind::WaitingRoom,
+            OTHER,
+            ExitCause::ServerExitInstance,
+            RoomStatus::WaitClients,
+        ),
+    );
+    assert!(tr.apply(t(5), &list).is_empty());
+    tr.apply(t(6), &entered(RoomKind::GameRoom, OTHER, None));
+    assert_eq!(
+        tr.apply(t(7), &list),
+        [Update::RosterReady { match_id: OTHER }]
+    );
+    assert!(tr.apply(t(8), &list).is_empty());
+}
+
+#[test]
+fn loading_nicknames_only_belong_to_the_connected_game_room() {
+    let mut tr = Tracker::default();
+    let name = LogEvent::ClientName { name: "Ash".into() };
+    tr.apply(t(0), &entered(RoomKind::WaitingRoom, MATCH, None));
+    assert!(tr.apply(t(1), &name).is_empty());
+    tr.apply(t(2), &entered(RoomKind::GameRoom, MATCH, None));
+    tr.apply(t(3), &name);
+    assert_eq!(current(&tr).connecting_names, ["Ash"]);
+    assert!(tr.apply(t(4), &name).is_empty());
+    tr.apply(
+        t(5),
+        &exited(
+            RoomKind::GameRoom,
+            MATCH,
+            ExitCause::ConnectionLost,
+            RoomStatus::WaitClients,
+        ),
+    );
+    assert!(current(&tr).connecting_names.is_empty());
+    assert!(tr.apply(t(6), &name).is_empty());
+    tr.apply(t(7), &entered(RoomKind::GameRoom, MATCH, None));
+    tr.apply(t(8), &name);
+    tr.apply(t(9), &entered(RoomKind::WaitingRoom, OTHER, None));
+    assert!(current(&tr).connecting_names.is_empty());
+    assert!(current(&tr).known_player_ids().is_empty());
+}
+
+#[test]
 fn early_players_are_deduplicated_and_stop_once_the_roster_is_known() {
     let mut tr = Tracker::default();
     tr.apply(

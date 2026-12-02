@@ -272,10 +272,36 @@ async fn replay_playback_and_anonymous_lobby_do_not_fetch_or_archive_players() {
     .await;
     assert!(snap.current.as_ref().expect("当前比赛").players.is_empty());
     assert!(fx.requests().await.is_empty());
+    fx.append(
+        &(rec("18:52:59.000", "Log: Start loading battle... map: Airport")
+            + &early_client(101, "Ash", "18:53:00.000")
+            + &entered(9000001, "GameRoom", "WaitClients", "18:53:01.000")
+            + &rec("18:53:02.000", "Log: Client name - Dune")
+            + &rec("18:53:03.000", "Log: Client name - Dune")),
+    );
+    let snap = wait_for(&engine, "加载中的昵称和资料", |s| {
+        is_current_profile(s, 101)
+            && s.current
+                .as_ref()
+                .is_some_and(|m| m.connecting_names == ["Dune"])
+    })
+    .await;
+    let m = snap.current.as_ref().expect("当前比赛");
+    assert_eq!(m.phase, Phase::Loading);
+    assert!(!m.roster_known && m.clock.is_none());
+    assert_eq!(m.players.len(), 1);
+    assert_eq!(m.players[0].team, None);
+    assert_eq!(fx.requests().await, vec![(101, 1)]);
+    let store = Store::open(&fx.store_path()).expect("打开长期库");
+    assert!(
+        store
+            .match_players(m.match_id)
+            .expect("参赛记录")
+            .is_empty()
+    );
     // 先有场景时钟，后有名单，名单内每个玩家仍只请求一次。
     fx.append(
-        &(entered(9000001, "GameRoom", "WaitClients", "18:53:01.000")
-            + &scenario_loaded("18:53:33.000")
+        &(scenario_loaded("18:53:33.000")
             + &player_list("18:53:34.000", &ROSTER)
             + &player_list("18:53:35.000", &ROSTER)),
     );
@@ -283,6 +309,13 @@ async fn replay_playback_and_anonymous_lobby_do_not_fetch_or_archive_players() {
         ROSTER.iter().all(|(id, _, _)| is_current_profile(s, *id))
     })
     .await;
+    assert!(
+        snap.current
+            .as_ref()
+            .expect("正式名单")
+            .connecting_names
+            .is_empty()
+    );
     assert_eq!(
         snap.current
             .as_ref()

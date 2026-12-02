@@ -22,12 +22,13 @@ export class OverlayAutomation {
     if (match.rosterKnown && this.firstRosterAt == null) this.firstRosterAt = now;
     // 名单和部署时钟可能在同一份快照里。给名单十秒阅读时间，正式开战仍立即收起。
     const rosterRead = this.firstRosterAt != null && now - this.firstRosterAt >= 10_000;
+    const hasPlayers = match.rosterKnown || match.players.length > 0 || match.connectingNames.length > 0;
     // Rust 的 RoomExited 已把连接改为 disconnected；退出优先于赛后展示。
     const stage = match.connection === "disconnected" ? "left"
       : match.phase === "ended" ? "ended"
       : match.phase === "inBattle" || (match.phase === "deployment" && remaining != null &&
         (remaining <= 0 || (remaining <= threshold && rosterRead))) ? "collapsed"
-      : !match.rosterKnown || match.connection === "reconnecting" ? "waiting"
+      : !hasPlayers || match.connection === "reconnecting" ? "waiting"
       : "pregame";
     if (stage === this.stage) return null;
     this.stage = stage;

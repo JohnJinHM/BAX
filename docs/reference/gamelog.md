@@ -1,6 +1,6 @@
 # 游戏日志参考
 
-状态：生效 · 更新：2026-11-17
+状态：生效 · 更新：2026-12-01
 
 本文记录《断箭》客户端日志里与对局有关的内容：文件位置、记录格式、BAX 识别的事件和各字段的取值。解析代码在 `crates/bax-gamelog/src/parse.rs`，事件的含义由 `crates/bax-core/src/lifecycle.rs` 解释。
 
@@ -42,11 +42,12 @@ Log: [NET_ROOM] WaitingRoom entered, fight id: 9000001
 | `Room: (WaitingRoom\|房间号), Client: (名字\|ID)` | 房间玩家身份线索（当前版本来自离开回调） | 名单之前预取，不代表加入或完整名单 |
 | `Start loading battle... map: 地图, scenario: - 场景` | 开始加载战场 | 地图与场景 |
 | `FID:比赛ID 版本 - 名字 (UTC 时间)` | 本机在这场比赛里的名字 | 识别本机玩家（最可靠） |
+| `Client name - 名字` | 对局房间中的连接昵称 | 正式名单之前显示已连接昵称。账号和队伍等待带 ID 的日志确认 |
 | `Player list:` 后续行 `ID: N, Name: 名字, Team: 队伍` | 完整名单 | 队伍、名字 |
 | `Scenario controller loaded` | 场景加载完成 | 正常开局时的计时依据 |
 | `[NET_ROOM] Network traffic history \| Cause=MatchEnded \| FightId=N \| …` | 比赛结束 | 结束时刻 |
 
-以下相似的行不是事件：`Scenario controller start post load`、`end post load`、`wait for all clients connected`（同一阶段的其他步骤），`Request reconnect data`，`Client name - 名字`（进入对局房间后陆续出现，与名单重复），`SID:…`（会话编号，不是比赛编号），`[LOBBY]` 和 `[AUTH]` 的 `Network lifecycle`（大厅与登录）。
+以下相似的行不是事件：`Scenario controller start post load`、`end post load`、`wait for all clients connected`（同一阶段的其他步骤），`Request reconnect data`，`SID:…`（会话编号），`[LOBBY]` 和 `[AUTH]` 的 `Network lifecycle`（大厅与登录）。
 
 ### 房间状态（Status）
 

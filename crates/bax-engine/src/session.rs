@@ -826,6 +826,11 @@ impl Session {
                 let at = event.at.to_utc(self.config.log_zone);
                 self.cause = Some((kind, event.at));
                 let mut updates = self.tracker.apply(at, &event.event);
+                if matches!(event.event, LogEvent::ClientName { .. }) {
+                    // 昵称预览只更新快照。补读时仍需处理下方 advance 产生的阶段变化。
+                    self.dirty |= !updates.is_empty();
+                    updates.clear();
+                }
                 if let LogEvent::RoomClient { room, player, .. } = &event.event {
                     let current = self.tracker.current();
                     let accepted = updates.iter().any(|u| {
@@ -834,11 +839,11 @@ impl Session {
                     });
                     let reason = if accepted {
                         "accepted"
-                    } else if *room != bax_core::RoomKind::WaitingRoom {
-                        "not_waiting_room"
                     } else if let Some(m) = current {
-                        if m.phase > Phase::Loading {
+                        if m.phase > Phase::Deployment {
                             "phase"
+                        } else if m.phase == Phase::WaitingRoom && m.anonymous_opening() {
+                            "anonymous_selection"
                         } else if m.connection != bax_core::Connection::Connected {
                             "connection"
                         } else if !m.roster.is_empty() {
@@ -1029,7 +1034,7 @@ impl Session {
                 Update::MatchDiscovered { match_id } => self.begin_match(match_id, live),
                 Update::EarlyPlayers { match_id, players } => {
                     if self.is_current(match_id) {
-                        tracing::debug!(count = players.len(), "等待室玩家线索增加");
+                        tracing::debug!(count = players.len(), "房间玩家 ID 线索增加");
                         for player in players {
                             self.add_early_player(player, live);
                         }
@@ -1048,7 +1053,7 @@ impl Session {
                                 roster_players = m.roster.len(),
                                 covered,
                                 missing = m.roster.len() - covered,
-                                "等待室线索覆盖情况"
+                                "正式名单前的 ID 线索覆盖情况"
                             );
                         }
                         self.apply_roster(live);
@@ -1490,6 +1495,7 @@ impl Session {
                 roster_known: !m.roster.is_empty(),
                 players,
                 teams,
+                connecting_names: m.connecting_names.clone(),
             }
         });
         Snapshot {
@@ -1573,6 +1579,7 @@ fn event_kind(event: &LogEvent) -> &'static str {
         LogEvent::RoomEntered { .. } => "RoomEntered",
         LogEvent::RoomExited { .. } => "RoomExited",
         LogEvent::RoomClient { .. } => "RoomClient",
+        LogEvent::ClientName { .. } => "ClientName",
         LogEvent::LoadingStarted { .. } => "LoadingStarted",
         LogEvent::FightInfo { .. } => "FightInfo",
         LogEvent::PlayerList { .. } => "PlayerList",

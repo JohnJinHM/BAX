@@ -624,7 +624,8 @@ impl Store {
                 )?;
                 touch_player(&tx, entry.id, entry.name.as_deref(), seen_at)?;
             }
-        } else if !state.early.is_empty() {
+        } else if !state.early.is_empty() && !state.anonymous_opening() {
+            // 旧版保留等待室记录。匿名开局时，正式名单前出现的玩家 ID 仅用于预取资料。
             let roster_known: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM match_players WHERE match_id = ?1 AND team IS NOT NULL)",
                 [match_id], |r| r.get(0),

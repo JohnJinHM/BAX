@@ -71,5 +71,5 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
       return group(team, title, tone, m.players.filter(p => p.team === team).map(p => confirmed(p,m.labels)));
     }).filter(g => g.count);
   }
-  return m.players.length ? [group('waiting', '等待室（队伍待确认）', 'waiting', m.players.map(p => confirmed(p,m.labels)))] : [];
+  return m.players.length ? [group('waiting', '队伍待确认', 'waiting', m.players.map(p => confirmed(p,m.labels)))] : [];
 }

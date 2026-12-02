@@ -65,6 +65,7 @@ fn virtual_room_holds_split_roster_until_the_last_seat_and_ignores_seeks() {
     let mut out = Vec::new();
     for line in (record(VIRTUAL)
         + &record("Log: GameRoom entered, fight id: 9000001")
+        + &record("Log: Client name - Pilot")
         + &record("Log: Scenario controller loaded")
         + "[2026-11-16 18:53:01.000]\nLog: Player list:\nID: 11, Name: Pilot, Team: Alpha")
         .lines()
@@ -230,7 +231,8 @@ ID: 107, Name: Watcher, Team: Spectators\n\
 Log: Client name - Ash\n\
 \n";
     let parsed = parse_all(text);
-    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[1].event, LogEvent::ClientName { name: "Ash".into() });
     assert_eq!(
         parsed[0].at,
         LogTime::from_parts(2026, 11, 16, 18, 53, 1, 979).expect("合法时间")
@@ -458,6 +460,12 @@ fn fight_info_gives_the_local_player_name() {
 #[test]
 fn single_line_markers() {
     assert_eq!(
+        one("Log: Client name -  Ash - 星  "),
+        Some(LogEvent::ClientName {
+            name: "Ash - 星".into()
+        })
+    );
+    assert_eq!(
         one("Log: GetPersonaName   Starling"),
         Some(LogEvent::Persona {
             name: "Starling".into()
@@ -491,7 +499,7 @@ fn similar_looking_lines_are_not_events() {
         "Log: Scenario controller wait for all clients connected",
         "Log: Scenario controller loaded twice",
         "Log: Request reconnect data",
-        "Log: Client name - Ash",
+        "Log: Client name -  ",
         "Log: GalaxyNetworkController-> Connect",
         "Warning: Scenario controller loaded",
         "Error: Start reconnect to battle",

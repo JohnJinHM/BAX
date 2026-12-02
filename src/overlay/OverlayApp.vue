@@ -319,6 +319,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       </section>
       </div></div>
       <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded"><div class="reveal-content">
+      <p v-if="current.connectingNames.length && current.connection === 'connected' && current.phase !== 'ended'" class="next connecting-names">已连接昵称（队伍待确认） · {{ current.connectingNames.join('、') }}</p>
       <div v-if="current.phase === 'ended'" class="result-summary" role="status">
         <template v-if="selfDelta != null"><span>本场 ELO</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
         <span v-else class="next">{{ result ? '本场没有 ELO 变化数据' : '比赛已结束 · 等待加分数据' }}</span>
@@ -380,6 +381,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
 </template>
 
 <style scoped>
+.connecting-names { overflow-wrap: anywhere; }
 .match-context { margin-top: 4px; color: var(--bax-muted); font-size: 11px; }
 .spec-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms cubic-bezier(.16, 1, .3, 1), opacity 160ms ease-out; }
 .spec-reveal.visible { grid-template-rows: 1fr; opacity: 1; }

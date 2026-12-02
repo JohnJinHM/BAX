@@ -210,6 +210,10 @@ fn parse_message(message: &str) -> Option<LogEvent> {
     }
     let first = *message.as_bytes().first()?;
     match first {
+        b'C' => {
+            let name = message.strip_prefix("Client name - ")?.trim();
+            (!name.is_empty()).then(|| LogEvent::ClientName { name: name.into() })
+        }
         b'G' => {
             if let Some(name) = message.strip_prefix("GetPersonaName") {
                 let name = name.trim();

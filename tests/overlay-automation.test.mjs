@@ -6,7 +6,21 @@ const source = await readFile(new URL('../src/shared/overlay-automation.ts', imp
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const { OverlayAutomation } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const settings = { autoExpand: true, collapseBeforeBattleSecs: 60 };
-const match = { matchId: 1, discoveredAt: 0, phase: 'loading', rosterKnown: true, connection: 'connected', clock: null, endedAt: null };
+const match = { matchId: 1, discoveredAt: 0, phase: 'loading', rosterKnown: true, connectingNames: [], players: [], connection: 'connected', clock: null, endedAt: null };
+
+test('a name or account opens the preview once and the official roster gets its own reading time', () => {
+  for (const first of [{ connectingNames: ['Pilot'] }, { players: [{ id: 7 }] }]) {
+    const a = new OverlayAutomation();
+    const loading = { ...match, rosterKnown: false };
+    assert.equal(a.update(loading, settings, 0), false);
+    assert.equal(a.update({ ...loading, ...first }, settings, 1000), true);
+    assert.equal(a.update({ ...loading, ...first }, settings, 2000), null);
+    const deploy = { ...match, phase: 'deployment', clock: { startAt: 60000 } };
+    assert.equal(a.update(deploy, settings, 30000), null);
+    assert.equal(a.update(deploy, settings, 39999), null);
+    assert.equal(a.update(deploy, settings, 40000), false);
+  }
+});
 
 test('anonymous selection stays collapsed; a late or batched roster opens once before battle', () => {
   for (const rosterFirst of [true, false]) {

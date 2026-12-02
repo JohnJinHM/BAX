@@ -181,6 +181,7 @@ mod tests {
             ended_at: None,
             self_team: Some(Team::Alpha),
             roster_known: true,
+            connecting_names: vec![],
             players,
             teams: vec![],
         });

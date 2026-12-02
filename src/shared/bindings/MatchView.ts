@@ -24,7 +24,7 @@ rejoined: boolean, map: string | null, scenario: string | null, deck: string | n
  */
 clock: BattleClock | null, discoveredAt: Timestamp, endedAt: Timestamp | null, selfTeam: Team | null, 
 /**
- * 已经有完整名单。为 `false` 时 `players` 是等待室里先到的玩家，队伍未知。
+ * 已收到正式名单中的玩家行。在此之前按日志 ID 预取的玩家队伍未知。
  */
 rosterKnown: boolean, 
 /**
@@ -34,4 +34,4 @@ players: Array<PlayerView>,
 /**
  * Alpha 与 Bravo 两队的汇总。
  */
-teams: Array<TeamSummary>, };
+teams: Array<TeamSummary>, connectingNames: Array<string>, };
