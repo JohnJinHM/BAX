@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { overlayTooltipKey } from "../shared/overlay-tooltip";
 import ReplayRoster from "./ReplayRoster.vue";
-import PendingNames from "../shared/PendingNames.vue";
-import { rosterGroups, type RosterRow } from "../shared/roster";
+import { overlayItems, rosterGroups, type RosterRow } from "../shared/roster";
+import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, onUpdated, provide, ref, watch } from "vue";
 
 import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
 import { fetchText, mmss, percent, phaseNames, rating } from "../shared/format";
@@ -120,6 +120,68 @@ const teams = computed(() => rosterGroups(current.value)
     return { ...g, rated: values.length, averageValue: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
   }));
 
+/**
+ * 名单排成一个列表：标题、玩家和只有昵称的连接都是其中一行，分队时已有的行滑到新位置。
+ * 同一批新出现的行错开进场。延迟在行第一次出现时定下、之后不变：改动播放中的延迟会让动画跳帧。
+ */
+const staggers = new Map<string, number>();
+const items = computed(() => {
+  const list = overlayItems(current.value, teams.value);
+  const live = new Set(list.map(item => item.key));
+  for (const key of [...staggers.keys()]) if (!live.has(key)) staggers.delete(key);
+  let fresh = 0;
+  for (const item of list) {
+    if (!staggers.has(item.key)) staggers.set(item.key, item.kind === "head" ? 0 : Math.min(fresh++, 11) * 42);
+  }
+  return list;
+});
+/** 数据条在这名玩家的资料有了着落时扫出：已有资料，请求失败，或名单已到且不需要请求。 */
+function statsReady(p: RosterRow) {
+  return p.profile != null || p.fetch.state === "failed" || (!!current.value?.rosterKnown && p.fetch.state === "idle");
+}
+const pendingLabels: Record<NameStatus, string> = {
+  searching: "查询中", ambiguous: "待核实", missing: "未找到", unavailable: "查询失败",
+};
+
+/**
+ * 行换位时滑过去而不是跳过去：分队、推测同队，或上方多出一行备注，都是同一批行换了位置。
+ * 每次渲染前后各量一遍相对列表的位置，差值用一段位移动画补上。进出场的行自己有高度过渡，
+ * 渲染当下不占位移，所以这里只会动到真正换了位置的行。
+ * 没有用 TransitionGroup 自带的换位：它按屏幕坐标算位移，面板缩放不是 100% 时会算偏。
+ */
+const roster = ref<{ $el: HTMLElement } | null>(null);
+let rowTops = new Map<string, number>();
+function measureRows() {
+  const list = roster.value?.$el;
+  const tops = new Map<string, number>();
+  if (!list) return tops;
+  const origin = list.getBoundingClientRect().top;
+  for (const row of list.children as HTMLCollectionOf<HTMLElement>) {
+    if (row.dataset.key) tops.set(row.dataset.key, row.getBoundingClientRect().top - origin);
+  }
+  return tops;
+}
+onBeforeUpdate(() => { rowTops = measureRows(); });
+onUpdated(() => {
+  const list = roster.value?.$el;
+  if (!list || !appearance.value.animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const tops = measureRows();
+  // 量到的是屏幕像素，写进样式的是缩放前的像素。
+  const zoom = (list as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
+  for (const row of list.children as HTMLCollectionOf<HTMLElement>) {
+    const before = rowTops.get(row.dataset.key ?? "");
+    const after = tops.get(row.dataset.key ?? "");
+    if (before == null || after == null || Math.abs(before - after) < 1) continue;
+    const from = `translateY(${(before - after) / zoom}px)`;
+    // 分队时多行同时换位，途中会互相穿过。跨得远的行在途中压暗一下，交叠的文字就不抢眼。
+    const far = Math.abs(before - after) / zoom > row.offsetHeight * 1.5;
+    row.animate(far
+      ? [{ transform: from, opacity: 1 }, { opacity: 0.2, offset: 0.12 }, { opacity: 0.2, offset: 0.3 }, { transform: "translateY(0)", opacity: 1 }]
+      : [{ transform: from }, { transform: "translateY(0)" }],
+      { duration: 460, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  }
+});
+
 const preferences = usePlayerValues(() => shown(snapshot.value, "overlay", "unitPreference")
   ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
 const maggotRatings = useMaggotRatings(() => !shown(snapshot.value, "overlay", "rating") ? [] :
@@ -146,6 +208,40 @@ const meter = computed(() => {
   ].join("\n");
   return { left, right, share, known: true, title };
 });
+
+/**
+ * 展开时胜率不和名单抢时间：等参赛玩家的资料请求都有了结果再从名单下方滑出，
+ * 有人迟迟取不到时最多等四秒。一场比赛只滑出一次，之后只更新数字。
+ */
+const oddsShown = ref(false);
+const meterDropping = ref(false);
+let oddsFor = "";
+let rosterSeenAt: number | null = null;
+let dropTimer = 0;
+let mounted = false;
+watch([current, now, meter], () => {
+  const m = current.value;
+  const identity = m ? `${m.matchId}:${m.discoveredAt}` : "";
+  if (identity !== oddsFor || !m?.rosterKnown) {
+    oddsFor = identity;
+    rosterSeenAt = null;
+    oddsShown.value = false;
+  }
+  if (!m?.rosterKnown) return;
+  rosterSeenAt ??= now.value;
+  if (oddsShown.value || !meter.value?.known) return;
+  const waiting = m.players.some(p => p.team !== "spectators" && (p.fetch.state === "queued" || p.fetch.state === "fetching"));
+  if (waiting && now.value - rosterSeenAt < 4000) return;
+  oddsShown.value = true;
+  // 应用启动时比赛已在进行：直接显示，不补播滑出。
+  if (mounted && expanded.value) {
+    meterDropping.value = true;
+    clearTimeout(dropTimer);
+    dropTimer = window.setTimeout(() => { meterDropping.value = false; }, 900);
+  }
+}, { immediate: true });
+/** 滑出前计量条停在正中，出现时再滑向实际胜率。 */
+const barShare = computed(() => meter.value && (oddsShown.value || !expanded.value) ? meter.value.share : 0.5);
 
 const emptyText = computed(() => {
   const log = snapshot.value?.log;
@@ -289,6 +385,7 @@ function relayout() {
 let unlistenHover: (() => void) | null = null;
 
 onMounted(async () => {
+  mounted = true;
   observer = new ResizeObserver(() => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(relayout); });
   if (panel.value) observer.observe(panel.value);
   // 换到缩放比例不同的显示器时 devicePixelRatio 会变
@@ -298,6 +395,7 @@ onMounted(async () => {
   });
 });
 onUnmounted(() => {
+  clearTimeout(dropTimer);
   observer?.disconnect();
   cancelAnimationFrame(layoutFrame);
   window.removeEventListener("resize", onWindowResize);
@@ -364,7 +462,71 @@ watch(appearance, () => requestAnimationFrame(relayout));
     <ReplayRoster v-if="replay" :replay="replay" :report="result" :self-id="snapshot?.selfId ?? null" :expanded="expanded"
       @player="id => run(() => commands.openBatracePlayer(id))" />
     <template v-else-if="current">
-      <div v-if="meter" class="reveal meter-reveal" :class="{ visible: !expanded }" :aria-hidden="expanded" :inert="expanded"><div class="reveal-content">
+      <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded"><div class="reveal-content">
+      <div v-if="current.phase === 'ended'" class="result-summary" role="status">
+        <template v-if="selfDelta != null"><span>本场 ELO</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
+        <span v-else class="next">{{ result ? '本场没有 ELO 变化数据' : '比赛已结束 · 等待加分数据' }}</span>
+      </div>
+      <TransitionGroup ref="roster" tag="ul" name="row" class="roster">
+        <li
+          v-for="item in items"
+          :key="item.key"
+          :data-key="item.key"
+          class="row"
+          :class="[item.kind, item.tone, item.kind === 'player' && item.player ? { self: item.player.isSelf, stale: item.player.profile && !item.player.profileCurrent } : null]"
+          :style="{ '--d': `${staggers.get(item.key) ?? 0}ms` }"
+          :title="item.kind === 'player' && item.player ? playerTitle(item.player) : undefined"
+        ><div class="row-clip">
+          <div v-if="item.kind === 'head'" class="row-body team-head">
+            <span class="team-title">{{ item.group.title }}</span>
+            <span v-if="current.rosterKnown && item.group.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? '赛前均分' : '均分' }} <AnimatedNumber :value="item.group.averageValue" :enabled="appearance.animations" /></span>
+            <span class="team-count num">{{ item.count }} 人</span>
+          </div>
+          <div v-else class="row-body player">
+            <span class="stats">
+              <Transition name="sweep" appear appear-active-class="sweep-enter-active sweep-appear">
+                <span v-if="item.player && statsReady(item.player)" class="stats-in">
+                  <AnimatedNumber class="elo" :value="beforeRating(item.player)" :enabled="appearance.animations" />
+                  <AnimatedNumber v-if="deltaFor(item.player.id) != null" class="rating-delta" :class="{ gain: deltaFor(item.player.id)! > 0, loss: deltaFor(item.player.id)! < 0 }" :value="deltaFor(item.player.id)" signed :enabled="appearance.animations" />
+                  <span v-else class="lv num">{{ item.player.displayLevel != null ? `Lv${item.player.displayLevel}` : "" }}</span>
+                  <span class="wr num">{{ percent(item.player.profile?.ranked?.winRate) }}</span>
+                  <span class="met num">{{ item.player.encounters.total > 0 ? `遇${item.player.encounters.total}` : "" }}</span>
+                </span>
+              </Transition>
+            </span>
+            <span class="name">
+              <span class="name-line">
+                <template v-if="item.player">
+                  <a class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" :title="`${item.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
+                  <UnitPreferenceBadge :preference="preferences[item.player.id]" />
+                  <PlayerBadges page="overlay" :row="item.player" />
+                  <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[item.player.id]" />
+                </template>
+                <template v-else>
+                  <span class="nickname">{{ item.name }}</span>
+                  <small v-if="item.pending" class="pending-status">{{ pendingLabels[item.pending] }}</small>
+                </template>
+              </span>
+              <template v-if="item.player">
+                <span v-if="item.player.note" class="note" :title="item.player.note">{{ item.player.note }}</span>
+                <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(item.player).length }" :aria-hidden="!specsVisible || !specsFor(item.player).length">
+                  <span class="spec-hint" :title="specsFor(item.player).map(s => s.name).join(' + ')"><span>本局专精</span><SpecIcon v-for="spec in specsFor(item.player).slice(0, 2)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /></span>
+                </span>
+              </template>
+            </span>
+            <span
+              v-if="item.player && item.player.fetch.state !== 'idle'"
+              class="fetch"
+              :class="item.player.fetch.state"
+              :title="fetchText(item.player.fetch)"
+            >
+              {{ item.player.fetch.state === "failed" ? "!" : "…" }}
+            </span>
+          </div>
+        </div></li>
+      </TransitionGroup>
+      </div></div>
+      <div v-if="meter" class="reveal meter-reveal" :class="{ visible: !expanded || oddsShown, dropping: meterDropping }" :aria-hidden="expanded && !oddsShown" :inert="expanded && !oddsShown"><div class="reveal-content">
       <section class="meter" :title="meter.title">
         <div class="meter-head">
           <span class="side" :class="meter.left.tone">
@@ -372,9 +534,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <AnimatedNumber class="side-avg" :value="meter.left.averageValue" :enabled="appearance.animations" />
           </span>
           <span v-if="meter.known" class="odds num">
-            <span :class="meter.left.tone">{{ percent(meter.share) }}</span>
+            <span :class="meter.left.tone"><AnimatedNumber :key="`l${oddsShown}`" :value="meter.share * 100" :enabled="appearance.animations" />%</span>
             <span class="odds-label">胜率</span>
-            <span :class="meter.right.tone">{{ percent(1 - meter.share) }}</span>
+            <span :class="meter.right.tone"><AnimatedNumber :key="`r${oddsShown}`" :value="100 - Math.round(meter.share * 100)" :enabled="appearance.animations" />%</span>
           </span>
           <span v-else class="odds odds-label">等待资料</span>
           <span class="side" :class="meter.right.tone">
@@ -383,62 +545,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
           </span>
         </div>
         <div class="bar" :class="{ unknown: !meter.known }">
-          <span class="fill" :class="meter.left.tone" :style="{ width: `${meter.share * 100}%` }" />
+          <span class="fill" :class="meter.left.tone" :style="{ width: `${barShare * 100}%` }" />
           <span class="fill" :class="meter.right.tone" />
         </div>
-      </section>
-      </div></div>
-      <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded"><div class="reveal-content">
-      <PendingNames :match="current" />
-      <div v-if="current.phase === 'ended'" class="result-summary" role="status">
-        <template v-if="selfDelta != null"><span>本场 ELO</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
-        <span v-else class="next">{{ result ? '本场没有 ELO 变化数据' : '比赛已结束 · 等待加分数据' }}</span>
-      </div>
-      <section
-        v-for="block in teams"
-        :key="block.key"
-        class="team"
-        :class="block.tone"
-      >
-        <div class="team-head">
-          <span class="team-title">{{ block.title }}</span>
-          <span v-if="current.rosterKnown && block.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? '赛前均分' : '均分' }} <AnimatedNumber :value="block.averageValue" :enabled="appearance.animations" /></span>
-          <span class="team-count num">{{ block.count }} 人</span>
-        </div>
-        <ul>
-          <li
-            v-for="p in block.players"
-            :key="p.key"
-            :class="{ self: p.isSelf, stale: p.profile && !p.profileCurrent }"
-            :title="playerTitle(p)"
-          >
-            <span class="elo num">{{ rating(beforeRating(p)) }}</span>
-            <AnimatedNumber v-if="deltaFor(p.id) != null" class="rating-delta" :class="{ gain: deltaFor(p.id)! > 0, loss: deltaFor(p.id)! < 0 }" :value="deltaFor(p.id)" signed :enabled="appearance.animations" />
-            <span v-else class="lv num">{{ p.displayLevel != null ? `Lv${p.displayLevel}` : "" }}</span>
-            <span class="wr num">{{ percent(p.profile?.ranked?.winRate) }}</span>
-            <span class="met num">{{ p.encounters.total > 0 ? `遇${p.encounters.total}` : "" }}</span>
-            <span class="name">
-              <span class="name-line">
-                <a class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id))">{{ p.name }}</a>
-                <UnitPreferenceBadge :preference="preferences[p.id]" />
-                <PlayerBadges page="overlay" :row="p" />
-                <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[p.id]" />
-              </span>
-              <span v-if="p.note" class="note" :title="p.note">{{ p.note }}</span>
-              <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(p).length }" :aria-hidden="!specsVisible || !specsFor(p).length">
-                <span class="spec-hint" :title="specsFor(p).map(s => s.name).join(' + ')"><span>本局专精</span><SpecIcon v-for="spec in specsFor(p).slice(0, 2)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /></span>
-              </span>
-            </span>
-            <span
-              v-if="p.fetch.state !== 'idle'"
-              class="fetch"
-              :class="p.fetch.state"
-              :title="fetchText(p.fetch)"
-            >
-              {{ p.fetch.state === "failed" ? "!" : "…" }}
-            </span>
-          </li>
-        </ul>
       </section>
       </div></div>
 
@@ -458,6 +567,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
 .panel {
   --reveal-duration: 240ms;
   --reveal-easing: cubic-bezier(.16, 1, .3, 1);
+  --row-duration: 400ms;
+  --sweep-duration: 680ms;
   box-sizing: border-box;
   overflow-y: auto;
   padding: 8px 10px 10px;
@@ -706,14 +817,11 @@ header {
   color: var(--bax-faint);
 }
 
-.team {
-  margin-top: 8px;
-}
-
 .team-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  margin: 8px 0 2px;
   padding-bottom: 2px;
   border-bottom: 1px solid var(--bax-border);
 }
@@ -733,13 +841,19 @@ header {
   font-size: 11px;
 }
 
-ul {
+.roster {
   list-style: none;
-  margin: 2px 0 0;
+  margin: 0;
   padding: 0;
 }
 
-li {
+/* 每一行外层是只有一条轨道的网格：进出场时轨道在 0fr 和 1fr 之间过渡，行高连续变化，
+   面板和窗口跟着逐帧伸缩。间距写在最里层，外层才能收到零。 */
+.row { display: grid; grid-template-rows: 1fr; }
+.row-clip { min-height: 0; }
+.row-enter-active > .row-clip, .row-leave-active > .row-clip { overflow: hidden; }
+
+.row-body.player {
   display: grid;
   grid-template-columns: 40px 38px 34px 32px minmax(0, 1fr) 12px;
   align-items: center;
@@ -748,11 +862,69 @@ li {
   border-radius: var(--bax-radius-xs);
 }
 
-li.self {
+.row.self .row-body {
   background: var(--bax-self-bg);
   box-shadow: inset 2px 0 0 var(--bax-self-edge);
 }
-.panel.unlocked li:hover, .panel.unlocked li:focus-within { background: var(--bax-row-hover); }
+.panel.unlocked .row.player:hover .row-body, .panel.unlocked .row.player:focus-within .row-body { background: var(--bax-row-hover); }
+
+/* 数据条占前四列，沿用行的列宽；资料到达前留空，行高由昵称决定，所以扫出时行不跳动。 */
+.stats, .stats-in { display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
+.stats { grid-column: 1 / span 4; }
+.stats-in {
+  grid-column: 1 / -1;
+  position: relative;
+  /* 三倍宽的遮罩，中间一段由实到虚。位置从 100% 移到 0 就是一道向右推进的软边。 */
+  mask: linear-gradient(90deg, #000 33.4%, transparent 66.6%) 0 0 / 300% 100% no-repeat;
+}
+.pending-status { margin-left: 5px; color: var(--bax-muted); font-size: 11px; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- 名单动效 */
+
+/* 行与昵称：高度展开的同时从左侧滑入。同一批新行按 --d 错开。 */
+.row-enter-active, .row-leave-active {
+  transition: grid-template-rows var(--row-duration) var(--reveal-easing) var(--d, 0ms), opacity 260ms ease-out var(--d, 0ms);
+}
+.row-enter-active .row-body { transition: transform var(--row-duration) var(--reveal-easing) var(--d, 0ms); }
+.row-leave-active { transition-delay: 0ms; }
+.row-enter-from, .row-leave-to { grid-template-rows: 0fr; opacity: 0; }
+.row-enter-from .row-body { transform: translateX(-22px); }
+
+/* 数据条：资料到达时向右扫出，先快后慢；软边前面带一道队伍颜色的光。 */
+.sweep-enter-active { animation: stats-sweep var(--sweep-duration) var(--reveal-easing) both; }
+/* 行和数据同时出现时（名单到达、已有本地资料），等行先滑入一点再扫。 */
+.sweep-enter-active.sweep-appear { animation-delay: calc(var(--d, 0ms) + 140ms); }
+.sweep-enter-active::after {
+  content: "";
+  position: absolute;
+  inset: 1px auto 1px 0;
+  width: 34px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone, var(--bax-accent)) 75%, transparent) 60%, transparent);
+  pointer-events: none;
+  animation: stats-glint var(--sweep-duration) var(--reveal-easing) both;
+  animation-delay: inherit;
+}
+@keyframes stats-sweep {
+  from { transform: translateX(-24px); opacity: 0; mask-position: 100% 0; }
+  30% { opacity: 1; }
+  to { transform: translateX(0); opacity: 1; mask-position: 0 0; }
+}
+@keyframes stats-glint {
+  from { transform: translateX(-34px); opacity: 0; }
+  20% { opacity: .85; }
+  to { transform: translateX(150px); opacity: 0; }
+}
+
+/* 胜率：从名单下方滑出，自上而下显影。 */
+.meter { mask: linear-gradient(180deg, #000 33.4%, transparent 66.6%) 0 0 / 100% 300% no-repeat; }
+.meter-reveal.dropping { --reveal-duration: 620ms; }
+.meter-reveal.dropping .meter { animation: meter-drop 620ms var(--reveal-easing) both; }
+@keyframes meter-drop {
+  from { transform: translateY(-18px); opacity: 0; mask-position: 0 100%; }
+  35% { opacity: 1; }
+  to { transform: translateY(0); opacity: 1; mask-position: 0 0; }
+}
 
 .elo {
   font-weight: 600;
@@ -763,7 +935,7 @@ li.self {
   text-shadow: var(--bax-overlay-halo);
 }
 
-li.stale .elo {
+.row.stale .elo {
   color: var(--bax-muted);
 }
 

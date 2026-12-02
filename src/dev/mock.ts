@@ -24,6 +24,75 @@ export function previewOverlayStage(stage: "waitingRoom" | "loading" | "deployme
   void emit("bax://snapshot", structuredClone(fixtureSnapshot));
 }
 
+/**
+ * 预览页按实战日志的节奏重放一次开局：昵称逐个连入，查到账号后取资料，随后正式名单一次到齐。
+ * 时间点固定，便于逐帧核对动效。`speed` 大于 1 时加快。
+ */
+export function previewRosterSequence(speed = 1) {
+  const match = fixtureSnapshot.current;
+  if (!match) return;
+  const roster = structuredClone(match.players).map(p => p.id === 103 ? { ...p, name: "Cypress", logName: "Cypress" } : p);
+  const labels = match.labels;
+  const publish = () => {
+    fixtureSnapshot.revision++;
+    void emit("bax://snapshot", structuredClone(fixtureSnapshot));
+  };
+  const at = (ms: number, step: () => void) => window.setTimeout(() => { step(); publish(); }, ms / speed);
+  const blank = (id: number) => {
+    const p = roster.find(row => row.id === id)!;
+    return { ...p, team: null, profile: null, profileFetchedAt: null, profileCurrent: false, traceCount: null, fetch: { state: "fetching" as const } };
+  };
+  const loaded = (id: number, team = false) => {
+    const p = roster.find(row => row.id === id)!;
+    const profile = p.profile ?? roster.find(row => row.id === 204)!.profile;
+    return { ...p, team: team ? p.team : null, profile, profileFetchedAt: Date.now(), profileCurrent: true,
+      traceCount: p.traceCount ?? 0, fetch: { state: "idle" as const } };
+  };
+  const replace = (next: (typeof roster)[number]) => {
+    match.players = match.players.some(p => p.id === next.id)
+      ? match.players.map(p => p.id === next.id ? next : p) : [...match.players, next];
+  };
+  match.matchId = 8999927; match.discoveredAt = Date.now();
+  match.phase = "loading"; match.connection = "connected"; match.endedAt = null; match.clock = null;
+  match.rosterKnown = false; match.selfTeam = null; match.players = []; match.teams = []; match.labels = {};
+  match.connectingNames = []; match.pendingNames = {}; match.inferredParties = [];
+  fixtureSnapshot.alert = null; fixtureSnapshot.reminders = [];
+  publish();
+  // 连入时刻（毫秒）与查询结果。Grove 模拟站点上查不到的昵称，Elm 模拟重名。
+  const arrivals: [number, number, "found" | "missing" | "ambiguous"][] = [
+    [400, 101, "found"], [800, 201, "found"], [2100, 104, "found"], [2500, 205, "missing"], [3600, 102, "found"],
+    [3900, 203, "ambiguous"], [4300, 105, "found"], [6000, 204, "found"], [7400, 103, "found"],
+  ];
+  for (const [ms, id, outcome] of arrivals) {
+    const name = roster.find(p => p.id === id)!.logName!;
+    at(ms, () => { match.connectingNames.push(name); match.pendingNames[name] = "searching"; });
+    if (outcome === "found") {
+      at(ms + 450, () => { delete match.pendingNames[name]; replace(blank(id)); });
+      at(ms + 1100, () => replace(loaded(id)));
+    } else {
+      at(ms + 500, () => { match.pendingNames[name] = outcome; });
+    }
+  }
+  at(5200, () => { match.inferredParties = [[101, 104]]; });
+  // 最后一人连入后隔一段时间，正式名单一次写出，部署阶段同时开始。
+  const listed = 9500;
+  at(listed, () => {
+    match.rosterKnown = true; match.selfTeam = "bravo"; match.phase = "deployment";
+    match.clock = { startAt: Date.now() + 60_000, source: "logEstimate" };
+    match.connectingNames = []; match.pendingNames = {}; match.inferredParties = []; match.labels = labels;
+    match.players = roster.map(p => {
+      const known = match.players.find(row => row.id === p.id);
+      if (known) return { ...known, team: p.team };
+      // 本机玩家有本地旧资料，名单一到就能显示，随后刷新；其余两人这时才开始请求。
+      return p.id === 202 ? { ...loaded(202, true), profileCurrent: false, fetch: { state: "fetching" as const } }
+        : { ...blank(p.id), team: p.team };
+    });
+  });
+  at(listed + 500, () => replace(loaded(202, true)));
+  at(listed + 800, () => replace(loaded(203, true)));
+  at(listed + 1300, () => replace({ ...blank(205), team: "bravo", fetch: { state: "failed", kind: "notFound", retryAt: null } }));
+}
+
 export function installMock(options: { locked?: boolean; collapsed?: boolean } = {}) {
   mockWindows("main");
   const params = new URLSearchParams(location.search);

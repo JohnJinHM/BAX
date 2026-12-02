@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 const source = await readFile(new URL('../src/shared/roster.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { archiveBadges, authorPlayerId, currentRelations, playerLabels, rosterGroups } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { archiveBadges, authorPlayerId, currentRelations, overlayItems, playerLabels, rosterGroups } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const match = { rosterKnown: false, selfTeam: null, players: [] };
 test('only confirmed active teammates and opponents receive a relation', () => {
   const active = { rosterKnown: true, selfTeam: 'bravo', phase: 'inBattle', players: [
@@ -33,6 +33,58 @@ test('archive badges prefer the current player and fall back to cached data', ()
   const current = { ...match, players: [{ id: 301, profile, traceCount: 0 }] };
   assert.deepEqual(archiveBadges(301, current, cached, 4), { labels: [], profile, traceCount: 0 });
   assert.deepEqual(archiveBadges(301, match, cached, 4), { labels: [], profile: cached, traceCount: 4 });
+});
+
+const connecting = (extra = {}) => ({ ...match, connection: 'connected', phase: 'loading', inferredParties: [],
+  connectingNames: ['Ash', 'Birch', 'Cedar'], pendingNames: { Birch: 'searching', Cedar: 'missing' },
+  players: [{ id: 11, name: 'Ash', logName: 'Ash', team: null, profile: null }], ...extra });
+const overlay = m => overlayItems(m, rosterGroups(m));
+const rowKeys = m => overlay(m).filter(i => i.kind === 'player').map(i => i.key);
+
+test('the overlay lists identified and name-only connections as rows in connection order', () => {
+  const items = overlay(connecting());
+  assert.deepEqual(items.map(i => [i.kind, i.kind === 'head' ? i.count : i.name, i.pending ?? null]), [
+    ['head', 3, null], ['player', 'Ash', null], ['player', 'Birch', 'searching'], ['player', 'Cedar', 'missing'],
+  ]);
+  assert.equal(items[1].player.id, 11);
+  assert.equal(items[2].player, null);
+  // 只有昵称时也要有“待分队”这一组。
+  assert.deepEqual(overlay(connecting({ players: [], pendingNames: { Ash: 'searching' }, connectingNames: ['Ash'] })).map(i => i.kind), ['head', 'player']);
+});
+
+test('a player keeps one overlay row from first connection to the official roster', () => {
+  const before = rowKeys(connecting());
+  // 查到账号：Birch 从待确认变成临时玩家，行不换。
+  const found = connecting({ pendingNames: { Cedar: 'missing' }, players: [
+    { id: 11, name: 'Ash', logName: 'Ash', team: null, profile: null },
+    { id: 12, name: 'BIRCH from profile', logName: 'Birch', team: null, profile: null },
+  ] });
+  assert.deepEqual(rowKeys(found), before);
+  // 正式名单：分到两队，Cedar 才有账号，仍是原来那三行。
+  const listed = { ...found, rosterKnown: true, selfTeam: 'alpha', phase: 'deployment', connectingNames: [], pendingNames: {},
+    players: [
+      { id: 13, name: 'Cedar', logName: 'Cedar', team: 'alpha', profile: null },
+      { id: 11, name: 'Ash', logName: 'Ash', team: 'bravo', profile: null },
+      { id: 12, name: 'Birch', logName: 'Birch', team: 'bravo', profile: null },
+    ] };
+  assert.deepEqual(rowKeys(listed).sort(), [...before].sort());
+  assert.deepEqual(overlay(listed).map(i => i.kind === 'head' ? i.group.title : i.name), ['我方', 'Cedar', '敌方', 'Ash', 'Birch']);
+});
+
+test('players sharing a nickname get separate overlay rows', () => {
+  const twins = { ...match, rosterKnown: true, selfTeam: 'alpha', phase: 'deployment', connection: 'connected',
+    connectingNames: [], pendingNames: {}, players: [
+      { id: 21, name: 'Twin', logName: 'Twin', team: 'alpha', profile: null },
+      { id: 22, name: 'Twin', logName: 'twin', team: 'bravo', profile: null },
+      { id: 23, name: null, logName: null, team: 'bravo', profile: null },
+    ] };
+  assert.deepEqual(rowKeys(twins), ['player-21', 'player-22', 'player-23']);
+});
+
+test('name-only rows disappear once the match is over or the connection is lost', () => {
+  for (const change of [{ phase: 'ended' }, { connection: 'disconnected' }]) {
+    assert.deepEqual(overlay(connecting({ ...change })).map(i => i.kind === 'head' ? i.count : i.name), [1, 'Ash']);
+  }
 });
 
 test('the author badge follows the account in the log roster', () => {
