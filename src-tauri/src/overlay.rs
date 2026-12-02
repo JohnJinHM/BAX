@@ -565,7 +565,7 @@ pub(crate) fn tooltip_open(window: &WebviewWindow) -> bool {
     window.label() == LABEL
         && window
             .try_state::<OverlayState>()
-            .is_some_and(|state| state.tooltip_top.lock().unwrap().is_some())
+            .is_some_and(|state| state.tooltip_top.lock().expect("悬浮窗提示位置").is_some())
 }
 
 /// 页面按内容报告的大小，逻辑像素。开启吸附边缘时，位置和大小一起算、一次改完：
@@ -581,7 +581,10 @@ pub fn fit(
     };
     let logical = LogicalSize::new(width, height);
     let overlay = app.state::<OverlayState>();
-    let previous = std::mem::replace(&mut *overlay.tooltip_top.lock().unwrap(), tooltip_top);
+    let previous = std::mem::replace(
+        &mut *overlay.tooltip_top.lock().expect("悬浮窗提示位置"),
+        tooltip_top,
+    );
     let tooltip_resize = previous.is_some() || tooltip_top.is_some();
     let geometry = (tooltip_resize || snap_enabled(app))
         .then(|| geometry(&window))
@@ -633,7 +636,7 @@ fn schedule_snap(app: &AppHandle) {
                 .state::<OverlayState>()
                 .tooltip_top
                 .lock()
-                .unwrap()
+                .expect("悬浮窗提示位置")
                 .is_none()
         {
             // 拖动时按住鼠标不动不会产生移动事件，等松手再贴边

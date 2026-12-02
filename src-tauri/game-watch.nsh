@@ -16,6 +16,20 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  ; Let the old shell finish flushing its database and window state before replacing files.
+  ClearErrors
+  ${GetOptions} $CMDLINE "/BAXWAITPID=" $R0
+  ${IfNot} ${Errors}
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i R0) p.R1'
+    ${If} $R1 != 0
+      System::Call 'kernel32::WaitForSingleObject(p R1, i 30000) i.R0'
+      System::Call 'kernel32::CloseHandle(p R1)'
+      ${If} $R0 != 0
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
   !insertmacro BAX_StopWatcher
 !macroend
 !macro NSIS_HOOK_POSTINSTALL
@@ -23,6 +37,15 @@
   ${If} $R1 == $R2
     Exec '$R0'
   ${EndIf}
+  ; This current-user installer inherits BAX_DATA_DIR. Relaunch in the same environment.
+  ClearErrors
+  ${GetOptions} $CMDLINE "/BAXRELAUNCH" $R0
+  ${IfNot} ${Errors}
+  ${AndIf} $UpdateMode = 1
+    ReadEnvStr $R1 "BAX_UPDATE_RELAUNCH_FLAGS"
+    Exec '"$INSTDIR\${MAINBINARYNAME}.exe" $R1'
+  ${EndIf}
+  ClearErrors
 !macroend
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro BAX_StopWatcher

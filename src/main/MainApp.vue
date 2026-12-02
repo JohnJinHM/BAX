@@ -18,7 +18,7 @@ useSkin(snapshot);
 const dismissedVersion = ref<string | null>(null);
 const updateVersion = computed(() => {
   const update = appStatus.value?.update;
-  return update?.state === "available" && update.version !== dismissedVersion.value ? update.version : null;
+  return !update?.automatic && update?.state === "available" && update.version !== dismissedVersion.value ? update.version : null;
 });
 async function openUpdate() {
   dismissedVersion.value = appStatus.value?.update.version ?? null;
@@ -59,7 +59,7 @@ const apiLine = computed(() => {
       </div>
       <button v-for="t in tabs" :key="t" :class="{ active: tab === t }" @click="openTab(t)">{{ pages[t].title }}</button>
       <div class="status">
-        <button v-if="appStatus?.update?.version" @click="openUpdate">新版本 {{ appStatus.update.version }}</button>
+        <button v-if="appStatus?.update?.version && (!appStatus.update.automatic || appStatus.update.state === 'ready')" @click="openUpdate">新版本 {{ appStatus.update.version }}</button>
         <div :class="{ error: snapshot?.log.error }">{{ logLine }}</div>
         <div v-if="apiLine">{{ apiLine }}</div>
         <div v-if="snapshot?.archive.pending">{{ snapshot.archive.pending }} 场在等战报</div>

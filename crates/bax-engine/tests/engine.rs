@@ -270,7 +270,7 @@ async fn connecting_names_search_once_and_official_roster_replaces_provisional_p
             })
     })
     .await;
-    let m = found.current.as_ref().unwrap();
+    let m = found.current.as_ref().expect("当前对局");
     assert_eq!(m.players.len(), 1);
     assert_eq!(m.players[0].team, None);
     assert_eq!(m.pending_names.len(), 2);
@@ -279,7 +279,7 @@ async fn connecting_names_search_once_and_official_roster_replaces_provisional_p
         s.current.as_ref().is_some_and(|m| m.roster_known)
     })
     .await;
-    let m = official.current.as_ref().unwrap();
+    let m = official.current.as_ref().expect("当前对局");
     assert!(m.pending_names.is_empty() && m.inferred_parties.is_empty());
     assert!(!m.players.iter().any(|p| p.id == PlayerId(707)));
 }
@@ -309,7 +309,7 @@ async fn connecting_player_keeps_batrace_identity_when_profile_is_unavailable() 
         })
     })
     .await;
-    let m = snap.current.as_ref().unwrap();
+    let m = snap.current.as_ref().expect("当前对局");
     assert!(m.pending_names.is_empty());
     assert_eq!(m.players[0].name.as_deref(), Some("Birch"));
     assert_eq!(
@@ -342,7 +342,7 @@ async fn watching_a_replay_changes_the_overlay_but_preserves_the_live_match() {
         );
     fx.append(&start);
     let playing = wait_for(&engine, "切换回放", |s| s.replay.is_some()).await;
-    let r = playing.replay.as_ref().unwrap();
+    let r = playing.replay.as_ref().expect("已解析回放");
     assert_eq!(r.match_id, MatchId(8000000));
     assert_eq!(r.map.as_deref(), Some("Baltiisk"));
     assert_eq!(r.players.len(), 2);
@@ -354,8 +354,13 @@ async fn watching_a_replay_changes_the_overlay_but_preserves_the_live_match() {
     })
     .await;
     assert_eq!(after.current, before.current);
-    let store = Store::open(&fx.store_path()).unwrap();
-    assert!(store.match_record(MatchId(8000000)).unwrap().is_none());
+    let store = Store::open(&fx.store_path()).expect("测试数据库");
+    assert!(
+        store
+            .match_record(MatchId(8000000))
+            .expect("查询回放记录")
+            .is_none()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

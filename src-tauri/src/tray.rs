@@ -44,7 +44,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             }
             "quit" => {
                 tracing::info!("从托盘退出");
-                app.exit(0);
+                crate::updater::quit(app);
             }
             _ => {}
         })
