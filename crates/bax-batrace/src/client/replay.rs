@@ -9,6 +9,10 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 const REPLAY_HOST: &str = "https://pub-a42fc71ab912452e8518924f70e2d5b4.r2.dev";
 pub const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
+fn replay_url(id: MatchId) -> String {
+    format!("{REPLAY_HOST}/ru/replays/fight_{id}.replay.zip")
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Availability {
@@ -18,11 +22,7 @@ struct Availability {
 }
 
 impl BatraceClient {
-    pub async fn download_replay(
-        &self,
-        id: MatchId,
-        output: &mut (impl AsyncWrite + Unpin),
-    ) -> Result<(), String> {
+    async fn check_replay_available(&self, id: MatchId) -> Result<(), String> {
         let api = self.upstream.as_ref().ok_or("未配置游戏回放数据源")?;
         let summary = self
             .fetch_at::<Availability>(
@@ -56,11 +56,35 @@ impl BatraceClient {
                 ));
             }
         }
-        self.copy_replay(
-            &format!("{REPLAY_HOST}/ru/replays/fight_{id}.replay.zip"),
-            output,
-        )
-        .await
+        Ok(())
+    }
+
+    /// 侧栏只确认公开 ZIP 是否已有文件，不下载正文。
+    pub async fn has_public_replay(&self, id: MatchId) -> bool {
+        if self.check_replay_available(id).await.is_err() {
+            return false;
+        }
+        self.http
+            .head(replay_url(id))
+            .send()
+            .await
+            .is_ok_and(|response| {
+                response.status() == reqwest::StatusCode::OK
+                    && response
+                        .headers()
+                        .get(reqwest::header::CONTENT_LENGTH)
+                        .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
+                        .is_none_or(|n| (1..=MAX_ARCHIVE_BYTES).contains(&n))
+            })
+    }
+
+    pub async fn download_replay(
+        &self,
+        id: MatchId,
+        output: &mut (impl AsyncWrite + Unpin),
+    ) -> Result<(), String> {
+        self.check_replay_available(id).await?;
+        self.copy_replay(&replay_url(id), output).await
     }
 
     async fn copy_replay(

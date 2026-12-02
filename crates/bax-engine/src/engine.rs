@@ -778,6 +778,11 @@ impl Engine {
             .map_err(|e| e.to_string())?
     }
 
+    pub async fn has_match_replay(&self, id: MatchId) -> bool {
+        matches!(self.match_replay(id).await, Ok(Some(_)))
+            || self.client.has_public_replay(id).await
+    }
+
     pub async fn download_replay(&self, id: MatchId) -> Result<crate::replay::MatchReplay, String> {
         let cache = self.store_path.with_file_name("replays");
         let staged = crate::replay::stage(&cache)?;

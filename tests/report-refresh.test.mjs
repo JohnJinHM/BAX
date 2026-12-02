@@ -23,12 +23,13 @@ function component(file, engine, extra = {}) {
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
   const modules = { ...extra };
-  if (file === 'ReportView') {
+  const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus' }[file];
+  if (composable) {
     const replay = {};
-    const source = readFileSync(new URL('../src/main/useMatchReplay.ts', import.meta.url), 'utf8');
+    const source = readFileSync(new URL(`../src/main/${composable}.ts`, import.meta.url), 'utf8');
     vm.runInNewContext(ts.transpileModule(source, {compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }}).outputText,
       { exports: replay, require: id => id === 'vue' ? vue : engine });
-    modules['./useMatchReplay'] = replay;
+    modules[`./${composable}`] = replay;
   }
   vm.runInNewContext(compiled, { exports, require: id => id === 'vue' ? vue : id.endsWith('/engine') ? engine : id.endsWith('/format') ? format : (modules[id] ?? {}),
     getComputedStyle: () => ({ getPropertyValue: () => '#ffffff' }), document: { documentElement: {} },
@@ -177,11 +178,12 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
 
 test('history refresh keeps all requested pages when it overtakes an outstanding load', async () => {
   const snapshot = shallowRef(snapshotData());
+  const archivedReplay = shallowRef(null);
   const selectedMatch = ref(null);
   const source = Array.from({ length: 650 }, (_, matchId) => ({ matchId, report: { state: 'ready' } }));
   let hold = false;
   let release;
-  const history = component('HistoryPanel', { useSnapshot: () => snapshot, commands: {
+  const history = component('HistoryPanel', { useSnapshot: () => snapshot, archivedReplay, commands: {
     matchHistory: async (limit, offset) => {
       assert.ok(limit <= 500);
       const page = source.slice(offset, offset + limit);
@@ -194,6 +196,11 @@ test('history refresh keeps all requested pages when it overtakes an outstanding
   try {
     await flush();
     const state = app._instance.setupState;
+    assert.equal(state.reportText(source[0]), '有战报');
+    archivedReplay.value = { matchId: source[0].matchId };
+    assert.equal(state.reportText(source[0]), '有回放');
+    assert.equal(state.reportText(source[1]), '有战报');
+    assert.equal(state.reportText({ ...source[0], report: { state: 'cancelled' } }), '取消');
     for (let i = 1; i < 5; ++i) await state.load(true);
     selectedMatch.value = 550;
     hold = true;

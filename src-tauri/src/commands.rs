@@ -453,6 +453,11 @@ pub async fn match_replay(
 }
 
 #[tauri::command]
+pub async fn has_match_replay(state: State<'_, AppState>, id: MatchId) -> Result<bool, String> {
+    Ok(state.engine.has_match_replay(id).await)
+}
+
+#[tauri::command]
 pub async fn import_replay(
     window: Window,
     state: State<'_, AppState>,

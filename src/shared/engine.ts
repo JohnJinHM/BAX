@@ -41,7 +41,13 @@ export interface AppStatus {
 
 const snapshot = shallowRef<Snapshot | null>(null);
 const appStatus = shallowRef<AppStatus | null>(null);
+export const archivedReplay = shallowRef<{ matchId: number } | null>(null);
 let subscribed: Promise<void> | null = null;
+
+function replayArchived<T extends MatchReplay | null>(replay: T): T {
+  if (replay) archivedReplay.value = { matchId: replay.matchId };
+  return replay;
+}
 
 function acceptSnapshot(next: Snapshot) {
   // 事件与主动读取可能乱序到达，以修订号为准
@@ -141,8 +147,9 @@ export const commands = {
   /** 一场比赛的战后分析；还没有战报时为 null。 */
   matchReport: (id: number) => invoke<MatchReportView | null>("match_report", { id }),
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
-  importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id }),
-  downloadReplay: (id: number) => invoke<MatchReplay>("download_replay", { id }),
+  hasMatchReplay: (id: number) => invoke<boolean>("has_match_replay", { id }),
+  importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id }).then(replayArchived),
+  downloadReplay: (id: number) => invoke<MatchReplay>("download_replay", { id }).then(replayArchived),
   locateMatchFile: (id: number) => invoke<{ kind: "gameLog" | "report"; path: string }>("locate_match_file", { id }),
   revealFileLocation: (path: string) => invoke<void>("reveal_file_location", { path }),
   openMatchReportFile: (id: number) => invoke<string>("open_match_report_file", { id }),

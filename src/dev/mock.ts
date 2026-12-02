@@ -280,6 +280,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       case "open_batrace_player":
         window.open(`https://dash.batrace.top/player/${Number((args as { id: number }).id)}`, "_blank", "noopener,noreferrer");
         return null;
+      case "has_match_replay": {
+        const { id } = args as { id: number };
+        return replayFiles.has(id) || (params.has("localReplay") || params.has("onlineReplay")) && !!fixtureReport(id);
+      }
       case "match_replay":
       case "download_replay":
       case "import_replay": {

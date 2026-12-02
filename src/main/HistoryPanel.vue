@@ -6,12 +6,14 @@ import { commands, errorText, useSnapshot } from "../shared/engine";
 import { mmss, phaseNames } from "../shared/format";
 import MatchTag from "../shared/MatchTag.vue";
 import HistoryLogToolbar from "./HistoryLogToolbar.vue";
+import { useHistoryReplayStatus } from "./useHistoryReplayStatus";
 import { clearHistoryPlayer, historyLimit, historyPageSize as PAGE, historyPlayer, historyQuery as query, selectMatch, selectedMatch } from "./navigation";
 
 // 战后分析带着图表库，打开这一页时才加载
 const ReportView = defineAsyncComponent(() => import("./ReportView.vue"));
 
 const snapshot = useSnapshot();
+const { available: replayIds, directive: vReplayStatus } = useHistoryReplayStatus();
 let timer: number | undefined;
 const rows = ref<HistoryRow[]>([]);
 const failure = ref<string | null>(null);
@@ -73,7 +75,12 @@ function date(at: number): string {
 }
 
 // 列表行右侧的状态只放四个字以内，保持每行等高；需要更完整的说明时放进 title
+function hasReplay(row: HistoryRow): boolean {
+  return row.report.state !== "cancelled" && replayIds.value.has(row.matchId);
+}
+
 function reportText(row: HistoryRow): string {
+  if (hasReplay(row)) return "有回放";
   switch (row.report.state) {
     case "cancelled":
       return "取消";
@@ -120,7 +127,9 @@ function reportTitle(row: HistoryRow): string | undefined {
               <span class="num">ID {{ row.matchId }}</span>
               <span v-if="row.durationMs != null" class="num">{{ mmss(row.durationMs) }}</span>
               <span>{{ row.players }} 人</span>
-              <span class="state" :class="row.report.state" :title="reportTitle(row)">{{ reportText(row) }}</span>
+              <span v-replay-status="row.report.state === 'cancelled' ? null : row.matchId"
+                class="state" :class="hasReplay(row) ? 'ready' : row.report.state"
+                :title="reportTitle(row)">{{ reportText(row) }}</span>
             </span>
           </button>
         </li>
