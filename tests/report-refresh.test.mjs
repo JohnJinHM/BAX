@@ -22,7 +22,15 @@ function component(file, engine, extra = {}) {
   const script = compileScript(parse(source).descriptor, { id: file }).content;
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
-  vm.runInNewContext(compiled, { exports, require: id => id === 'vue' ? vue : id.endsWith('/engine') ? engine : id.endsWith('/format') ? format : (extra[id] ?? {}),
+  const modules = { ...extra };
+  if (file === 'ReportView') {
+    const replay = {};
+    const source = readFileSync(new URL('../src/main/useMatchReplay.ts', import.meta.url), 'utf8');
+    vm.runInNewContext(ts.transpileModule(source, {compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }}).outputText,
+      { exports: replay, require: id => id === 'vue' ? vue : engine });
+    modules['./useMatchReplay'] = replay;
+  }
+  vm.runInNewContext(compiled, { exports, require: id => id === 'vue' ? vue : id.endsWith('/engine') ? engine : id.endsWith('/format') ? format : (modules[id] ?? {}),
     getComputedStyle: () => ({ getPropertyValue: () => '#ffffff' }), document: { documentElement: {} },
     window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }) },
   });
@@ -130,8 +138,11 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   const snapshot = shallowRef(snapshotData());
   const row = ref({ matchId: 123, report: { state: 'ready' } });
   let loads = 0;
+  let finishDownload;
   const report = component('ReportView', { useSnapshot: () => snapshot, commands: {
     matchReport: async id => { loads++; return { analysis: { matchId: id } }; },
+    matchReplay: async () => null,
+    downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
   } }, { '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
   const app = renderer.createApp({ render: () => h(report, { id: row.value.matchId, row: row.value }) });
   app.mount({});
@@ -151,8 +162,12 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     await flush();
     assert.equal(loads, 2);
     assert.deepEqual(state.selectedRange, [60, 600]);
+    const download = state.readReplay('download');
     row.value = { matchId: 124, report: { state: 'ready' } };
     await flush();
+    finishDownload();
+    await download;
+    assert.equal(state.replay, null);
     assert.equal(loads, 3);
     assert.equal(state.selectedRange, null);
     assert.equal(state.expanded, null);

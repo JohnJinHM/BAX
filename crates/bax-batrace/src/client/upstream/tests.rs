@@ -33,6 +33,30 @@ fn report() -> Value {
 }
 
 #[tokio::test]
+async fn replay_download_checks_match_visibility_and_unlock_time() {
+    let api = MockServer::start().await;
+    let client = client(&api, &api);
+    for (id, summary, expected) in [
+        (10, json!({"id":11,"isPublic":true}), "比赛号不匹配"),
+        (11, json!({"id":11,"isPublic":false}), "尚未公开"),
+        (
+            12,
+            json!({"id":12,"isPublic":true,"possibleTimeToDownloadReplay":"2999-02-01T00:00:00Z"}),
+            "开放下载",
+        ),
+    ] {
+        mock(&api, &format!("/replay/{id}"), summary, 1).await;
+        let mut bytes = Vec::new();
+        let message = client
+            .download_replay(MatchId(id), &mut bytes)
+            .await
+            .expect_err("回放不可用");
+        assert!(message.contains(expected));
+        assert!(bytes.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn transport_failure_allows_immediate_profile_and_recent_fight_recovery() {
     // 关闭两次连接（含自动重试），随后在同一地址提供正常响应。
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

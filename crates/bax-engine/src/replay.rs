@@ -1,0 +1,409 @@
+//! 比赛记录的回放文件。只解压清单和对局模型，保留完整 ZIP 供后续播放。
+use bax_batrace::client::replay::MAX_ARCHIVE_BYTES;
+use bax_core::MatchId;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use tempfile::NamedTempFile;
+use zip::ZipArchive;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct MatchReplay {
+    pub match_id: MatchId,
+    pub path: PathBuf,
+    pub death_count: usize,
+    pub players: Vec<ReplayPlayer>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ReplayPlayer {
+    pub id: Option<i64>,
+    pub name: Option<String>,
+    pub units: Vec<ReplayUnit>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ReplayUnit {
+    pub net_id: Option<i64>,
+    pub name: String,
+    pub kills: Vec<ReplayKill>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ReplayKill {
+    pub seconds: Option<i64>,
+    pub victim_net_id: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    format_version: u32,
+    replay_model_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Model {
+    id: MatchId,
+    summary: Option<Summary>,
+    details: Details,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Summary {
+    participants: Vec<Participant>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Participant {
+    id: i64,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Details {
+    fight_statistic: FightStatistic,
+    unit_infos: Vec<UnitInfo>,
+    units: BTreeMap<i64, Instance>,
+    unit_deaths: Vec<Death>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct FightStatistic {
+    start_time: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Instance {
+    net_id: Option<i64>,
+    client_id: Option<i64>,
+    info_index: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct UnitInfo {
+    unit_id: i64,
+    #[serde(default)]
+    options: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Death {
+    time: Option<i64>,
+    killer_net_id: Option<i64>,
+    victim_net_id: Option<i64>,
+}
+
+impl Model {
+    fn view(self, path: &Path) -> Result<MatchReplay, String> {
+        let details = self.details;
+        let death_count = details.unit_deaths.len();
+        let mut kills: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for death in details.unit_deaths {
+            let seconds = death
+                .time
+                .zip(details.fight_statistic.start_time)
+                .and_then(|(time, start)| time.checked_sub(start))
+                .filter(|&secs| secs >= 0);
+            kills
+                .entry(death.killer_net_id)
+                .or_default()
+                .push(ReplayKill {
+                    seconds,
+                    victim_net_id: death.victim_net_id,
+                });
+        }
+        for events in kills.values_mut() {
+            events.sort_by_key(|event| event.seconds.unwrap_or(i64::MAX));
+        }
+        let mut players = BTreeMap::new();
+        for p in self.summary.into_iter().flat_map(|s| s.participants) {
+            players.insert(
+                Some(p.id),
+                ReplayPlayer {
+                    id: Some(p.id),
+                    name: p.name,
+                    units: Vec::new(),
+                },
+            );
+        }
+        let names: Vec<_> = details
+            .unit_infos
+            .iter()
+            .map(|info| {
+                crate::variants::resolve(info.unit_id, &info.options)
+                    .map(|v| v.name)
+                    .unwrap_or_else(|| format!("型号 #{}", info.unit_id))
+            })
+            .collect();
+        for (net_id, unit) in details.units {
+            if unit.net_id.is_some_and(|inner| inner != net_id) {
+                return Err("回放中的单位实例号与索引不一致".into());
+            }
+            let player = players
+                .entry(unit.client_id)
+                .or_insert_with(|| ReplayPlayer {
+                    id: unit.client_id,
+                    name: None,
+                    units: Vec::new(),
+                });
+            player.units.push(ReplayUnit {
+                net_id: Some(net_id),
+                name: unit
+                    .info_index
+                    .and_then(|i| names.get(i))
+                    .cloned()
+                    .unwrap_or_else(|| "未知型号".into()),
+                kills: kills.remove(&Some(net_id)).unwrap_or_default(),
+            });
+        }
+        if !kills.is_empty() {
+            let unknown = players.entry(None).or_insert_with(|| ReplayPlayer {
+                id: None,
+                name: None,
+                units: Vec::new(),
+            });
+            unknown
+                .units
+                .extend(kills.into_iter().map(|(net_id, kills)| ReplayUnit {
+                    net_id,
+                    name: "未知单位".into(),
+                    kills,
+                }));
+        }
+        for player in players.values_mut() {
+            player
+                .units
+                .sort_by_key(|u| (std::cmp::Reverse(u.kills.len()), u.net_id));
+        }
+        Ok(MatchReplay {
+            match_id: self.id,
+            path: path.to_owned(),
+            death_count,
+            players: players.into_values().collect(),
+        })
+    }
+}
+
+fn read_member<T: DeserializeOwned>(
+    zip: &mut ZipArchive<File>,
+    name: &str,
+    limit: u64,
+) -> Result<T, String> {
+    let member = zip.by_name(name).map_err(|_| "回放缺少清单指定的文件")?;
+    if member.is_dir() || member.size() > limit {
+        return Err("回放清单或模型大小异常".into());
+    }
+    let mut bytes = Vec::new();
+    member
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("读取回放内容失败：{e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err("回放清单或模型过大".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| format!("回放内容无法解析：{e}"))
+}
+
+fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
+    let file = File::open(path).map_err(|e| format!("打开回放失败：{e}"))?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_ARCHIVE_BYTES {
+        return Err("回放文件超过 256 MiB".into());
+    }
+    let mut archive = ZipArchive::new(file).map_err(|_| "无法打开回放 ZIP，文件可能不完整")?;
+    let manifest: Manifest = read_member(&mut archive, "manifest.json", 256 * 1024)?;
+    if manifest.format_version != 1 {
+        return Err(format!("暂不支持回放格式 {}", manifest.format_version));
+    }
+    let model: Model = read_member(&mut archive, &manifest.replay_model_path, 32 * 1024 * 1024)?;
+    if model.id != id {
+        return Err(format!("文件属于对局 {}，当前对局为 {id}", model.id));
+    }
+    model.view(path)
+}
+
+pub fn game_dir() -> Option<PathBuf> {
+    Some(
+        PathBuf::from(std::env::var_os("USERPROFILE")?)
+            .join("AppData/LocalLow/SteelBalalaikaStudio/BrokenArrow/Downloads/Replays"),
+    )
+}
+
+fn filename(id: MatchId) -> String {
+    format!("fight_{id}.replay.zip")
+}
+
+pub(crate) fn local(
+    cache: &Path,
+    game: Option<&Path>,
+    id: MatchId,
+) -> Result<Option<MatchReplay>, String> {
+    let name = filename(id);
+    let mut error = None;
+    let cached = cache.join(&name);
+    if cached.try_exists().map_err(|e| e.to_string())? {
+        match decode(&cached, id) {
+            Ok(view) => return Ok(Some(view)),
+            Err(e) => error = Some(e),
+        }
+    }
+    let entries = match game.map(fs::read_dir).transpose() {
+        Ok(Some(entries)) => entries,
+        Ok(None) => return error.map_or(Ok(None), Err),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return error.map_or(Ok(None), Err),
+        Err(e) => return Err(format!("无法查看游戏回放目录：{e}")),
+    };
+    let suffix = format!("_{name}");
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if file_name != name && !file_name.ends_with(&suffix) {
+            continue;
+        }
+        match decode(&entry.path(), id) {
+            Ok(view) => return Ok(Some(view)),
+            Err(e) => error = Some(e),
+        }
+    }
+    error.map_or(Ok(None), Err)
+}
+
+pub(crate) fn stage(cache: &Path) -> Result<NamedTempFile, String> {
+    fs::create_dir_all(cache)
+        .and_then(|()| NamedTempFile::new_in(cache))
+        .map_err(|e| format!("创建回放临时文件失败：{e}"))
+}
+
+pub(crate) fn publish(
+    staged: NamedTempFile,
+    cache: &Path,
+    id: MatchId,
+) -> Result<MatchReplay, String> {
+    let mut view = decode(staged.path(), id)?;
+    let path = cache.join(filename(id));
+    staged
+        .persist(&path)
+        .map_err(|e| format!("保存回放失败：{e}"))?;
+    view.path = path;
+    Ok(view)
+}
+
+pub(crate) fn import(cache: &Path, id: MatchId, path: &Path) -> Result<MatchReplay, String> {
+    let source = File::open(path).map_err(|e| format!("打开回放失败：{e}"))?;
+    let mut staged = stage(cache)?;
+    let length = io::copy(
+        &mut source.take(MAX_ARCHIVE_BYTES + 1),
+        staged.as_file_mut(),
+    )
+    .map_err(|e| format!("复制回放失败：{e}"))?;
+    if length > MAX_ARCHIVE_BYTES {
+        return Err("回放文件超过 256 MiB".into());
+    }
+    publish(staged, cache, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::Write;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    fn fixture(path: &Path, id: MatchId, version: u32) {
+        let mut zip = ZipWriter::new(File::create(path).expect("文件"));
+        let model = json!({
+            "Id":id, "Summary":{"Participants":[{"Id":11,"Name":"Ash"},{"Id":12,"Name":"Birch"}]},
+            "Details":{"FightStatistic":{"StartTime":1000},"UnitInfos":[{"UnitId":3,"Options":[471]}],
+            "Units":{"20":{"NetId":20,"ClientId":11,"InfoIndex":0},"21":{"ClientId":11,"InfoIndex":0},
+                     "22":{"ClientId":12,"InfoIndex":9}},"UnitDeaths":[
+                {"Time":1030,"KillerNetId":20,"VictimNetId":99},{"Time":1010,"KillerNetId":20,"VictimNetId":22},
+                {"KillerNetId":404,"VictimNetId":21}]}
+        });
+        for (name, json) in [
+            (
+                "manifest.json",
+                json!({"formatVersion":version,"replayModelPath":"nested/model.json"}),
+            ),
+            ("nested/model.json", model),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default())
+                .expect("成员");
+            zip.write_all(json.to_string().as_bytes()).expect("内容");
+        }
+        zip.finish().expect("ZIP");
+    }
+
+    #[test]
+    fn discovery_and_reimport_keep_instances_events_and_the_last_valid_file() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let game = tmp.path().join("game");
+        let cache = tmp.path().join("cache");
+        fs::create_dir(&game).expect("目录");
+        let id = MatchId(9000001);
+        let original = game.join(format!("ru_{}", filename(id)));
+        fixture(&original, id, 1);
+        assert!(
+            local(&cache, Some(&game), MatchId(1))
+                .expect("查找")
+                .is_none()
+        );
+        let found = local(&cache, Some(&game), id)
+            .expect("读取")
+            .expect("有录像");
+        assert_eq!(found.path, original);
+        assert_eq!(found.death_count, 3);
+        let ash = found
+            .players
+            .iter()
+            .find(|p| p.id == Some(11))
+            .expect("玩家");
+        assert_eq!(ash.units.len(), 2);
+        assert_eq!(ash.units[0].name, "BMP-3M Epokha");
+        assert_eq!(ash.units[0].kills[0].seconds, Some(10));
+        assert_eq!(ash.units[0].kills[1].victim_net_id, Some(99));
+        assert!(ash.units[1].kills.is_empty());
+        let unknown = found
+            .players
+            .iter()
+            .find(|p| p.id.is_none())
+            .expect("未知归属");
+        assert_eq!(unknown.units[0].net_id, Some(404));
+        assert_eq!(unknown.units[0].kills[0].seconds, None);
+        for _ in 0..2 {
+            assert_eq!(import(&cache, id, &original).expect("导入").death_count, 3);
+        }
+        let saved = fs::read(cache.join(filename(id))).expect("归档");
+        for (other, version) in [(MatchId(42), 1), (id, 2)] {
+            fixture(&original, other, version);
+            assert!(import(&cache, id, &original).is_err());
+        }
+        fs::write(&original, b"partial").expect("部分下载");
+        assert!(import(&cache, id, &original).is_err());
+        assert_eq!(fs::read(cache.join(filename(id))).expect("已有归档"), saved);
+        assert_eq!(
+            local(&cache, None, id)
+                .expect("离线")
+                .expect("归档")
+                .death_count,
+            3
+        );
+        assert_eq!(fs::read_dir(cache).expect("目录").count(), 1);
+    }
+}

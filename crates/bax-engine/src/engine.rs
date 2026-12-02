@@ -755,6 +755,40 @@ impl Engine {
             .await
     }
 
+    pub async fn match_replay(
+        &self,
+        id: MatchId,
+    ) -> Result<Option<crate::replay::MatchReplay>, String> {
+        let cache = self.store_path.with_file_name("replays");
+        tokio::task::spawn_blocking(move || {
+            crate::replay::local(&cache, crate::replay::game_dir().as_deref(), id)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    pub async fn import_replay(
+        &self,
+        id: MatchId,
+        path: PathBuf,
+    ) -> Result<crate::replay::MatchReplay, String> {
+        let cache = self.store_path.with_file_name("replays");
+        tokio::task::spawn_blocking(move || crate::replay::import(&cache, id, &path))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    pub async fn download_replay(&self, id: MatchId) -> Result<crate::replay::MatchReplay, String> {
+        let cache = self.store_path.with_file_name("replays");
+        let staged = crate::replay::stage(&cache)?;
+        let mut file = tokio::fs::File::from_std(staged.reopen().map_err(|e| e.to_string())?);
+        self.client.download_replay(id, &mut file).await?;
+        drop(file);
+        tokio::task::spawn_blocking(move || crate::replay::publish(staged, &cache, id))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
     /// 定位所选比赛的原始日志。原件缺失时导出已有战报，或按同一对局号获取战报。
     pub async fn match_file(&self, id: MatchId) -> Result<crate::MatchFile, CommandError> {
         let mut known = self

@@ -5,6 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
+import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import { playerAverages, preferenceAxes } from "../shared/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
@@ -26,6 +27,7 @@ export function previewOverlayStage(stage: "waitingRoom" | "loading" | "deployme
 export function installMock(options: { locked?: boolean; collapsed?: boolean } = {}) {
   mockWindows("main");
   const params = new URLSearchParams(location.search);
+  const replayFiles = new Map<number, MatchReplay>();
   const reportMode = params.has("pve") ? "pve" : params.has("custom") ? "custom" : "ranked";
   function playerFights(id: number): PlayerFight[] {
     const player = fixtureDetail(id);
@@ -278,6 +280,23 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       case "open_batrace_player":
         window.open(`https://dash.batrace.top/player/${Number((args as { id: number }).id)}`, "_blank", "noopener,noreferrer");
         return null;
+      case "match_replay":
+      case "download_replay":
+      case "import_replay": {
+        const { id } = args as { id: number };
+        if (cmd === "match_replay" && !params.has("localReplay")) return replayFiles.get(id) ?? null;
+        const roster = fixtureReport(id)?.analysis?.players ?? [];
+        if (!roster.length) throw new Error("官方暂未提供本场回放");
+        const replay: MatchReplay = {
+          matchId: id, path: `C:\\BAX\\replays\\fight_${id}.replay.zip`, deathCount: 1,
+          players: roster.map((p, i) => ({id: p.id, name: p.name, units: [{
+            netId: 301 + i, name: p.units[0]?.unitName ?? "测试单位",
+            kills: i === 0 ? [{ seconds: 95, victimNetId: 302 }] : [],
+          }]})),
+        };
+        replayFiles.set(id, replay);
+        return replay;
+      }
       case "match_report": {
         const report = fixtureReport(Number((args as { id?: number } | undefined)?.id));
         if (report && reportMode !== "ranked") {

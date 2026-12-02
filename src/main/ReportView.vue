@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
 import type { EChartsCoreOption } from "echarts/core";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
@@ -30,6 +30,8 @@ import { usePlayerValues } from "../shared/usePlayerValues";
 import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { matchModeNames } from "../shared/match-presentation";
+import ReplayUnitList from "./ReplayUnitList.vue";
+import { replayPlayerName, useMatchReplay } from "./useMatchReplay";
 
 const props = defineProps<{ id: number; perspectiveId?: number; previewMap?: string | null; row?: HistoryRow | null }>();
 const emit = defineEmits<{ requested: [] }>();
@@ -46,6 +48,16 @@ const requesting = ref(false);
 const selectedRange = ref<[number, number] | null>(null);
 
 const isCancelled = () => props.row?.report.state === "cancelled";
+const { replay, busy: replayBusy, error: replayError, read: readReplay, reveal: revealReplay, byPlayer: replayPlayers, targets } =
+  useMatchReplay(() => isCancelled() ? null : props.id);
+const replayPrefix = useId();
+const replayExpanded = ref(new Set<number>());
+watch(replay, () => replayExpanded.value.clear(), { flush: "sync" });
+function toggleReplayPlayer(id: number) {
+  if (!replay.value) return;
+  if (replayExpanded.value.has(id)) replayExpanded.value.delete(id);
+  else replayExpanded.value.add(id);
+}
 
 async function load() {
   if (props.row?.report.state === "cancelled") { view.value = null; return; }
@@ -153,6 +165,11 @@ const players = computed<PlayerReport[]>(() => {
 const scoreboard = computed(() => players.value
   .map(p => ({ ...p, delta: view.value?.mode === "ranked" ? eloDelta(p) : "" }))
   .sort((a, b) => (b.destructionScore ?? -1) - (a.destructionScore ?? -1)));
+
+const extraReplayPlayers = computed(() => {
+  const displayed = new Set(players.value.filter(p => p.team === "alpha" || p.team === "bravo").map(p => p.id));
+  return replay.value?.players.filter(p => p.id == null || !displayed.has(p.id)) ?? [];
+});
 
 function name(p: PlayerReport): string {
   return p.name ?? `ID ${p.id}`;
@@ -412,26 +429,55 @@ function pendingText(row: HistoryRow | null | undefined): string {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="p in scoreboard.filter(p => p.team === team)" :key="p.id" :class="{ self: p.id === (perspectiveId ?? view.selfId) }">
-                  <th scope="row" class="left">
-                    <span class="score-player">
-                      <a class="name" href="#" :title="name(p)" @click.prevent="openPlayer(p.id)">{{ name(p) }}</a>
-                      <UnitPreferenceBadge :preference="preferences[p.id]" />
-                      <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
-                        :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="`ELO 变化 ${p.delta}`">{{ p.delta }}</span>
-                    </span>
-                  </th>
-                  <td class="num">{{ count(p.destructionScore) }}</td>
-                  <td class="num">{{ count(p.lossesScore) }}</td>
-                  <td class="num">{{ ratio(p.destructionScore != null && p.lossesScore != null && p.lossesScore > 0 ? p.destructionScore / p.lossesScore : null) }}</td>
-                  <td class="num">{{ count(p.objectives) }}</td>
-                </tr>
+                <template v-for="p in scoreboard.filter(p => p.team === team)" :key="p.id">
+                  <tr :class="{ self: p.id === (perspectiveId ?? view.selfId), 'replay-player': replay }" @click="toggleReplayPlayer(p.id)">
+                    <th scope="row" class="left">
+                      <div class="score-player">
+                        <button v-if="replay" type="button" class="disclose" :aria-label="`${name(p)}的单位摧毁明细`"
+                          :aria-expanded="replayExpanded.has(p.id)" :aria-controls="`${replayPrefix}-${p.id}`" @click.stop="toggleReplayPlayer(p.id)">
+                          <span aria-hidden="true">{{ replayExpanded.has(p.id) ? '▾' : '▸' }}</span>
+                        </button>
+                        <a class="name" href="#" :title="name(p)" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                        <UnitPreferenceBadge :preference="preferences[p.id]" />
+                        <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
+                          :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="`ELO 变化 ${p.delta}`">{{ p.delta }}</span>
+                      </div>
+                    </th>
+                    <td class="num">{{ count(p.destructionScore) }}</td>
+                    <td class="num">{{ count(p.lossesScore) }}</td>
+                    <td class="num">{{ ratio(p.destructionScore != null && p.lossesScore != null && p.lossesScore > 0 ? p.destructionScore / p.lossesScore : null) }}</td>
+                    <td class="num">{{ count(p.objectives) }}</td>
+                  </tr>
+                  <tr v-if="replayExpanded.has(p.id)" :id="`${replayPrefix}-${p.id}`">
+                    <td colspan="5"><ReplayUnitList :units="replayPlayers.get(p.id)?.units ?? []" :targets="targets" /></td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </template>
         </div>
       </div>
+    </template>
+    <section v-if="!isCancelled()" class="replay-panel" aria-label="对局回放">
+      <div class="row">
+        <h3>对局回放</h3>
+        <span v-if="replay" class="hint" :title="replay.path">已读取 · {{ replay.deathCount }} 条摧毁记录</span>
+        <div class="replay-actions">
+          <button type="button" :disabled="!!replayBusy" @click="readReplay('import')">选择本机回放…</button>
+          <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">下载本场回放</button>
+          <button v-else type="button" :title="replay.path" :disabled="!!replayBusy" @click="revealReplay">打开文件位置</button>
+        </div>
+      </div>
+      <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
+      <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
+      <p v-else-if="!replay" class="hint">本机未找到本场回放。</p>
+      <details v-for="p in extraReplayPlayers" :key="p.id ?? 'unknown'" class="replay-extra">
+        <summary>{{ replayPlayerName(p) }} · 单位摧毁明细</summary>
+        <ReplayUnitList :units="p.units" :targets="targets" />
+      </details>
+    </section>
 
+    <template v-if="view?.analysis">
       <h3>累计净出兵与损失价值</h3>
       <p class="hint">实线为净出兵价值，虚线为阵亡单位的累计估算价值，均按原出兵者归队。</p>
       <div class="curve-switches" role="group" aria-label="价值曲线">
@@ -537,15 +583,22 @@ function pendingText(row: HistoryRow | null | undefined): string {
         {{ view.catalogFetchedAt == null ? "还没有单位目录，" : "有单位不在单位目录里，" }}单位名称和估算价值可能不全。
       </p>
     </template>
-    <template v-else-if="!loading">
+    <template v-else-if="!view && !loading">
       <p class="hint">{{ pendingText(row) }}</p>
       <button v-if="row?.report.state !== 'cancelled'" class="primary" :disabled="requesting" @click="requestNow">{{ requesting ? "正在请求…" : "立即获取战报" }}</button>
     </template>
-    <p v-else class="hint">正在读取…</p>
+    <p v-else-if="!view" class="hint">正在读取…</p>
   </section>
 </template>
 
 <style scoped>
+.replay-panel { margin-top: 16px; padding: 12px; border: 1px solid var(--bax-border); border-radius: var(--bax-radius-sm); }
+.replay-panel h3, .replay-panel p { margin: 0; }
+.replay-panel p, .replay-extra { margin-top: 6px; }
+.replay-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.replay-player, .replay-extra summary { cursor: pointer; }
+.team-stats .disclose { flex: none; padding: 0; min-width: 24px; min-height: 24px; border: 0; background: transparent; color: var(--bax-accent-text); }
+.replay-player:hover { background: var(--bax-surface); }
 .curve-switches {display:flex;flex-wrap:wrap;gap:4px 10px;}
 .curve-switches button {display:inline-flex;align-items:center;gap:6px;background:transparent;color:var(--bax-fg);padding:4px;border:0;}
 .curve-switches button[aria-pressed="false"] {color:var(--bax-muted);text-decoration:line-through;}

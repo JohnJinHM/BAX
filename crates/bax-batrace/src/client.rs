@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 
 use crate::DEFAULT_BASE_URL;
 
+pub mod replay;
 mod upstream;
 use crate::error::ApiError;
 use crate::model::{

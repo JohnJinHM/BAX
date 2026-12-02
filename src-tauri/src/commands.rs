@@ -445,6 +445,54 @@ pub async fn match_report(
 }
 
 #[tauri::command]
+pub async fn match_replay(
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<Option<bax_engine::replay::MatchReplay>, String> {
+    state.engine.match_replay(id).await
+}
+
+#[tauri::command]
+pub async fn import_replay(
+    window: Window,
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<Option<bax_engine::replay::MatchReplay>, String> {
+    #[cfg(windows)]
+    {
+        let path = tauri::async_runtime::spawn_blocking(move || {
+            let mut dialog = rfd::FileDialog::new()
+                .set_parent(&window)
+                .set_title("选择本场比赛的回放")
+                .add_filter("Broken Arrow 回放 (*.replay.zip)", &["zip"]);
+            if let Some(dir) = bax_engine::replay::game_dir().filter(|dir| dir.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.pick_file()
+        })
+        .await
+        .map_err(|err| format!("打开回放选择器失败：{err}"))?;
+        match path {
+            Some(path) => state.engine.import_replay(id, path).await.map(Some),
+            None => Ok(None),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, state, id);
+        Err("回放选择器仅支持 Windows".into())
+    }
+}
+
+#[tauri::command]
+pub async fn download_replay(
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<bax_engine::replay::MatchReplay, String> {
+    state.engine.download_replay(id).await
+}
+
+#[tauri::command]
 pub async fn locate_match_file(
     state: State<'_, AppState>,
     id: MatchId,
