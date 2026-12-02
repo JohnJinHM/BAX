@@ -40,6 +40,7 @@ mod session;
 mod snapshot;
 mod spec_worker;
 mod specs;
+mod unit_preferences;
 
 pub use bax_batrace::model::{PlayerSearchHit, PlayerSearchResponse};
 pub use bax_core::report::{
@@ -62,5 +63,6 @@ pub use snapshot::{
     AlertView, ApiErrorView, ApiStatus, ArchiveStatus, FetchState, LogStatus, MatchView,
     PlayerView, ReminderView, Snapshot, TeamSummary,
 };
+pub use unit_preferences::UnitPreference;
 
 mod variants;

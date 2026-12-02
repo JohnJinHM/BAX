@@ -121,6 +121,7 @@ export const commands = {
   /** 长期库里没有这名玩家时为 null。 */
   playerFights: (id:number) => invoke<import("./bindings/PlayerFightArchive").PlayerFightArchive>("player_fights",{id}),
   maggotScores: (ids: number[]) => invoke<Partial<Record<number, number>>>("maggot_scores", { ids }),
+  unitPreferences: (ids: number[]) => invoke<Partial<Record<number, import("./bindings/UnitPreference").UnitPreference>>>("unit_preferences", { ids }),
   syncPlayerFights: (id: number, limit: number) => invoke<string>("sync_player_fights", { id, limit }),
   stopPlayerFights: (id: number) => invoke<void>("stop_player_fights", { id }),
   playerDetail: (id: number) => invoke<PlayerDetail | null>("player_detail", { id }),

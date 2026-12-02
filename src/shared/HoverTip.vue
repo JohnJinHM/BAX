@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch, type CSSProperties } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, useId, watch, type CSSProperties } from "vue";
 
 const props = defineProps<{items: {key:string; title:string; detail:string}[]; footer?: string}>();
 const tooltipId = useId();
@@ -7,6 +7,7 @@ const key = ref("");
 const active = computed(() => props.items.find(item => item.key === key.value));
 const position = ref<CSSProperties>({});
 const tooltip = ref<HTMLElement>();
+const portal = shallowRef<HTMLElement | string>("body");
 let anchor: Element | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -28,6 +29,7 @@ function place() {
 function open(event: Event, value: string) {
   clearTimeout(timer);
   anchor = event.currentTarget as Element;
+  portal.value = anchor.closest<HTMLDialogElement>("dialog[open]") ?? "body";
   key.value = value;
   place();
 }
@@ -63,7 +65,11 @@ function trigger(value: string) {
     onFocus: (event: FocusEvent) => open(event,value),
     onBlur: close,
     onKeydown(event: KeyboardEvent) {
-      if (event.key === "Escape" && active.value) { event.stopPropagation(); close(); }
+      if (event.key === "Escape" && active.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
       if (active.value && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
         event.preventDefault();
         tooltip.value?.scrollBy(0,event.key === "ArrowDown" ? 40 : -40);
@@ -74,7 +80,7 @@ function trigger(value: string) {
 </script>
 <template>
   <slot :trigger="trigger" />
-  <Teleport to="body">
+  <Teleport :to="portal">
     <div v-if="active" :id="tooltipId" ref="tooltip" role="tooltip" class="label-tip" :style="position"
       @mouseenter="keepOpen" @mouseleave="leave">
       <strong>{{ active.title }}</strong><div>{{ active.detail }}</div>

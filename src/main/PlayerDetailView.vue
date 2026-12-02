@@ -9,19 +9,21 @@ import { useNow } from "../shared/useNow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import { playerAverages, combatAxes, preferenceAxes } from "./player-analysis";
 import { syncFights } from "./player-fight-sync";
-import { openPlayer } from "./navigation";
+import { goBack, openPlayer, openPlayerPreview, playerPreview as preview } from "./navigation";
 import PlayerRadar from "./PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
 import PlayerFightArchive from "./PlayerFightArchive.vue";
 import PlayerReportPreview from "./PlayerReportPreview.vue";
 import { archiveBadges } from "../shared/roster";
+import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
+import type { UnitPreference } from "../shared/bindings/UnitPreference";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import { countries } from "../../crates/bax-engine/src/spec-units.json";
 import Sparkline from "./Sparkline.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
 
-const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; maggotRating?: string }>();
+const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; maggotRating?: string; preference?: UnitPreference }>();
 const emit = defineEmits<{ profileSaved: [] }>();
 
 const archiveReady = ref(false);
@@ -46,7 +48,6 @@ const noteDraft = computed({
     noteMessage.value = null;
   },
 });
-const preview = ref<{id:number; map:string | null} | null>(null);
 const refreshingPlayers = reactive(new Set<number>());
 const refreshing = computed(() => refreshingPlayers.has(props.id));
 const snapshot = useSnapshot();
@@ -77,7 +78,6 @@ watch(() => props.id, () => {
   fights.value = [];
   archiveReady.value = false;
   hasSyncedFights.value = false;
-  preview.value = null;
   void load();
 }, { immediate: true });
 
@@ -194,6 +194,7 @@ async function refresh(id: number) {
       <div class="identity">
         <h2>{{ title }}</h2>
         <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
+        <UnitPreferenceBadge :preference="preference" />
         <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
           :disabled="savingFavorites.has(id)" aria-label="收藏玩家" :title="detail.isFavorite ? '取消收藏' : '收藏玩家'" @click="toggleFavorite">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -297,8 +298,8 @@ async function refresh(id: number) {
 
     </template>
 
-    <PlayerFightArchive v-model:fights="fights" v-model:ready="archiveReady" v-model:has-synced="hasSyncedFights" :id="id" :encounters="detail?.isSelf ? [] : (detail?.matches ?? [])" @preview="preview = $event" />
-    <PlayerReportPreview v-if="preview" :match-id="preview.id" :map="preview.map" :player-id="id" :player-name="title" @close="preview = null" />
+    <PlayerFightArchive v-model:fights="fights" v-model:ready="archiveReady" v-model:has-synced="hasSyncedFights" :id="id" :encounters="detail?.isSelf ? [] : (detail?.matches ?? [])" @preview="openPlayerPreview" />
+    <PlayerReportPreview v-if="preview" :match-id="preview.id" :map="preview.map" :player-id="id" :player-name="title" @close="goBack" />
 
   </section>
 </template>

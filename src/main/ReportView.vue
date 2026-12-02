@@ -25,6 +25,8 @@ import SupplyAnalysis from "./SupplyAnalysis.vue";
 import SortieExplorer from "./SortieExplorer.vue";
 import { openPlayer } from "./navigation";
 import MaggotRating from "../shared/MaggotRating.vue";
+import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
+import { usePlayerValues } from "../shared/usePlayerValues";
 import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { matchModeNames } from "../shared/match-presentation";
@@ -34,6 +36,8 @@ const emit = defineEmits<{ requested: [] }>();
 
 const snapshot = useSnapshot();
 const view = ref<MatchReportView | null>(null);
+const preferences = usePlayerValues(() => shown(snapshot.value, "history", "unitPreference")
+  ? view.value?.analysis?.players.map(p => p.id) ?? [] : [], commands.unitPreferences);
 const maggotRatings = useMaggotRatings(() => shown(snapshot.value, "history", "rating") ? view.value?.analysis?.players.map(p => p.id) ?? [] : []);
 const loading = ref(false);
 const failure = ref<string | null>(null);
@@ -466,6 +470,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
               <td class="left">
                 <span class="swatch" :style="{ background: teamColor(p.team) }" />
                 <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <MaggotRating :rating="maggotRatings[p.id]" />
                 <span v-if="p.deserter" class="flag" title="游戏记录的离场">离场</span>
               </td>

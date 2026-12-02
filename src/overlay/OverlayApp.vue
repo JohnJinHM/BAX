@@ -13,6 +13,8 @@ import { logStatus, matchSpecs, rosterSummary, rosterWaitingText, showOverlaySpe
 import AnimatedNumber from "../shared/AnimatedNumber.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
+import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
+import { usePlayerValues } from "../shared/usePlayerValues";
 import MaggotRating from "../shared/MaggotRating.vue";
 import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
@@ -97,6 +99,8 @@ const teams = computed(() => rosterGroups(current.value)
     return { ...g, rated: values.length, averageValue: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
   }));
 
+const preferences = usePlayerValues(() => shown(snapshot.value, "overlay", "unitPreference")
+  ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
 const maggotRatings = useMaggotRatings(() => !shown(snapshot.value, "overlay", "rating") ? [] :
   teams.value.flatMap(group => group.players.map(p => p.id)),
 );
@@ -351,6 +355,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
               <span class="name-line">
                 <a class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id))">{{ p.name }}</a>
                 <PlayerBadges page="overlay" :row="p" />
+                <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[p.id]" />
               </span>
               <span v-if="p.note" class="note" :title="p.note">{{ p.note }}</span>

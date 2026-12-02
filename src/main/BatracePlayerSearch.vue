@@ -4,8 +4,11 @@ import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
 import type { PlayerSearchResponse } from "../shared/bindings/PlayerSearchResponse";
 import type { BadgeProfile } from "../shared/bindings/BadgeProfile";
 import { commands, errorText, useSnapshot } from "../shared/engine";
+import { shown } from "../shared/player-display";
 import { archiveBadges } from "../shared/roster";
 import PlayerBadges from "../shared/PlayerBadges.vue";
+import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
+import { usePlayerValues } from "../shared/usePlayerValues";
 
 const props = defineProps<{ initialQuery: string; selected: number | null; profileRevision: number }>();
 const emit = defineEmits<{ select: [hit: PlayerSearchHit] }>();
@@ -14,6 +17,8 @@ const query = ref(props.initialQuery);
 const term = computed(() => query.value.trim());
 const result = ref<PlayerSearchResponse | null>(null);
 const snapshot = useSnapshot();
+const preferences = usePlayerValues(() => shown(snapshot.value, "sidebar", "unitPreference")
+  ? result.value?.players.map(hit => hit.id) ?? [] : [], commands.unitPreferences);
 const profiles = ref<Record<number, BadgeProfile>>({});
 const profileError = ref("");
 watch([result, () => props.profileRevision], async ([rows], _, cleanup) => {
@@ -76,6 +81,7 @@ async function search() {
         <span class="identity">
           <button type="button" class="nickname" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button>
           <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, profiles[hit.id], profiles[hit.id]?.traceCount)" />
+          <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <small v-if="hit.level != null" class="hint">等级 {{ hit.level }}</small>
         </span>
         <small class="hint">ID {{ hit.id }}</small>

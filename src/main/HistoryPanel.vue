@@ -6,25 +6,23 @@ import { commands, errorText, useSnapshot } from "../shared/engine";
 import { mmss, phaseNames } from "../shared/format";
 import MatchTag from "../shared/MatchTag.vue";
 import HistoryLogToolbar from "./HistoryLogToolbar.vue";
-import { historyPlayer, selectedMatch } from "./navigation";
+import { clearHistoryPlayer, historyLimit, historyPageSize as PAGE, historyPlayer, historyQuery as query, selectMatch, selectedMatch } from "./navigation";
 
 // 战后分析带着图表库，打开这一页时才加载
 const ReportView = defineAsyncComponent(() => import("./ReportView.vue"));
 
-const PAGE = 100;
 const snapshot = useSnapshot();
-const query = ref("");
 let timer: number | undefined;
 const rows = ref<HistoryRow[]>([]);
 const failure = ref<string | null>(null);
 const exhausted = ref(false);
 const loading = ref(false);
-let requestedRows = PAGE;
 let sequence = 0;
 
 async function load(more = false) {
   if (more && (loading.value || exhausted.value)) return;
-  if (more) requestedRows = rows.value.length + PAGE;
+  if (more) historyLimit.value = rows.value.length + PAGE;
+  const requestedRows = historyLimit.value;
   const request = ++sequence;
   loading.value = true;
   try {
@@ -54,9 +52,7 @@ async function load(more = false) {
 onMounted(() => void load());
 watch([query, historyPlayer], () => {
   ++sequence;
-  requestedRows = PAGE;
   rows.value = [];
-  selectedMatch.value = null;
   failure.value = null;
   loading.value = true;
   window.clearTimeout(timer);
@@ -103,7 +99,7 @@ function reportTitle(row: HistoryRow): string | undefined {
       <label class="history-search">查询过往对局
         <input v-model="query" type="search" placeholder="地图、玩家名、玩家或对局 ID" />
       </label>
-      <button v-if="historyPlayer" class="scope" :aria-label="`取消玩家筛选：${historyPlayer.name}`" @click="historyPlayer = null">{{ historyPlayer.name }} ×</button>
+      <button v-if="historyPlayer" class="scope" :aria-label="`取消玩家筛选：${historyPlayer.name}`" @click="clearHistoryPlayer">{{ historyPlayer.name }} ×</button>
       <div class="row">
         <span v-if="pending" class="hint">{{ pending }} 场在等战报</span>
       </div>
@@ -111,7 +107,7 @@ function reportTitle(row: HistoryRow): string | undefined {
       <ul aria-label="比赛记录">
         <li v-for="row in rows" :key="row.matchId">
           <button type="button" class="match-entry" :aria-current="row.matchId === selectedMatch ? 'true' : undefined"
-            @click="selectedMatch = row.matchId">
+            @click="selectMatch(row.matchId)">
             <span class="row-top">
               <MatchTag v-if="row.selfTeam === 'spectators'" kind="spectator" />
               <MatchTag v-else-if="row.report.state === 'cancelled'" kind="cancelled" />

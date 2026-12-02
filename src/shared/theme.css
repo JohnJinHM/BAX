@@ -133,6 +133,7 @@
   --bax-glyph-filter: brightness(0) invert(1);
   /* 玩家标签、平局、样本提示与蛆指数五档（神、大腿、平均、小蛆、大蛆）的文字色 */
   --bax-badge: #f2c14e;
+  --bax-unit-preference: #86d99a;
   --bax-danger: #ff7575;
   --bax-info: #77baff;
   --bax-draw: #f2c14e;

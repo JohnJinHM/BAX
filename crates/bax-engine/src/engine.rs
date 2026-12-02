@@ -520,12 +520,7 @@ impl Engine {
             let rows = store
                 .player_fights(id, self_id)
                 .map_err(|err| err.to_string())?;
-            let catalog = store
-                .reference(postmatch::UNITS_KEY)
-                .map_err(|e| e.to_string())?
-                .and_then(|r| serde_json::from_str(&r.raw).ok())
-                .map(|units| postmatch::catalog(&units))
-                .unwrap_or_default();
+            let catalog = postmatch::cached_catalog(store).map_err(|e| e.to_string())?;
             let fights = rows
                 .into_iter()
                 .map(|row| {
@@ -601,6 +596,16 @@ impl Engine {
                 last_queried_at,
                 fights,
             })
+        })
+        .await
+    }
+
+    pub async fn unit_preferences(
+        &self,
+        ids: Vec<PlayerId>,
+    ) -> Result<BTreeMap<PlayerId, crate::UnitPreference>, CommandError> {
+        self.read(move |store| {
+            crate::unit_preferences::preferences(store, &ids).map_err(|e| e.to_string())
         })
         .await
     }

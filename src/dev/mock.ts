@@ -4,6 +4,8 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 
+import type { PlayerFight } from "../shared/bindings/PlayerFight";
+import { playerAverages, preferenceAxes } from "../main/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 
@@ -25,6 +27,30 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
   mockWindows("main");
   const params = new URLSearchParams(location.search);
   const reportMode = params.has("pve") ? "pve" : params.has("custom") ? "custom" : "ranked";
+  function playerFights(id: number): PlayerFight[] {
+    const player = fixtureDetail(id);
+    return fixtureMatches.flatMap(m => {
+      const report = fixtureReport(m.matchId);
+      const p = report?.analysis?.players.find(row => row.id === id);
+      if (!p || !report?.analysis) return [];
+      const winner = report.analysis.winner;
+      const deployedUnits = p.units.map(u => ({id:u.unitId, name:u.unitName, class:u.class}));
+      return [{
+        hasLocalLog: fixtureHistory.some(local => local.matchId === m.matchId),
+        relation: player?.matches.find(row => row.matchId === m.matchId)?.relation ?? null,
+        playedTogether: id !== fixtureSnapshot.selfId && !!player?.matches.some(row => row.matchId === m.matchId),
+        mode:reportMode, matchId:m.matchId, start:m.at, durationSecs:report.analysis.durationSecs, map:m.map,
+        team:p.team, won:winner == null ? null : p.team === winner, winner, isDraw:report.isDraw,
+        ratingDelta:reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating-p.oldRating,
+        roster:report.analysis.players.map(({id,name,team}) => ({id,name,team})),
+        performance:reportMode === "ranked" ? {kills:p.destruction ?? 0, losses:p.losses ?? 0, objectives:p.objectives ?? 0, suppliedAllies:p.supplyByAllies ?? 0,
+          spawnedScore:p.units.reduce((sum,u) => sum+u.deployedScore,0)} : null,
+        composition:reportMode === "ranked" ? p.composition : [], deployedUnits:reportMode === "ranked" ? deployedUnits : [],
+        opening:reportMode === "ranked" ? deployedUnits.filter((_,i) => (p.units[i].firstSpawnSecs ?? Infinity) < 180) : null,
+        specs:reportMode === "ranked" ? report.specs[id] ?? [] : [],
+      }];
+    });
+  }
   const emptyPlayers = params.has("emptyPlayers");
   const fetchedPlayers = new Set<number>();
   if (emptyPlayers) {
@@ -170,6 +196,16 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       case "install_update":
       case "open_releases":
         return null;
+      case "unit_preferences": {
+        const { ids } = args as { ids: number[] };
+        return Object.fromEntries(ids.flatMap(id => {
+          const { preferences, preferenceGames } = playerAverages(playerFights(id));
+          if (!preferenceGames) return [];
+          const percent = Math.max(...preferences);
+          const index = preferences.findIndex(value => percent - value < 1e-10);
+          return [[id, { class: preferenceAxes[index].key, percent, games: preferenceGames }]];
+        }));
+      }
       case "maggot_scores": {
         const { ids } = args as { ids: number[] };
         const sample: Record<number, number> = { 101: 2.0, 102: 4.3, 201: 7.6, 202: 6.1, 204: 9.2 };
@@ -178,29 +214,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       }
       case "player_fights": {
         const id = Number((args as {id:number}).id);
-        const player = fixtureDetail(id);
         const at = localStorage.getItem(`bax.dev.fightQuery.${id}`);
-        const fights = fixtureMatches.flatMap(m => {
-          const report = fixtureReport(m.matchId);
-          const p = report?.analysis?.players.find(row => row.id === id);
-          if (!p || !report?.analysis) return [];
-          const winner = report.analysis.winner;
-          const deployedUnits = p.units.map(u => ({id:u.unitId, name:u.unitName, class:u.class}));
-          return [{
-            hasLocalLog: fixtureHistory.some(local => local.matchId === m.matchId),
-            relation: player?.matches.find(row => row.matchId === m.matchId)?.relation ?? null,
-            playedTogether: id !== fixtureSnapshot.selfId && !!player?.matches.some(row => row.matchId === m.matchId),
-            mode:reportMode, matchId:m.matchId, start:m.at, durationSecs:report.analysis.durationSecs, map:m.map,
-            team:p.team, won:winner == null ? null : p.team === winner, winner, isDraw:report.isDraw,
-            ratingDelta:reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating-p.oldRating,
-            roster:report.analysis.players.map(({id,name,team}) => ({id,name,team})),
-            performance:reportMode === "ranked" ? {kills:p.destruction ?? 0, losses:p.losses ?? 0, objectives:p.objectives ?? 0, suppliedAllies:p.supplyByAllies ?? 0,
-              spawnedScore:p.units.reduce((sum,u) => sum+u.deployedScore,0)} : null,
-            composition:reportMode === "ranked" ? p.composition : [], deployedUnits:reportMode === "ranked" ? deployedUnits : [],
-            opening:reportMode === "ranked" ? deployedUnits.filter((_,i) => (p.units[i].firstSpawnSecs ?? Infinity) < 180) : null,
-            specs:reportMode === "ranked" ? report.specs[id] ?? [] : [],
-          }];
-        });
+        const fights = playerFights(id);
         return { hasSyncedFights: at != null, lastQueriedAt: at == null ? null : Number(at), fights };
       }
       case "stop_player_fights": return null;

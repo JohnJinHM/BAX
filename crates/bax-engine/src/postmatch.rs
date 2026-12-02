@@ -160,6 +160,14 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
     }
 }
 
+pub(crate) fn cached_catalog(store: &Store) -> bax_store::Result<HashMap<i64, UnitKind>> {
+    Ok(store
+        .reference(UNITS_KEY)?
+        .and_then(|r| serde_json::from_str(&r.raw).ok())
+        .map(|units| catalog(&units))
+        .unwrap_or_default())
+}
+
 pub(crate) fn catalog(units: &UnitsResponse) -> HashMap<i64, UnitKind> {
     units
         .units

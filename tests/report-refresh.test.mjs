@@ -106,7 +106,7 @@ test('saving timeline height or receiving a profile snapshot does not reload mat
   let loads = 0;
   const history = component('HistoryPanel', { useSnapshot: () => snapshot, commands: {
     matchHistory: async () => { loads++; return [{ matchId: 123, report: { state: 'ready' } }]; },
-  } }, { './navigation': { selectedMatch: ref(null), historyPlayer: ref(null) } });
+  } }, { './navigation': { selectedMatch: ref(null), historyPlayer: ref(null), historyQuery: ref(''), historyLimit: ref(100), historyPageSize: 100 } });
   const app = renderer.createApp(history);
   app.mount({});
   try {
@@ -132,7 +132,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   let loads = 0;
   const report = component('ReportView', { useSnapshot: () => snapshot, commands: {
     matchReport: async id => { loads++; return { analysis: { matchId: id } }; },
-  } }, { '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) } });
+  } }, { '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
   const app = renderer.createApp({ render: () => h(report, { id: row.value.matchId, row: row.value }) });
   app.mount({});
   try {
@@ -173,7 +173,7 @@ test('history refresh keeps all requested pages when it overtakes an outstanding
       if (hold) { hold = false; await new Promise(resolve => { release = resolve; }); }
       return page;
     },
-  } }, { './navigation': { selectedMatch, historyPlayer: ref(null) } });
+  } }, { './navigation': { selectedMatch, historyPlayer: ref(null), historyQuery: ref(''), historyLimit: ref(100), historyPageSize: 100 } });
   const app = renderer.createApp(history);
   app.mount({});
   try {

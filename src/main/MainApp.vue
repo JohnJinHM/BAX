@@ -7,7 +7,7 @@ import { logStatus } from "../shared/match-presentation";
 import { useSkin } from "../shared/skin";
 import HistoryPanel from "./HistoryPanel.vue";
 import MatchPanel from "./MatchPanel.vue";
-import { currentTab as tab, tabs, type Tab } from "./navigation";
+import { canGoBack, currentTab as tab, goBack, openTab, tabs, type Tab } from "./navigation";
 import PlayersPanel from "./PlayersPanel.vue";
 import RemindersPanel from "./RemindersPanel.vue";
 import SettingsPanel from "./SettingsPanel.vue";
@@ -22,7 +22,7 @@ const updateVersion = computed(() => {
 });
 async function openUpdate() {
   dismissedVersion.value = appStatus.value?.update.version ?? null;
-  tab.value = "settings";
+  openTab("settings");
   await nextTick();
   document.getElementById("app-update")?.focus();
 }
@@ -51,8 +51,13 @@ const apiLine = computed(() => {
 <template>
   <div class="shell">
     <nav>
-      <div class="brand">BAX</div>
-      <button v-for="t in tabs" :key="t" :class="{ active: tab === t }" @click="tab = t">{{ pages[t].title }}</button>
+      <div class="brand-row">
+        <button type="button" class="back" :disabled="!canGoBack" title="返回上一页" aria-label="返回上一页" @click="goBack">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M16 10H4m6-6-6 6 6 6" /></svg>
+        </button>
+        <div class="brand">BAX</div>
+      </div>
+      <button v-for="t in tabs" :key="t" :class="{ active: tab === t }" @click="openTab(t)">{{ pages[t].title }}</button>
       <div class="status">
         <button v-if="appStatus?.update?.version" @click="openUpdate">新版本 {{ appStatus.update.version }}</button>
         <div :class="{ error: snapshot?.log.error }">{{ logLine }}</div>
@@ -112,8 +117,11 @@ nav {
   counter-reset: bax-nav;
 }
 
+.brand-row { display: flex; align-items: baseline; gap: 4px; padding-bottom: 12px; }
+nav .back { display: inline-grid; align-self: flex-start; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; color: var(--bax-fg); }
+nav .back:hover:enabled { background: var(--bax-surface-2); }
 .brand {
-  padding: 0 8px 12px;
+  padding: 0;
   font-size: calc(var(--bax-brand-size) * var(--bax-font-scale));
   font-weight: 700;
   font-stretch: var(--bax-display-stretch);
@@ -218,7 +226,8 @@ main {
 @media (max-width: 650px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   nav { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bax-border); box-shadow: none; }
-  .brand { padding: 0 8px; font-size: calc(16px * var(--bax-font-scale)); }
+  .brand-row { padding: 0; align-items: center; }
+  .brand { padding: 0 4px; font-size: calc(16px * var(--bax-font-scale)); }
   .brand::after { display: none; }
   nav button { padding: 5px 7px; font-size: calc(12px * var(--bax-font-scale)); }
   nav button.active { box-shadow: inset 0 -2px 0 var(--bax-nav-active-edge); }

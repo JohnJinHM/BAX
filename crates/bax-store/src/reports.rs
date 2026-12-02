@@ -201,6 +201,30 @@ fn first_fight_query_key(id: PlayerId) -> String {
 }
 
 impl Store {
+    /// 按战报逐场读取参与排位玩家的原始出兵索引，避免加载整份战报和名单。
+    pub fn visit_ranked_deployments(
+        &self,
+        ids: &[PlayerId],
+        mut visit: impl FnMut(PlayerId, Vec<(i64, u32, Option<i64>)>),
+    ) -> Result<()> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT i.player_id, i.deployment FROM report_player_units i
+             JOIN classified_reports c USING(match_id)
+             LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
+             WHERE i.player_id IN (SELECT value FROM json_each(?1)) AND c.mode='ranked'
+               AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha' WHEN 1 THEN 'bravo' END)
+                   IN ('alpha','bravo') AND i.deployment <> '[]'",
+        )?;
+        let ids: Vec<_> = ids.iter().map(|id| id_to_db(id.get())).collect();
+        let mut rows = stmt.query([serde_json::json!(ids).to_string()])?;
+        while let Some(row) = rows.next()? {
+            let deployment = serde_json::from_str(&row.get::<_, String>(1)?)
+                .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
+            visit(PlayerId(id_from_db(row.get(0)?)), deployment);
+        }
+        Ok(())
+    }
+
     pub fn record_fight_query(&mut self, id: PlayerId, at: Timestamp) -> Result<()> {
         let tx = self.conn.transaction()?;
         // 已有查询记录沿用原状态。首次查询若断网或中断，保留资料页的提示。

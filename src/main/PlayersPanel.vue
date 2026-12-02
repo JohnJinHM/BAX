@@ -6,9 +6,11 @@ import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
 import { commands, errorText, useSnapshot } from "../shared/engine";
 import { archiveBadges, currentRelations } from "../shared/roster";
 import PlayerBadges from "../shared/PlayerBadges.vue";
+import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
+import { usePlayerValues } from "../shared/usePlayerValues";
 import { ago, rating } from "../shared/format";
 import { useNow } from "../shared/useNow";
-import { playerSource, selectedPlayer } from "./navigation";
+import { openPlayer, playerSource, selectedPlayer, setPlayerSource } from "./navigation";
 import BatracePlayerSearch from "./BatracePlayerSearch.vue";
 import PlayerDetailView from "./PlayerDetailView.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
@@ -25,6 +27,10 @@ const busy = ref(true);
 const more = ref(false);
 const PAGE = 80;
 const hits = ref<PlayerHit[]>([]);
+const preferences = usePlayerValues(() => [
+  ...(shown(snapshot.value, "sidebar", "unitPreference") && playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
+  ...(shown(snapshot.value, "profile", "unitPreference") && selectedPlayer.value != null ? [selectedPlayer.value] : []),
+], commands.unitPreferences);
 const maggotRatings = useMaggotRatings(() => [
   ...(shown(snapshot.value, "sidebar", "rating") && playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
   ...(!shown(snapshot.value, "profile", "rating") || selectedPlayer.value == null ? [] : [selectedPlayer.value]),
@@ -89,7 +95,7 @@ onBeforeUnmount(() => { ++latest; window.clearTimeout(timer); });
 
 function selectOnline(hit: PlayerSearchHit) {
   selectedHit.value = { ...hit };
-  selectedPlayer.value = hit.id;
+  openPlayer(hit.id, "batrace");
 }
 
 watch(playerSource, () => { selectedHit.value = null; });
@@ -108,11 +114,11 @@ function title(hit: PlayerHit): string {
   <div class="layout">
     <section class="card list">
       <div class="sources" role="group" aria-label="玩家搜索范围">
-        <button :aria-pressed="playerSource === 'local'" @click="playerSource = 'local'">本地档案</button>
-        <button :aria-pressed="playerSource === 'batrace'" @click="playerSource = 'batrace'">BATrace 搜索</button>
+        <button :aria-pressed="playerSource === 'local'" @click="setPlayerSource('local')">本地档案</button>
+        <button :aria-pressed="playerSource === 'batrace'" @click="setPlayerSource('batrace')">BATrace 搜索</button>
       </div>
-      <BatracePlayerSearch v-if="playerSource === 'batrace'" :initial-query="query" :selected="selectedPlayer" :profile-revision="profileRevision" @select="selectOnline" />
-      <template v-else>
+      <KeepAlive><BatracePlayerSearch v-if="playerSource === 'batrace'" :initial-query="query" :selected="selectedPlayer" :profile-revision="profileRevision" @select="selectOnline" /></KeepAlive>
+      <template v-if="playerSource === 'local'">
         <input v-model="query" type="text" class="search" aria-label="按名字或 ID 查找" placeholder="按名字或 ID 查找" />
         <div class="list-controls">
           <label>筛选<select v-model="filter">
@@ -134,13 +140,14 @@ function title(hit: PlayerHit): string {
             :key="hit.id"
             :class="{ active: hit.id === selectedPlayer, teammate: relations.get(hit.id) === '队友', opponent: relations.get(hit.id) === '对手' }"
             tabindex="0"
-            @keydown.enter.self="selectedPlayer = hit.id"
-            @keydown.space.self.prevent="selectedPlayer = hit.id"
-            @click="selectedPlayer = hit.id"
+            @keydown.enter.self="openPlayer(hit.id)"
+            @keydown.space.self.prevent="openPlayer(hit.id)"
+            @click="openPlayer(hit.id)"
           >
             <div class="row-top">
               <span class="name" :title="title(hit)">{{ title(hit) }}</span>
               <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
+              <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
               <MaggotRating v-if="shown(snapshot, 'sidebar', 'rating')" :rating="maggotRatings[hit.id]" />
               <span class="elo num">{{ rating(hit.rating) }}</span>
             </div>
@@ -162,12 +169,13 @@ function title(hit: PlayerHit): string {
       </template>
     </section>
     <PlayerDetailView v-if="selectedPlayer != null" :id="selectedPlayer"
+      :preference="shown(snapshot, 'profile', 'unitPreference') ? preferences[selectedPlayer] : undefined"
       :maggot-rating="shown(snapshot, 'profile', 'rating') ? maggotRatings[selectedPlayer] : undefined"
       :search-hit="selectedHit?.id === selectedPlayer ? selectedHit : null" @profile-saved="reloadList" />
     <section v-else-if="playerSource === 'local' && emptyArchive" class="card">
       <h2>还没有玩家档案</h2>
       <p>可以先搜索玩家，或启动《断箭》并进入对局，BAX 会自动记录同场玩家。</p>
-      <button @click="playerSource = 'batrace'">搜索 BATrace 玩家</button>
+      <button @click="setPlayerSource('batrace')">搜索 BATrace 玩家</button>
     </section>
     <section v-else-if="playerSource === 'batrace' || hits.length" class="card">
       <h2>玩家档案</h2>

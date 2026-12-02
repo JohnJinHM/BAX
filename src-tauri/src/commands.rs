@@ -65,6 +65,18 @@ pub async fn player_fights(
         .map_err(rejected("player_fights"))
 }
 #[tauri::command]
+pub async fn unit_preferences(
+    state: State<'_, AppState>,
+    ids: Vec<PlayerId>,
+) -> Result<BTreeMap<PlayerId, bax_engine::UnitPreference>, String> {
+    state
+        .engine
+        .unit_preferences(ids)
+        .await
+        .map_err(rejected("unit_preferences"))
+}
+
+#[tauri::command]
 pub async fn maggot_scores(
     state: State<'_, AppState>,
     ids: Vec<PlayerId>,
