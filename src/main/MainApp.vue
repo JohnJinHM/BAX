@@ -53,7 +53,7 @@ const apiLine = computed(() => {
     <nav>
       <div class="brand-row">
         <button type="button" class="back" :disabled="!canGoBack" title="返回上一页" aria-label="返回上一页" @click="goBack">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M16 10H4m6-6-6 6 6 6" /></svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M15 8H1.5m7-7-7 7 7 7" /></svg>
         </button>
         <div class="brand">BAX</div>
       </div>
@@ -117,22 +117,33 @@ nav {
   counter-reset: bax-nav;
 }
 
-.brand-row { display: flex; align-items: baseline; gap: 4px; padding-bottom: 12px; }
-nav .back { display: inline-grid; align-self: flex-start; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; color: var(--bax-fg); }
-nav .back:hover:enabled { background: var(--bax-surface-2); }
-.brand {
-  padding: 0;
+.brand-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 4px;
+  padding-bottom: 12px;
   font-size: calc(var(--bax-brand-size) * var(--bax-font-scale));
   font-weight: 700;
   font-stretch: var(--bax-display-stretch);
+  line-height: 1;
+}
+nav .back { display: grid; place-items: center; min-width: 30px; min-height: 30px; padding: 0; font: inherit; color: var(--bax-fg); }
+.back svg { display: block; width: .75em; height: .75em; width: 1cap; height: 1cap; }
+nav .back:hover:enabled { background: var(--bax-surface-2); }
+.brand {
+  padding: 0;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   letter-spacing: var(--bax-brand-spacing);
   color: var(--bax-brand);
 }
 
 /* 皮肤可以在 BAX 字样下加一行说明，上沿带一条色带；--bax-brand-caption 为 none 时不生成 */
-.brand::after {
+.brand-row::after {
   content: var(--bax-brand-caption);
   display: block;
+  grid-column: 1 / -1;
   margin-top: 8px;
   padding-top: 11px;
   background: var(--bax-brand-ribbon);
@@ -140,6 +151,7 @@ nav .back:hover:enabled { background: var(--bax-surface-2); }
   font-family: var(--bax-mono);
   font-size: calc(9px * var(--bax-font-scale));
   font-weight: 500;
+  line-height: 1.5;
   font-stretch: normal;
   letter-spacing: 0.12em;
   white-space: nowrap;
@@ -226,9 +238,9 @@ main {
 @media (max-width: 650px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   nav { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bax-border); box-shadow: none; }
-  .brand-row { padding: 0; align-items: center; }
-  .brand { padding: 0 4px; font-size: calc(16px * var(--bax-font-scale)); }
-  .brand::after { display: none; }
+  .brand-row { padding: 0; font-size: calc(16px * var(--bax-font-scale)); }
+  .brand { padding: 0 4px; }
+  .brand-row::after { display: none; }
   nav button { padding: 5px 7px; font-size: calc(12px * var(--bax-font-scale)); }
   nav button.active { box-shadow: inset 0 -2px 0 var(--bax-nav-active-edge); }
   .status { display: none; }

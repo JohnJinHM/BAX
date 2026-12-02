@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
-import { preferredModels } from "./player-analysis";
+import { preferredModels } from "../shared/player-analysis";
 import UnitIcon from "./UnitIcon.vue";
 const props = defineProps<{fights:PlayerFight[]}>();
 const sections = computed(() => [

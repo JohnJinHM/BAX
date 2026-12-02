@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
-import { playerAverages, preferenceAxes } from "../main/player-analysis";
+import { playerAverages, preferenceAxes } from "../shared/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 
@@ -201,9 +201,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         return Object.fromEntries(ids.flatMap(id => {
           const { preferences, preferenceGames } = playerAverages(playerFights(id));
           if (!preferenceGames) return [];
-          const percent = Math.max(...preferences);
-          const index = preferences.findIndex(value => percent - value < 1e-10);
-          return [[id, { class: preferenceAxes[index].key, percent, games: preferenceGames }]];
+          const percents = Object.fromEntries(preferenceAxes.map((axis, i) => [axis.key, preferences[i]]));
+          return [[id, { percents, games: preferenceGames }]];
         }));
       }
       case "maggot_scores": {

@@ -9,7 +9,7 @@ async function moduleFrom(file) {
   return import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 }
 const { treemap, teamColumns } = await moduleFrom('treemap-layout.ts');
-const { playerAverages, preferredModels } = await moduleFrom('player-analysis.ts');
+const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue } = await moduleFrom('../shared/player-analysis.ts');
 
 test('treemap partitions wide and narrow plots with exact, disjoint tile areas', () => {
   const items = [21, 7, 1, 4, 0, 6].map(value => ({value}));
@@ -76,8 +76,7 @@ test('model details merge variants without mutating source records or losing tim
   assert.equal(first.metrics.supply,17);
 });
 
-test('effectiveness uses calibrated ranges while preferences keep independent reference shares', async () => {
-  const {calibratedAxes,combatAxes,preferenceAxes,axisRatio,referenceValue} = await moduleFrom('player-analysis.ts');
+test('effectiveness uses calibrated ranges while preferences keep independent reference shares', () => {
   assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[10,50],[1,3],[30,70],[200,340]]);
   assert.deepEqual(preferenceAxes.map(a=>a.base),[20,28,6,10,6,8,10,12]);
   assert.deepEqual(combatAxes.map(referenceValue),[30,2,50,270]);
@@ -97,4 +96,14 @@ test('effectiveness uses calibrated ranges while preferences keep independent re
   assert.equal(referenceValue(calibratedAxes(preferenceAxes,saved)[0]),15.5);
   assert.equal(calibratedAxes(preferenceAxes,saved).at(-1).base,12);
   assert.equal(axisRatio(preferenceAxes[0],30),1.5);
+});
+
+test('preference badge compares each share to its own radar baseline and resolves ties in axis order', () => {
+  const stats = {games: 3, percents: {infantry: 48, recon: 25, artillery: 15, jet: 12}};
+  const top = saved => leadingPreference(stats, saved);
+  assert.deepEqual(top({}), {symbol:'炮', label:'火炮', percent:15, baseline:6, ratio:2.5});
+  assert.equal(top({artillery:12}).symbol, '步');
+  assert.equal(top({artillery:0}).symbol, '炮');
+  assert.equal(top({recon:10}).symbol, '侦');
+  assert.equal(leadingPreference({games:0, percents:{}}, {}), null);
 });

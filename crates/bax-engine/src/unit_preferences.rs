@@ -4,16 +4,14 @@ use bax_store::Store;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// 按有效排位逐场计算八类兵种的出兵次数占比，取场均占比最高的一类。
+/// 八类兵种在有效排位中的场均出兵次数占比，按兵种对应雷达图上的参考基准。
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct UnitPreference {
-    pub class: UnitClass,
-    pub percent: f64,
+    pub percents: BTreeMap<UnitClass, f64>,
     pub games: u32,
 }
 
-// 顺序与档案的单位偏好雷达图一致。占比相同时，使用排在前面的兵种。
 const CLASSES: [UnitClass; 8] = [
     UnitClass::Recon,
     UnitClass::Infantry,
@@ -52,16 +50,13 @@ impl Shares {
         if self.games == 0 {
             return None;
         }
-        let mut best = 0;
-        for i in 1..CLASSES.len() {
-            if self.sums[i] > self.sums[best] + 1e-12 {
-                best = i;
-            }
-        }
         Some(UnitPreference {
-            class: CLASSES[best],
             games: self.games,
-            percent: self.sums[best] * 100.0 / f64::from(self.games),
+            percents: CLASSES
+                .into_iter()
+                .zip(self.sums)
+                .map(|(class, sum)| (class, sum * 100.0 / f64::from(self.games)))
+                .collect(),
         })
     }
 }
@@ -122,10 +117,8 @@ mod tests {
         assert_eq!(results.len(), 2);
         for (id, class) in [(1, UnitClass::Jet), (2, UnitClass::Infantry)] {
             let result = &results[&PlayerId(id)];
-            assert_eq!(
-                (result.class, result.games, result.percent),
-                (class, 1, 100.)
-            );
+            assert_eq!(result.games, 1);
+            assert_eq!(result.percents[&class], 100.);
         }
         Ok(())
     }
@@ -145,8 +138,9 @@ mod tests {
             shares.add_game(game.into_iter());
         }
         let preference = shares.preference().expect("eligible games");
-        assert_eq!(preference.class, UnitClass::Infantry);
         assert_eq!(preference.games, 3);
-        assert_eq!(preference.percent, 50.);
+        assert_eq!(preference.percents[&UnitClass::Infantry], 50.);
+        assert_eq!(preference.percents[&UnitClass::Jet], 50.);
+        assert_eq!(preference.percents[&UnitClass::Recon], 0.);
     }
 }

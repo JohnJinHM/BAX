@@ -1,26 +1,34 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { UnitPreference } from "./bindings/UnitPreference";
-import type { UnitClass } from "./bindings/UnitClass";
-import { unitClassNames } from "./format";
+import { useSnapshot } from "./engine";
+import { leadingPreference, preferenceAxes } from "./player-analysis";
+import { useSetting } from "./settings";
 import HoverTip from "./HoverTip.vue";
+import PlayerRadar from "./PlayerRadar.vue";
 
 const props = defineProps<{ preference?: UnitPreference }>();
-const symbols: Partial<Record<UnitClass, string>> = {
-  recon: "侦", infantry: "步", ifv: "战", tank: "装", artillery: "炮", airDefense: "防", helicopter: "直", jet: "空",
-};
+const baselines = useSetting(useSnapshot(), "ui.radarBaselines");
+const values = computed(() => preferenceAxes.map(axis => props.preference?.percents[axis.key] ?? 0));
 const badge = computed(() => {
-  const p = props.preference;
-  if (!p || !symbols[p.class]) return null;
+  const stats = props.preference;
+  if (!stats) return null;
+  const top = leadingPreference(stats, baselines.value);
+  if (!top) return null;
   return {
-    key: "unitPreference", symbol: symbols[p.class], title: "单位偏好 · " + unitClassNames[p.class],
-    detail: `在 ${p.games} 场有效排位中，${unitClassNames[p.class]}的场均出兵次数占比最高（${p.percent.toFixed(1)}%）。`,
+    key: "unitPreference", symbol: top.symbol, title: "单位偏好 · " + top.label,
+    detail: `${stats.games} 场有效排位中，${top.label}的场均出兵占比为 ${top.percent.toFixed(1)}%，是该兵种参考基准（${top.baseline}%）的 ${top.ratio.toFixed(2)} 倍，在八类兵种中最高。`,
   };
 });
 </script>
 <template>
-  <HoverTip v-if="badge" v-slot="{ trigger }" :items="[badge]">
-    <span class="unit-preference" :aria-label="badge.title" v-bind="trigger(badge.key)">{{ badge.symbol }}</span>
+  <HoverTip v-if="badge && preference" :items="[badge]">
+    <template #default="{ trigger }">
+      <span class="unit-preference" :aria-label="badge.title" v-bind="trigger(badge.key)">{{ badge.symbol }}</span>
+    </template>
+    <template #graphic>
+      <PlayerRadar compact title="单位偏好" :axes="preferenceAxes" :games="preference.games" :values="values" />
+    </template>
   </HoverTip>
 </template>
 <style scoped>
