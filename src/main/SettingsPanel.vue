@@ -61,7 +61,20 @@ async function changeAutostart(event: Event) {
 }
 const update = computed(() => status.value?.update);
 const updateBusy = computed(() => ["checking", "downloading", "installing"].includes(update.value?.state ?? ""));
-const matchActive = computed(() => snapshot.value?.current != null && snapshot.value.current.phase !== "ended" && snapshot.value.current.connection !== "disconnected");
+const matchActive = computed(() => {
+  const s = snapshot.value;
+  return !!s && ((!!s.replay && !s.log.selectedFile) ||
+    (!!s.current && s.current.phase !== "ended" && s.current.connection !== "disconnected"));
+});
+const savingUpdateMode = ref(false);
+async function changeUpdateMode(event: Event) {
+  const input = event.target as HTMLInputElement;
+  savingUpdateMode.value = true;
+  updateError.value = "";
+  try { await commands.setAutomaticUpdates(input.checked); }
+  catch (error) { input.checked = update.value?.automatic ?? false; updateError.value = errorText(error); }
+  finally { savingUpdateMode.value = false; }
+}
 const updateError = ref("");
 async function updateAction(action: () => Promise<void>) {
   updateError.value = "";
@@ -190,19 +203,25 @@ async function exportDiag() {
 <template>
   <section v-if="update" id="app-update" class="card" tabindex="-1">
     <h2>应用更新</h2>
-    <p>BAX {{ update.currentVersion }}</p>
+    <p>BAX {{ update.currentVersion }} · {{ update.build }}</p>
+    <label v-if="update.canInstall" class="row">
+      <input type="checkbox" :checked="update.automatic" :disabled="savingUpdateMode" @change="changeUpdateMode" />
+      自动更新
+    </label>
     <p role="status" aria-live="polite" :class="update.state === 'error' ? 'error' : 'hint'">{{ update.message }}</p>
     <p v-if="update.state === 'downloading'" class="hint num">
       已下载 {{ (update.downloaded / 1048576).toFixed(1) }} MB<span v-if="update.total"> / {{ (update.total / 1048576).toFixed(1) }} MB</span>
     </p>
-    <p v-if="!update.canInstall" class="hint">开发／便携版请从发布页下载对应版本。便携版更新时保留 data 文件夹。</p>
-    <p v-else class="hint">启动后自动检查。点击安装后会退出 BAX，更新BAX并保留本地数据。</p>
+    <p v-if="update.build === '便携版'" class="hint">从发布页下载新版 ZIP，保留原来的 data 文件夹。</p>
+    <p v-else-if="!update.canInstall" class="hint">开发版仅检查正式版本。发布页的安装版支持自动更新。</p>
+    <p v-else-if="update.automatic" class="hint">后台下载新版。退出 BAX 时，若游戏已关闭，将静默安装。下次启动即为新版。</p>
+    <p v-else class="hint">可手动检查新版并选择安装时间。</p>
     <div class="row">
       <button :disabled="updateBusy" @click="updateAction(commands.checkUpdate)">{{ update.state === 'checking' ? '正在检查…' : '检查更新' }}</button>
-      <button v-if="update.version && update.canInstall" class="primary" :disabled="updateBusy || matchActive" @click="updateAction(commands.installUpdate)">下载并安装 {{ update.version }}</button>
+      <button v-if="update.version && update.canInstall" class="primary" :disabled="updateBusy || matchActive" @click="updateAction(commands.installUpdate)">{{ update.state === 'ready' ? '立即更新并重启' : '下载并安装' }} {{ update.version }}</button>
       <button @click="updateAction(commands.openReleases)">打开发布页</button>
     </div>
-    <p v-if="update.version && matchActive && update.canInstall" class="hint">本场比赛结束后可安装更新。</p>
+    <p v-if="update.version && matchActive && update.canInstall" class="hint">比赛或回放结束后可立即安装。</p>
     <p v-if="updateError" class="error" role="alert">{{ updateError }}</p>
     <details v-if="update.notes"><summary>版本说明</summary><p class="release-notes">{{ update.notes }}</p></details>
   </section>

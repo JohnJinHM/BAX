@@ -21,7 +21,7 @@ const APP_STATUS_EVENT = "bax://app";
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
   update: {
-    currentVersion: string; canInstall: boolean;
+    currentVersion: string; canInstall: boolean; automatic: boolean; build: string;
     state: string; version: string | null; notes: string | null;
     downloaded: number; total: number | null; message: string;
   };
@@ -90,6 +90,7 @@ export const commands = {
   getGameAutostart: () => invoke<boolean>("get_game_autostart"),
   setGameAutostart: (enabled: boolean) => invoke<void>("set_game_autostart", { enabled }),
   checkDataSources: () => invoke<SourceCheck[]>("check_data_sources"),
+  setAutomaticUpdates: (enabled: boolean) => invoke<void>("set_automatic_updates", { enabled }),
   checkUpdate: () => invoke<void>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),

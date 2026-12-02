@@ -49,7 +49,7 @@
         "https://github.com/JohnJinHM/BAX/releases/latest/download/latest.json"
       ],
       "windows": {
-        "installMode": "passive"
+        "installMode": "quiet"
       }
     }
   }

@@ -13,11 +13,16 @@ test('release manifest routes unified and legacy clients to one signed installer
     await assert.rejects(releaseManifest(dir, '0.2.1'));
     await writeFile(installer, 'fixture');
     await assert.rejects(releaseManifest(dir, '0.2.1'));
-    await writeFile(installer + '.sig', 'ZnVsbA==\n');
+    const signatureFor = (version) => Buffer.from(
+      `untrusted comment: fixture\nAA==\ntrusted comment: timestamp:1\tfile:BAX_0.2.1_x64-setup.exe\tversion:${version}\nAA==`
+    ).toString('base64');
+    await writeFile(installer + '.sig', signatureFor('0.2.0'));
+    await assert.rejects(releaseManifest(dir, '0.2.1'));
+    await writeFile(installer + '.sig', signatureFor('0.2.1') + '\n');
     const manifest = await releaseManifest(dir, '0.2.1', '修复说明');
     assert.equal(manifest.notes, '修复说明');
     const target = manifest.platforms['windows-x86_64'];
-    assert.equal(target.signature, 'ZnVsbA==');
+    assert.equal(target.signature, signatureFor('0.2.1'));
     assert.equal(target.url, 'https://github.com/JohnJinHM/BAX/releases/download/v0.2.1/BAX_0.2.1_x64-setup.exe');
     for (const legacy of ['full', 'lite']) assert.deepEqual(manifest.platforms[`windows-x86_64-${legacy}`], target);
     await writeFile(installer + '.sig', '');

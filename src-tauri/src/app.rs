@@ -77,9 +77,10 @@ pub fn run() {
     let setup_diag = Arc::clone(&diag);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(crate::updater::PendingUpdate::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if args.iter().any(|arg| arg == "--game-started") {
+            if app.try_state::<AppState>().is_none()
+                || args.iter().any(|arg| arg == "--game-started")
+            {
                 return;
             }
             // 已经在运行时再次启动：打开主窗口
@@ -95,6 +96,7 @@ pub fn run() {
             commands::check_data_sources,
             commands::get_snapshot,
             crate::updater::check_update,
+            crate::updater::set_automatic_updates,
             crate::updater::install_update,
             crate::updater::open_releases,
             commands::get_app_status,
@@ -141,17 +143,33 @@ pub fn run() {
         ])
         .setup(move |app| {
             let data_dir = data_dir.ok_or("无法确定数据目录")?;
+            let updates = crate::updater::Updates::new(app.handle(), &data_dir);
+            let update = updates.status();
+            app.manage(updates);
             let config = EngineConfig::new(&data_dir);
             // 引擎需要在异步运行时里启动；Tauri 自带的就是 tokio
-            let engine = tauri::async_runtime::block_on(async {
+            let engine = match tauri::async_runtime::block_on(async {
                 Engine::start(config, Arc::new(SystemClock))
-            })?;
+            }) {
+                Ok(engine) => engine,
+                #[cfg(windows)]
+                Err(
+                    e @ bax_engine::EngineError::Store(bax_store::StoreError::SchemaTooNew {
+                        ..
+                    }),
+                ) if update.can_install => {
+                    crate::updater::recover(app.handle().clone(), e.to_string());
+                    return Ok(());
+                }
+                Err(e) => return Err(e.into()),
+            };
             let snapshots = engine.subscribe();
             let ui = engine.snapshot().ui.clone();
             apply_diag_setting(&setup_diag, &ui);
             app.manage(AppState {
                 engine,
                 status: Mutex::new(AppStatus {
+                    update,
                     data_dir: data_dir.display().to_string(),
                     diag_dir: setup_diag
                         .dir()
@@ -168,13 +186,13 @@ pub fn run() {
             app.manage(commands::UiErrorLimiter::default());
 
             let handle = app.handle();
+            crate::updater::start(handle.clone());
             #[cfg(windows)]
             start_game_lifecycle(handle.clone(), &data_dir);
             overlay::create(handle, &ui, !start_hidden)?;
             tray::create(handle)?;
             hotkeys::apply(handle, &ui);
             forward_snapshots(handle.clone(), snapshots);
-            crate::updater::start(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -192,7 +210,7 @@ pub fn run() {
             // 关主窗口时保留托盘；托盘退出和随游戏退出都走显式退出流程。
             if code.is_none() {
                 api.prevent_exit();
-            } else {
+            } else if app.try_state::<placement::WindowMemory>().is_some() {
                 placement::flush(app);
             }
         }
@@ -338,7 +356,7 @@ fn start_game_lifecycle(app: AppHandle, dir: &Path) {
                 }
                 if enabled && observed_game && !running.game {
                     tracing::info!("游戏已退出，关闭 BAX");
-                    app.exit(0);
+                    crate::updater::quit(&app);
                     return;
                 }
                 observed_game = enabled && running.game;

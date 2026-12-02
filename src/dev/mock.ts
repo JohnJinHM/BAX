@@ -137,6 +137,16 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
     };
   }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
+  const appStatus = () => ({
+    update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
+    overlayVisible: true,
+    overlayLocked: options.locked ?? false,
+    hotkeyErrors: [],
+    dataDir: "C:\\Users\\example\\AppData\\Local\\BAX",
+    diagDir: "C:\\Users\\example\\AppData\\Local\\BAX\\diag",
+    diagLockedBy: null,
+    diagError: null,
+  });
   mockIPC((cmd, args) => {
     switch (cmd) {
       case "get_game_autostart": return localStorage.getItem("bax.dev.gameAutostart") === "true";
@@ -200,18 +210,15 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         return null;
       }
       case "get_app_status":
-        return {
-          update: { currentVersion: "0.2.0", canInstall: true, state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
-          overlayVisible: true,
-          overlayLocked: options.locked ?? false,
-          hotkeyErrors: [],
-          dataDir: "C:\\Users\\example\\AppData\\Local\\BAX",
-          diagDir: "C:\\Users\\example\\AppData\\Local\\BAX\\diag",
-          diagLockedBy: null,
-          diagError: null,
-        };
+        return appStatus();
       case "export_diag":
         return "C:\\Users\\example\\AppData\\Local\\BAX\\diag\\export\\bax-diag-20261117-203015.txt";
+      case "set_automatic_updates": {
+        const enabled = (args as { enabled: boolean }).enabled;
+        localStorage.setItem("bax.dev.automaticUpdates", String(enabled));
+        void emit("bax://app", appStatus());
+        return null;
+      }
       case "check_update":
       case "install_update":
       case "open_releases":
