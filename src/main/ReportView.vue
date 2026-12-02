@@ -182,6 +182,16 @@ function eloDelta(p: PlayerReport): string {
   return d > 0 ? `+${d}` : String(d);
 }
 
+const headerElo = computed(() => {
+  const report = view.value;
+  if (report?.matchId !== props.id || report.mode !== "ranked") return null;
+  if (props.perspectiveId == null && (report.selfTeam ?? props.row?.selfTeam) === "spectators") return null;
+  const id = props.perspectiveId ?? report.selfId ?? snapshot.value?.selfId;
+  const player = report.analysis?.players.find(p => p.id === id);
+  if (player?.oldRating == null || player.newRating == null || player.team === "spectators") return null;
+  return { before: player.oldRating, after: player.newRating, delta: eloDelta(player) };
+});
+
 // ------------------------------------------------------------ 图表
 
 const axisCommon = computed(() => ({
@@ -364,7 +374,14 @@ function pendingText(row: HistoryRow | null | undefined): string {
   <section class="card report">
     <div class="row head">
       <h2>{{ previewMap ?? view?.map ?? row?.map ?? (view?.analysis?.mapId != null ? `地图 #${view.analysis.mapId}` : "战报") }}</h2>
-      <span class="hint num">对局 ID {{ id }}</span>
+      <span class="report-id-row">
+        <span class="hint num">对局 ID {{ id }}</span>
+        <span v-if="headerElo" class="header-elo" role="group" :aria-label="perspectiveId != null ? '该玩家本场 ELO' : '本人本场 ELO'">
+          <span class="hint">ELO</span>
+          <strong class="num delta" :class="{ up: Number(headerElo.delta) > 0, down: Number(headerElo.delta) < 0 }">{{ headerElo.delta }}</strong>
+          <span class="hint num">{{ rating(headerElo.before) }} → {{ rating(headerElo.after) }}</span>
+        </span>
+      </span>
       <HistoryLogToolbar :match-id="id" :player-preview="perspectiveId != null" :cancelled="row?.report.state === 'cancelled'" />
     </div>
     <p v-if="failure" class="error">{{ failure }}</p>
@@ -567,6 +584,9 @@ function pendingText(row: HistoryRow | null | undefined): string {
   .teams { grid-template-columns: 1fr !important; }
 }
 
+.report-id-row { display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:calc(8px * var(--bax-density)); }
+.header-elo { display:inline-flex; align-items:baseline; gap:.45em; white-space:nowrap; }
+.header-elo .delta { font-size:calc(18px * var(--bax-font-scale)); line-height:1; }
 .head h2 {
   margin: 0;
 }
