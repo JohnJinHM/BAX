@@ -320,6 +320,45 @@ async fn connecting_player_keeps_batrace_identity_when_profile_is_unavailable() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watching_a_replay_changes_the_overlay_but_preserves_the_live_match() {
+    let fx = Fixture::new().await;
+    fx.serve_profiles().await;
+    fx.append(&finished_match(9000001));
+    let engine = fx.start();
+    let before = wait_for(&engine, "实战补读结束", |s| {
+        s.log.ready && s.current.is_some()
+    })
+    .await;
+    let header = "Log: [NET_ROOM] Network lifecycle | Stage=Game | Action=Entered | ServerIp=unknown | ServerPort=0 | ConnectionIp=unknown | ConnectionPort=0 | RoomType=GameRoom | FightId=8000000 | Status=DeploymentPhase";
+    let start = rec("19:20:00.000", header)
+        + &rec("19:20:01.000", "Log: Start loading battle... map: Baltiisk")
+        + &player_list(
+            "19:20:02.000",
+            &[
+                (81, "Birch", "Bravo"),
+                (82, "Ash", "Alpha"),
+                (2147483647, "Replay Spectator", "Spectators"),
+            ],
+        );
+    fx.append(&start);
+    let playing = wait_for(&engine, "切换回放", |s| s.replay.is_some()).await;
+    let r = playing.replay.as_ref().unwrap();
+    assert_eq!(r.match_id, MatchId(8000000));
+    assert_eq!(r.map.as_deref(), Some("Baltiisk"));
+    assert_eq!(r.players.len(), 2);
+    assert_eq!(playing.current, before.current);
+    assert!(fx.requests().await.is_empty());
+    fx.append(&rec("19:20:11.000", "Log: [NET_ROOM] GameRoom exited"));
+    let after = wait_for(&engine, "退出回放", |s| {
+        s.revision > playing.revision && s.replay.is_none()
+    })
+    .await;
+    assert_eq!(after.current, before.current);
+    let store = Store::open(&fx.store_path()).unwrap();
+    assert!(store.match_record(MatchId(8000000)).unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn replay_playback_and_anonymous_lobby_do_not_fetch_or_archive_players() {
     let fx = Fixture::new().await;
     fx.serve_profiles().await;

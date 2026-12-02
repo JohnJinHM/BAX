@@ -66,6 +66,7 @@ const SUMMARY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub(crate) enum Command {
     /// 重新获取当前比赛全部玩家的资料，不管是否已经取过。
     RefreshPlayers,
+    GameStoppedDuringReplay(MatchId),
     /// 切换日志来源；`None` 表示改回自动定位。
     SetLogSource {
         source: Option<LogSource>,
@@ -213,6 +214,7 @@ fn exact_player(name: &str, result: PlayerSearchResponse) -> Result<PlayerSearch
 }
 
 pub(crate) struct Session {
+    replay: Option<bax_core::ReplayMatch>,
     inferred_parties: Vec<Vec<PlayerId>>,
     name_attempts: BTreeMap<String, NameAttempt>,
     labels: crate::labels::Labels,
@@ -283,6 +285,7 @@ impl Session {
         // 先放一个空的接收端，马上由 start_log_thread 换成真正的
         let (_, log_rx) = mpsc::channel(1);
         let mut session = Session {
+            replay: None,
             labels: Default::default(),
             inferred_parties: Vec::new(),
             name_attempts: BTreeMap::new(),
@@ -481,6 +484,14 @@ impl Session {
 
     fn on_command(&mut self, command: Command) {
         match command {
+            Command::GameStoppedDuringReplay(id) => {
+                if self.log.selected_file.is_none()
+                    && self.replay.as_ref().is_some_and(|r| r.match_id == id)
+                {
+                    self.replay = None;
+                    self.dirty = true;
+                }
+            }
             Command::RefreshPlayers => {
                 self.name_attempts.clear();
                 let ids: Vec<PlayerId> = self.slots.iter().map(|s| s.id).collect();
@@ -866,6 +877,10 @@ impl Session {
             WatchItem::Truncated { path } => {
                 tracing::warn!(file = %path.display(), "日志文件被截断，从头重读");
             }
+            WatchItem::Playback(replay) => {
+                self.replay = replay;
+                self.dirty = true;
+            }
             WatchItem::BackfillDone => {
                 tracing::info!(
                     events = self.backfill_events,
@@ -877,10 +892,11 @@ impl Session {
                 let updates = self.tracker.advance(now);
                 self.handle_updates(updates, true);
                 // 补读结束时还在进行的比赛：用户是在对局中途打开的 BAX
-                if self
-                    .tracker
-                    .current()
-                    .is_some_and(|m| m.phase != Phase::Ended)
+                if self.replay.is_none()
+                    && self
+                        .tracker
+                        .current()
+                        .is_some_and(|m| m.phase != Phase::Ended)
                 {
                     self.enqueue_stale();
                 }
@@ -950,9 +966,11 @@ impl Session {
             return;
         }
         let now = self.clock.now();
-        let updates = self.tracker.advance(now);
-        self.handle_updates(updates, true);
-        self.check_reminders(now);
+        if self.replay.is_none() {
+            let updates = self.tracker.advance(now);
+            self.handle_updates(updates, true);
+            self.check_reminders(now);
+        }
         let due: Vec<PlayerId> = self
             .slots
             .iter()
@@ -1484,6 +1502,7 @@ impl Session {
     }
 
     fn reset_match_state(&mut self) {
+        self.replay = None;
         self.log_fetch_summary();
         self.match_span = tracing::Span::none();
         self.seen = None;
@@ -1690,6 +1709,7 @@ impl Session {
             }
         });
         Snapshot {
+            replay: self.replay.clone(),
             archive: self.archive,
             revision: self.revision,
             log: self.log.clone(),

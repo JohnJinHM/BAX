@@ -63,6 +63,10 @@ impl LogParser {
         *self = Self::new();
     }
 
+    pub fn replay(&self) -> Option<&bax_core::ReplayMatch> {
+        self.room.replay()
+    }
+
     /// 是否有一条多行记录还没收完。
     pub fn has_pending(&self) -> bool {
         matches!(&self.mode, Mode::PlayerList { players, published } if players.len() > *published)
@@ -109,8 +113,12 @@ impl LogParser {
 
     /// 发布目前收集到的名单，但保留记录，后续行到达时仍可补齐。
     pub fn publish_pending(&mut self, out: &mut Vec<TimedEvent>) {
-        if matches!(self.room, RoomStream::Live)
-            && let Mode::PlayerList { players, published } = &mut self.mode
+        if let Mode::PlayerList { players, published } = &mut self.mode
+            && match self.room {
+                RoomStream::Live | RoomStream::Playback(_) => true,
+                RoomStream::AwaitingRoster { .. } => players.iter().any(playback::replay_seat),
+                RoomStream::LeftPlayback => false,
+            }
             && players.len() > *published
             && let Some(at) = self.time
         {
@@ -146,6 +154,10 @@ impl LogParser {
         let Some(message) = line.strip_prefix("Log: ") else {
             return Mode::Skip;
         };
+        if message.starts_with("Scenario service: scene changed back to hangar") {
+            self.room.leave_playback();
+            return Mode::Skip;
+        }
         if message.starts_with("Player list:") {
             return Mode::PlayerList {
                 players: Vec::with_capacity(10),

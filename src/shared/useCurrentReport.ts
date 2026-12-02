@@ -4,20 +4,21 @@ import type { Snapshot } from "./bindings/Snapshot";
 import type { MatchReportView } from "./bindings/MatchReportView";
 import { commands, errorText } from "./engine";
 
-export function useCurrentReport(snapshot: Ref<Snapshot | null>) {
+export function useCurrentReport(snapshot: Ref<Snapshot | null>, selectId = () => {
+  const match = snapshot.value?.current;
+  return match?.phase === "ended" ? match.matchId : null;
+}) {
   const report = ref<MatchReportView | null>(null);
   const failure = ref<string | null>(null);
   let ticket = 0;
-  watch([() => snapshot.value?.current?.matchId, () => snapshot.value?.current?.phase,
-    () => snapshot.value?.archive.seq], async () => {
+  watch([selectId, () => snapshot.value?.archive.seq], async ([id]) => {
     const request = ++ticket;
-    const match = snapshot.value?.current;
-    if (report.value?.matchId !== match?.matchId || match?.phase !== "ended") report.value = null;
+    if (report.value?.matchId !== id) report.value = null;
     failure.value = null;
-    if (!match || match.phase !== "ended") return;
+    if (id == null) return;
     try {
-      const result = await commands.matchReport(match.matchId);
-      if (request === ticket) report.value = result;
+      const result = await commands.matchReport(id);
+      if (request === ticket) report.value = result?.matchId === id ? result : null;
     } catch (error) {
       if (request === ticket) failure.value = errorText(error);
     }

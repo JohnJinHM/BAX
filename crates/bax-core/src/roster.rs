@@ -56,8 +56,19 @@ impl Team {
 /// 之后用接口资料补全。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct RosterEntry {
     pub id: PlayerId,
     pub name: Option<String>,
     pub team: Team,
+}
+
+/// 正在观看的回放。名单来自回放房间，排除游戏创建的虚拟观察席。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ReplayMatch {
+    pub match_id: crate::MatchId,
+    pub map: Option<String>,
+    pub players: Vec<RosterEntry>,
 }

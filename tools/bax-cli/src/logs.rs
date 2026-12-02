@@ -339,6 +339,12 @@ pub fn watch(dir: Option<PathBuf>) -> Result<()> {
                     println!("打开 {}（{}）", path.display(), origin_name(origin))
                 }
                 WatchItem::Truncated { path } => println!("文件被截断：{}", path.display()),
+                WatchItem::Playback(Some(replay)) => println!(
+                    "正在观看回放 #{} · {} 人",
+                    replay.match_id,
+                    replay.players.len()
+                ),
+                WatchItem::Playback(None) => println!("已离开回放"),
                 WatchItem::BackfillDone => {
                     println!("补读完成");
                     if let Some(m) = tracker.current() {

@@ -79,9 +79,9 @@ async function search() {
     <li v-for="hit in result.players" :key="hit.id">
       <div class="result" :class="{ selected: selected === hit.id }" @click="emit('select', hit)">
         <span class="identity">
+          <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <button type="button" class="nickname" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button>
           <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, profiles[hit.id], profiles[hit.id]?.traceCount)" />
-          <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <small v-if="hit.level != null" class="hint">等级 {{ hit.level }}</small>
         </span>
         <small class="hint">ID {{ hit.id }}</small>

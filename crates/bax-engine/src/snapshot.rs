@@ -39,6 +39,7 @@ pub struct Snapshot {
     pub current: Option<MatchView>,
     /// 战后归档的情况。
     pub archive: ArchiveStatus,
+    pub replay: Option<bax_core::ReplayMatch>,
 }
 
 /// 战后归档的情况。战报本身按需另外读取。
@@ -67,6 +68,7 @@ impl Snapshot {
             alert: None,
             ui: BTreeMap::new(),
             current: None,
+            replay: None,
             archive: ArchiveStatus::default(),
         }
     }

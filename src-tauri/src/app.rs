@@ -316,23 +316,32 @@ fn start_game_lifecycle(app: AppHandle, dir: &Path) {
     tauri::async_runtime::spawn(async move {
         loop {
             let state = app.state::<AppState>();
-            let enabled = state
-                .engine
-                .snapshot()
+            let snapshot = state.engine.snapshot();
+            let replay_id = snapshot
+                .replay
+                .as_ref()
+                .filter(|_| snapshot.log.selected_file.is_none())
+                .map(|r| r.match_id);
+            let enabled = snapshot
                 .ui
                 .get("ui.gameLifecycle")
                 .and_then(|v| v.get("exitWithGame"))
                 .and_then(|v| v.as_bool())
                 == Some(true);
-            if !enabled {
+            if !enabled && replay_id.is_none() {
                 observed_game = false;
             } else if let Ok(running) = crate::win32::running_apps() {
-                if observed_game && !running.game {
+                if !running.game
+                    && let Some(id) = replay_id
+                {
+                    let _ = state.engine.game_stopped_during_replay(id).await;
+                }
+                if enabled && observed_game && !running.game {
                     tracing::info!("游戏已退出，关闭 BAX");
                     app.exit(0);
                     return;
                 }
-                observed_game = running.game;
+                observed_game = enabled && running.game;
             }
             tokio::time::sleep(POLL).await;
         }

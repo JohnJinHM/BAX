@@ -6,6 +6,7 @@ import type { LogStatus } from "./LogStatus";
 import type { MatchView } from "./MatchView";
 import type { PlayerId } from "./PlayerId";
 import type { ReminderView } from "./ReminderView";
+import type { ReplayMatch } from "./ReplayMatch";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 /**
@@ -43,4 +44,4 @@ current: MatchView | null,
 /**
  * 战后归档的情况。
  */
-archive: ArchiveStatus, };
+archive: ArchiveStatus, replay: ReplayMatch | null, };

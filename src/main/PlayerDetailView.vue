@@ -192,9 +192,9 @@ async function refresh(id: number) {
   <section class="card detail">
     <div class="row head">
       <div class="identity">
+        <UnitPreferenceBadge :preference="preference" />
         <h2>{{ title }}</h2>
         <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
-        <UnitPreferenceBadge :preference="preference" />
         <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
           :disabled="savingFavorites.has(id)" aria-label="收藏玩家" :title="detail.isFavorite ? '取消收藏' : '收藏玩家'" @click="toggleFavorite">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

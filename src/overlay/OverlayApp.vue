@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { overlayTooltipKey } from "../shared/overlay-tooltip";
+import ReplayRoster from "./ReplayRoster.vue";
 import PendingNames from "../shared/PendingNames.vue";
 import { rosterGroups, type RosterRow } from "../shared/roster";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -28,7 +29,8 @@ useSkin(snapshot);
 const appearance = useSetting(snapshot, "ui.overlay");
 const now = useNow(250);
 
-const current = computed(() => snapshot.value?.current ?? null);
+const replay = computed(() => snapshot.value?.replay ?? null);
+const current = computed(() => replay.value ? null : snapshot.value?.current ?? null);
 const locked = computed(() => status.value?.overlayLocked ?? false);
 const failure = ref<string | null>(null);
 const expanded = ref(appearance.value.expanded);
@@ -39,7 +41,11 @@ function setExpanded(value: boolean, automatic = false) {
   expanded.value = value;
 }
 const automation = new OverlayAutomation();
-const { report: result, failure: reportFailure } = useCurrentReport(snapshot);
+const { report: result, failure: reportFailure } = useCurrentReport(snapshot, () =>
+  replay.value?.matchId ?? (current.value?.phase === "ended" ? current.value.matchId : null));
+const displayMap = computed(() => replay.value
+  ? replay.value.map ?? (result.value?.matchId === replay.value.matchId ? result.value.map : null)
+  : current.value?.map);
 const specsVisible = computed(() => showOverlaySpecs(current.value, result.value));
 const specsFor = (p: RosterRow) => matchSpecs(p, current.value, result.value);
 const ratingResults = computed(() => new Map(result.value?.analysis?.players.map(p => [p.id, p]) ?? []));
@@ -53,7 +59,19 @@ function deltaFor(id: number | null) {
   return p?.newRating != null && p.oldRating != null ? p.newRating - p.oldRating : null;
 }
 watch(() => appearance.value.expanded, value => setExpanded(value));
-watch([current, appearance, now], () => {
+let replayId: number | null = null;
+let beforeReplay = false;
+watch([current, replay, appearance, now], () => {
+  if (replay.value) {
+    if (replayId == null) beforeReplay = expanded.value;
+    if (replayId !== replay.value.matchId && appearance.value.autoExpand) setExpanded(true, true);
+    replayId = replay.value.matchId;
+    return;
+  }
+  if (replayId != null) {
+    replayId = null;
+    setExpanded(appearance.value.autoExpand ? beforeReplay : appearance.value.expanded);
+  }
   const next = automation.update(current.value, appearance.value, now.value);
   if (next != null) setExpanded(next, true);
 }, { immediate: true });
@@ -75,6 +93,7 @@ const timer = computed(() => {
 
 /** 下一条还没到点的提醒。 */
 const nextReminder = computed(() => {
+  if (replay.value) return null;
   const list = snapshot.value?.reminders ?? [];
   const pending = list
     .filter((r) => r.enabled && r.outcome == null && r.fireAt != null && r.fireAt > now.value)
@@ -304,10 +323,10 @@ watch(appearance, () => requestAnimationFrame(relayout));
   >
     <header :data-tauri-drag-region="locked ? undefined : ''">
       <span class="phase" :class="current?.phase" :data-tauri-drag-region="locked ? undefined : ''">
-        {{ current ? phaseNames[current.phase] : "BAX" }}
+        {{ replay ? "回放" : current ? phaseNames[current.phase] : "BAX" }}
       </span>
-      <span class="map" :data-tauri-drag-region="locked ? undefined : ''">{{ current?.map ?? "" }}</span>
-      <span class="timer num" :class="{ countdown: (elapsed ?? 0) < 0 }">{{ timer }}</span>
+      <span class="map" :title="displayMap ?? undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap }}</span>
+      <span class="timer num" :class="{ countdown: (elapsed ?? 0) < 0, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
       <span class="tools">
         <template v-if="!locked">
           <button :title="expanded ? '收起' : '展开'" :aria-expanded="expanded" @click="toggleExpanded">
@@ -342,7 +361,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
       {{ nextReminder.label }} · 还有 <span class="num">{{ mmss(nextReminder.inMs) }}</span>
     </div>
 
-    <template v-if="current">
+    <ReplayRoster v-if="replay" :replay="replay" :report="result" :self-id="snapshot?.selfId ?? null" :expanded="expanded"
+      @player="id => run(() => commands.openBatracePlayer(id))" />
+    <template v-else-if="current">
       <div v-if="meter" class="reveal meter-reveal" :class="{ visible: !expanded }" :aria-hidden="expanded" :inert="expanded"><div class="reveal-content">
       <section class="meter" :title="meter.title">
         <div class="meter-head">
@@ -391,6 +412,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
             :class="{ self: p.isSelf, stale: p.profile && !p.profileCurrent }"
             :title="playerTitle(p)"
           >
+            <span class="leading-preference"><UnitPreferenceBadge :preference="preferences[p.id]" /></span>
             <span class="elo num">{{ rating(beforeRating(p)) }}</span>
             <AnimatedNumber v-if="deltaFor(p.id) != null" class="rating-delta" :class="{ gain: deltaFor(p.id)! > 0, loss: deltaFor(p.id)! < 0 }" :value="deltaFor(p.id)" signed :enabled="appearance.animations" />
             <span v-else class="lv num">{{ p.displayLevel != null ? `Lv${p.displayLevel}` : "" }}</span>
@@ -400,7 +422,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
               <span class="name-line">
                 <a class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id))">{{ p.name }}</a>
                 <PlayerBadges page="overlay" :row="p" />
-                <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[p.id]" />
               </span>
               <span v-if="p.note" class="note" :title="p.note">{{ p.note }}</span>
@@ -540,6 +561,7 @@ header {
   color: var(--bax-overlay-value);
 }
 
+.timer.replay-id { font-size:12px; }
 .timer.countdown {
   color: var(--bax-warn);
   font-size: 15px;
@@ -725,6 +747,10 @@ li {
   padding: 1px 2px;
   border-radius: var(--bax-radius-xs);
 }
+
+.leading-preference { display:none; }
+.roster-reveal:has(.leading-preference > span) .team li { grid-template-columns: 17px 40px 38px 34px 32px minmax(0, 1fr) 12px; }
+.roster-reveal:has(.leading-preference > span) .leading-preference { display:grid; place-items:center; }
 
 li.self {
   background: var(--bax-self-bg);

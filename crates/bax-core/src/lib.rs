@@ -18,5 +18,5 @@ pub use lifecycle::{
     TrackerConfig, Update,
 };
 pub use reminder::{ReminderOutcome, ReminderRule};
-pub use roster::{RosterEntry, Team};
+pub use roster::{ReplayMatch, RosterEntry, Team};
 pub use time::Timestamp;

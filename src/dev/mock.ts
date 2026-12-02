@@ -127,6 +127,15 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
     m.teams = []; m.labels = {};
     fixtureSnapshot.reminders = [];
   }
+  if (params.has("replay") && fixtureSnapshot.current) {
+    const id = Number(params.get("replay")) || 8999927;
+    fixtureSnapshot.replay = {
+      matchId: id, map: "Baltiisk",
+      players: fixtureSnapshot.current.players.filter(p => p.team).map(p => ({
+        id: p.id, name: p.name, team: p.team!,
+      })),
+    };
+  }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   mockIPC((cmd, args) => {
     switch (cmd) {

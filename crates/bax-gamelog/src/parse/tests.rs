@@ -75,6 +75,11 @@ fn virtual_room_holds_split_roster_until_the_last_seat_and_ignores_seeks() {
     parser.publish_pending(&mut out);
     assert!(out.is_empty());
     parser.push_line(REPLAY_SEAT, &mut out);
+    parser.publish_pending(&mut out);
+    assert_eq!(parser.replay().unwrap().players.len(), 1);
+    parser.push_line("ID: 12, Name: Wing, Team: Bravo", &mut out);
+    parser.publish_pending(&mut out);
+    assert_eq!(parser.replay().unwrap().players.len(), 2);
     parser.push_line("", &mut out);
     for line in record("Log: Scenario controller loaded").lines() {
         parser.push_line(line, &mut out);
@@ -93,6 +98,51 @@ fn virtual_room_holds_split_roster_until_the_last_seat_and_ignores_seeks() {
             ..
         }]
     ));
+}
+
+#[test]
+fn replay_context_tracks_map_rosters_switches_and_return_to_hangar() {
+    let mut parser = LogParser::new();
+    let mut live = Vec::new();
+    let feed = |p: &mut LogParser, live: &mut Vec<TimedEvent>, text: String| {
+        for line in text.lines() {
+            p.push_line(line, live);
+        }
+        p.push_line("", live);
+    };
+    let players = format!(
+        "Log: Player list:\nID: 1, Name: Pilot, Team: Alpha\nID: 42, Name: Camera, Team: Spectators\n{REPLAY_SEAT}"
+    );
+    feed(
+        &mut parser,
+        &mut live,
+        record(VIRTUAL) + &record("Log: Start loading battle... map: Baltiisk") + &record(&players),
+    );
+    let replay = parser.replay().unwrap().clone();
+    assert_eq!(replay.match_id, MatchId(9_000_001));
+    assert_eq!(replay.map.as_deref(), Some("Baltiisk"));
+    assert_eq!(replay.players.len(), 2);
+    assert_eq!(replay.players[1].team, Team::Spectators);
+    feed(
+        &mut parser,
+        &mut live,
+        record("Log: Scenario controller loaded"),
+    );
+    assert_eq!(parser.replay(), Some(&replay));
+    feed(
+        &mut parser,
+        &mut live,
+        record(&VIRTUAL.replace("9000001", "9000002")) + &record(&players),
+    );
+    assert_eq!(parser.replay().unwrap().match_id, MatchId(9_000_002));
+    assert!(parser.replay().unwrap().map.is_none());
+    feed(
+        &mut parser,
+        &mut live,
+        record("Log: Scenario service: scene changed back to hangar, refreshing workshop items...")
+            + &record("Log: GameRoom exited"),
+    );
+    assert!(parser.replay().is_none() && live.is_empty());
 }
 
 #[test]

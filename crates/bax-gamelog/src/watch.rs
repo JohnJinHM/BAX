@@ -36,6 +36,8 @@ pub enum WatchItem {
         origin: Origin,
         event: TimedEvent,
     },
+    /// 当前回放改变，与写入实战跟踪器的事件独立。
+    Playback(Option<bax_core::ReplayMatch>),
     /// 启动时的补读已经完成。只出现一次。
     BackfillDone,
 }
@@ -47,6 +49,7 @@ pub struct LogWatcher {
     parser: LogParser,
     scratch: Vec<TimedEvent>,
     backfill_done: bool,
+    published_replay: Option<bax_core::ReplayMatch>,
 }
 
 impl LogWatcher {
@@ -60,6 +63,7 @@ impl LogWatcher {
             parser: LogParser::new(),
             scratch: Vec::new(),
             backfill_done: false,
+            published_replay: None,
         }
     }
 
@@ -116,6 +120,10 @@ impl LogWatcher {
         if (read == 0 || !self.backfill_done) && self.parser.has_pending() {
             self.parser.publish_pending(&mut self.scratch);
             drain(&mut self.scratch, origin, sink);
+        }
+        if self.parser.replay() != self.published_replay.as_ref() {
+            self.published_replay = self.parser.replay().cloned();
+            sink(WatchItem::Playback(self.published_replay.clone()));
         }
         if !self.backfill_done {
             self.backfill_done = true;

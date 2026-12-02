@@ -93,6 +93,7 @@ function average(team: "alpha" | "bravo") {
 }
 
 export const fixtureSnapshot: Snapshot = {
+  replay: null,
   revision: 42,
   log: { searching: false, dir: "C:\\Games\\broken_arrow\\GameLogs", selectedFile: null, file: "Gamelog__2026_11_16__18_51.log", ready: true, error: null },
   persona: "Starling",

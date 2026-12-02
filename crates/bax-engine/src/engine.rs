@@ -314,6 +314,10 @@ impl Engine {
         self.snapshots.clone()
     }
 
+    pub async fn game_stopped_during_replay(&self, id: MatchId) -> Result<(), CommandError> {
+        self.send(Command::GameStoppedDuringReplay(id)).await
+    }
+
     /// 重新获取当前比赛全部玩家的资料。
     pub async fn refresh_players(&self) -> Result<(), CommandError> {
         self.send(Command::RefreshPlayers).await
