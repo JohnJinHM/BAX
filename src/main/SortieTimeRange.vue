@@ -3,8 +3,8 @@ import { computed } from "vue";
 import { mmss } from "../shared/format";
 import { timeBins, type Entry } from "./sortie-layout";
 
-const props = defineProps<{ entries: Entry[]; duration: number; start: number; end: number; selected: Set<number> }>();
-const emit = defineEmits<{ range: [start: number, end: number]; select: [entries: Entry[], event: MouseEvent] }>();
+const props = defineProps<{ entries: Entry[]; duration: number; start: number; end: number; sliceAt?: number; selected: Set<number> }>();
+const emit = defineEmits<{ slice: [at: number]; range: [start: number, end: number]; select: [entries: Entry[], event: MouseEvent] }>();
 const bins = computed(() => timeBins(props.entries, 0, props.duration, props.duration / 80));
 const peak = computed(() => Math.max(1, ...bins.value.map(bin => bin.entries.length)));
 const time = (seconds: number) => mmss(seconds * 1000);
@@ -13,7 +13,7 @@ let drag: { id: number; edge?: Edge; x: number; start: number; end: number; widt
 let suppressClick = false;
 
 function begin(event: PointerEvent) {
-  if (event.button !== 0 || drag) return;
+  if (props.sliceAt != null || event.button !== 0 || drag) return;
   const track = event.currentTarget as HTMLElement;
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
   const edge = target?.dataset.edge as Edge | undefined;
@@ -49,7 +49,7 @@ function choose(units: Entry[], event: MouseEvent) {
 }
 
 function recenter(event: MouseEvent) {
-  if (suppressClick || (event.target as HTMLElement).closest("button")) return;
+  if (props.sliceAt != null || suppressClick || (event.target as HTMLElement).closest("button")) return;
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   const at = (event.clientX - rect.left) / rect.width * props.duration;
   if (at >= props.start && at <= props.end) return;
@@ -78,13 +78,16 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 
 <template>
   <div class="navigator">
-    <div class="overview" role="group" aria-label="全场出兵时间条" title="单击统计条选择单位，拖动时间条平移，拖动两端调整范围" @pointerdown="begin" @pointermove="move"
+    <div class="overview" role="group" aria-label="全场出兵时间条" :title="sliceAt == null ? '单击统计条选择单位，拖动时间条平移，拖动两端调整范围' : '选择在场单位的统计时刻'" @pointerdown="begin" @pointermove="move"
       @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click="recenter">
       <svg :viewBox="`0 0 ${bins.length * 10} 40`" preserveAspectRatio="none" aria-hidden="true">
         <rect v-for="(bin, i) in bins" :key="i" :x="i * 10" :y="38 - bin.entries.length / peak * 32"
           width="8" :height="Math.max(1, bin.entries.length / peak * 32)"
           :fill="bin.entries.length && bin.entries.every(s => selected.has(s.key)) ? 'var(--bax-accent)' : 'var(--bax-muted)'" />
       </svg>
+      <input v-if="sliceAt != null" class="slice" type="range" aria-label="在场单位统计时刻" :aria-valuetext="time(sliceAt)"
+        min="0" :max="duration" step="1" :value="sliceAt" @input="emit('slice', ($event.target as HTMLInputElement).valueAsNumber)" />
+      <template v-else>
       <div class="range-window" :style="{ left: start / duration * 100 + '%', right: (1 - end / duration) * 100 + '%' }"></div>
       <template v-for="(bin, i) in bins" :key="i">
         <button v-if="bin.entries.length" type="button" class="density-bar"
@@ -99,15 +102,19 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
         :aria-label="edge === 'start' ? '区间开始' : '区间结束'" :aria-valuemin="edge === 'start' ? 0 : start"
         :aria-valuemax="edge === 'start' ? end : duration" :aria-valuenow="edge === 'start' ? start : end"
         :aria-valuetext="time(edge === 'start' ? start : end)" @keydown="edgeKey($event, edge)"></button>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
-.navigator { margin: 12px 0; padding: 0 12px; }
+.navigator { min-width:0; flex:1 1 180px; margin: 0; padding: 0 12px; }
 .compact .navigator { margin: 5px 0; }
 .overview { position: relative; height: 40px; user-select: none; touch-action: none; cursor: grab; }
 .compact .overview { height: 28px; }
+.slice { appearance:none; position:absolute; inset:0; width:100%; height:100%; margin:0; background:transparent; cursor:ew-resize; }
+.slice::-webkit-slider-thumb { appearance:none; height:38px; width:7px; border:1px solid var(--bax-accent); border-radius:2px; background:var(--bax-accent); }
+.slice:focus-visible { outline:2px solid var(--bax-accent); }
 .overview svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .overview:active { cursor: grabbing; }
 .range-window { position: absolute; inset-block: 0; border-block: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); pointer-events: none; }

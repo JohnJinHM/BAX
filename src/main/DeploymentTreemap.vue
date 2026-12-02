@@ -28,16 +28,22 @@ const groups = computed<TreeGroup[]>(() => {
     }))}];
   }
   if (grouping.value === "class") {
-    return compositionGroups.flatMap(group => group.classes
-      .filter(kind => !selectedClass.value || selectedClass.value === kind)
-      .map(kind => {
-        const tiles = props.players.flatMap(p => {
+    const kind = selectedClass.value;
+    if (kind) {
+      return [...new Set([...props.teams, ...props.players.map(p => p.team)])].map(team => ({
+        key: team ?? "unknown", label: teamName(team), color: props.teamColor(team),
+        tiles: props.players.filter(p => p.team === team).flatMap(p => {
           const share = p.composition.find(c => c.class === kind);
-          return share ? [{ key: String(p.id), label: playerName(p), color: props.teamColor(p.team), value: share.value }] : [];
-        });
-        return { key: kind, label: unitClassNames[kind], color: group.color, tiles,
-          total: tiles.reduce((sum, tile) => sum + tile.value, 0) };
-      })).filter(group => group.tiles.length);
+          return share ? [{ key: String(p.id), label: playerName(p), value: share.value }] : [];
+        }),
+      }));
+    }
+    const tiles = compositionGroups.flatMap(group => group.classes.flatMap(kind => {
+      const shares = props.players.flatMap(p => p.composition.filter(c => c.class === kind));
+      return shares.length ? [{ key: kind, label: unitClassNames[kind], color: group.color,
+        value: shares.reduce((sum, c) => sum + c.value, 0) }] : [];
+    }));
+    return [{ key: "classes", color: props.teamColor(null), tiles }];
   }
   const teams = selectedTeam.value !== undefined ? [selectedTeam.value]
     : props.players.some(p => p.team == null) ? [...props.teams,null] : props.teams;
@@ -67,12 +73,12 @@ const extra = computed(() => {
     {label:"首次出兵",value:time(u.firstSpawnSecs)}, {label:"末次出兵",value:time(u.lastSpawnSecs)},
   ];
 });
-function choose(group:string, key:string) {
+function choose(_group:string, key:string) {
   if (player.value) unitKey.value = key;
+  else if (grouping.value === "class" && !selectedClass.value) selectedClass.value = key as UnitClass;
   else {
     playerId.value = Number(key);
-    if (grouping.value === "class") selectedClass.value = group as UnitClass;
-    else selectedTeam.value = props.players.find(p => p.id === playerId.value)?.team ?? null;
+    if (grouping.value === "team") selectedTeam.value = props.players.find(p => p.id === playerId.value)?.team ?? null;
     unitKey.value = undefined;
   }
 }
@@ -100,14 +106,14 @@ watch(() => props.players, () => {
       <button type="button" :aria-pressed="grouping === 'team'" @click="grouping = 'team'">按队伍</button>
       <button type="button" :aria-pressed="grouping === 'class'" @click="grouping = 'class'">按单位类型</button>
     </div>
-    <AnalysisTreemap :groups="groups" unit="分" label="出兵分数矩形树图" :path="path" :team-view="!player && grouping === 'team'"
+    <AnalysisTreemap :groups="groups" unit="分" label="出兵分数矩形树图" :path="path" :team-view="!player && (grouping === 'team' || !!selectedClass)"
       :view-key="JSON.stringify([grouping,selectedClass,selectedTeam,player?.id,unitKey,path.length])" :detail="!!model" @choose="choose" @navigate="navigate">
       <template #total>{{ count(points) }} 分</template>
       <template #detail><TreemapUnitDetail v-if="player && model" :name="model.unitName" :color="teamColor(player.team)"
         :icon="{id:model.unitId,name:model.unitName,kind:model.class,thumbnail:model.thumbnail}" :activity="model"
         :scope="playerName(player)+' · '+unitClassNames[model.class]+' · 按原出兵者统计'" :extra="extra" /></template>
     </AnalysisTreemap>
-    <p v-if="!model">面积按所选玩家和时段的估算出兵分数计算。{{ player ? "选择型号查看单位详情。" : "选择玩家查看单位型号。" }}</p>
+    <p v-if="!model">面积按所选玩家和时段的估算出兵分数计算。{{ player ? "选择型号查看单位详情。" : grouping === "class" && !selectedClass ? "选择单位类型查看玩家。" : "选择玩家查看单位型号。" }}</p>
   </div>
 </template>
 <style scoped>

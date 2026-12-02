@@ -4,12 +4,13 @@ import type { MatchAnalysis } from "../shared/bindings/MatchAnalysis";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
 import { count, mmss, unitClassNames } from "../shared/format";
-import { clusterNearby, unitTiles, lifeMinimum, fitMark, inRange, netValue, packLanes } from "./sortie-layout";
+import { clusterNearby, unitTiles, lifeMinimum, presenceAt, fitMark, inRange, netValue, packLanes } from "./sortie-layout";
 import type { Entry } from "./sortie-layout";
 import { keysInBox, selectionBox, selectKeys } from "./sortie-selection";
 import type { Point, SelectionBox, SelectionMark } from "./sortie-selection";
 import SortieTimeRange from "./SortieTimeRange.vue";
-import { scopeDeployments, type DeploymentPlayer } from "./deployment-models";
+import { scopeDeployments } from "./deployment-models";
+import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import DeploymentTreemap from "./DeploymentTreemap.vue";
 import UnitIcon from "./UnitIcon.vue";
 import ReturnBadge from "./ReturnBadge.vue";
@@ -18,8 +19,8 @@ import { useSnapshot, errorText } from "../shared/engine";
 import { useSetting, saveSetting } from "../shared/settings";
 
 const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
-const emit = defineEmits<{ range: [start: number, end: number]; scope: [players: DeploymentPlayer[]] }>();
-const mode = ref<"tree" | "players" | "life">("life");
+const emit = defineEmits<{ range: [start: number, end: number] }>();
+const mode = ref<"tree" | "players" | "life" | "field">("life");
 const explorer = ref<HTMLElement | null>(null);
 const controls = ref<HTMLElement | null>(null);
 const laneId = useId();
@@ -39,6 +40,7 @@ const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ va
 const query = ref("");
 const includeRefunded = ref(true);
 const batch = ref(0);
+const sliceAt = ref(0);
 const start = ref(0);
 const end = ref(1);
 const selected = ref<number[]>([]);
@@ -99,7 +101,23 @@ const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
 const wholeReport = computed(() => start.value === 0 && end.value === fullEnd.value && includeRefunded.value);
 const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
-watch(scopedPlayers, players => emit("scope", players), { immediate: true });
+const fieldRows = computed<ClassBarRow[]>(() => {
+  const byPlayer = new Map<number, { amounts: ClassBarRow["amounts"]; unknown: number }>();
+  for (const unit of filtered.value) {
+    const presence = presenceAt(unit, sliceAt.value);
+    if (presence === "absent") continue;
+    const row = byPlayer.get(unit.player) ?? { amounts: {} as ClassBarRow["amounts"], unknown: 0 };
+    if (presence === "unknown") row.unknown++;
+    else row.amounts[unit.class] = (row.amounts[unit.class] ?? 0) + 1;
+    byPlayer.set(unit.player, row);
+  }
+  return visiblePlayers.value.map(p => {
+    const row = byPlayer.get(p.id);
+    return { id:p.id, name:playerName(p.id), team:p.team, amounts:row?.amounts ?? {},
+      note: row?.unknown ? "另有 " + count(row.unknown) + " 个单位回收时间未知" : undefined };
+  });
+});
+const showLifeIcons = computed(() => lifeHeight.value >= 18);
 const allExpanded = computed(() => visiblePlayers.value.length > 0 && visiblePlayers.value.every(p => expandedPlayers.value.has(p.id)));
 function toggleVisiblePlayers() {
   const expand = !allExpanded.value;
@@ -130,10 +148,10 @@ const rows = computed(() => visiblePlayers.value.filter(() => filtered.value.len
     const first = c.entries[0];
     const tiles = unitTiles(c.entries);
     const compact = mode.value === "players";
-    const iconWidth = compact ? 34 : 44;
+    const iconWidth = compact ? 34 : Math.round(44 * lifeScale.value / 100);
     const tileWidth = Math.max(compact ? 66 : 76, ...tiles.map((tile) => iconWidth + 3 + (tile.count > 1 ? (String(tile.count).length + 1) * 7 : 0) + (tile.unit.refunded ? 12 : 0)));
     const columns = Math.max(1, Math.min(3, tiles.length, Math.floor((plotWidth.value - 10) / tileWidth)));
-    const minimum = mode.value === "life" ? lifeMinimum(iconWidth, first.refunded)
+    const minimum = mode.value === "life" ? (showLifeIcons.value ? lifeMinimum(iconWidth, first.refunded) : 4)
       : tiles.length === 1 ? lifeMinimum(iconWidth, first.refunded) + (tiles[0].count > 1 ? 22 : 0) : columns * tileWidth + 10;
     const x = Math.max(0, (c.start - start.value) / span.value * plotWidth.value);
     const lifeWidth = ((unitEnd(first) ?? first.spawnSecs) - Math.max(start.value, c.start)) / span.value * plotWidth.value;
@@ -142,7 +160,7 @@ const rows = computed(() => visiblePlayers.value.filter(() => filtered.value.len
     return { ...c, ...fitMark(x, desiredWidth, plotWidth.value, minimum), iconWidth, tiles, columns, height };
   }));
   const laneHeights: number[] = [];
-  const gap = mode.value === "life" ? Math.round(6 * lifeScale.value / 100) : 6;
+  const gap = mode.value === "life" ? Math.max(1, Math.round(6 * lifeScale.value / 100)) : 6;
   for (const mark of marks) laneHeights[mark.lane] = Math.max(laneHeights[mark.lane] ?? 0, mark.height + gap);
   const positioned = marks.map((mark) => ({ ...mark, top: 6 + laneHeights.slice(0, mark.lane).reduce((sum, height) => sum + height, 0) }));
   return { ...row, marks: positioned, height: Math.max(48, laneHeights.reduce((sum, height) => sum + height, 0) + 12) };
@@ -151,16 +169,6 @@ function setRange(a: number, b: number) {
   const lo = Math.max(0, Math.min(fullEnd.value, Math.round(Math.min(a, b))));
   start.value = lo;
   end.value = Math.max(lo, Math.min(fullEnd.value, Math.round(Math.max(a, b))));
-}
-function zoom(factor: number) {
-  const width = Math.min(fullEnd.value, Math.max(15, span.value * factor));
-  const center = (start.value + end.value) / 2;
-  const lo = Math.max(0, Math.min(fullEnd.value - width, center - width / 2));
-  setRange(lo, lo + width);
-}
-function pan(direction: number) {
-  const lo = Math.max(0, Math.min(fullEnd.value - span.value, start.value + direction * span.value / 2));
-  setRange(lo, lo + span.value);
 }
 function resetFilters() {
   team.value = ""; selectedPlayers.value = props.players.map(p => p.id); selectedKinds.value = Object.keys(unitClassNames); query.value = ""; includeRefunded.value = true;
@@ -266,14 +274,19 @@ watch(plot, (current, previous) => {
   if (current) observer?.observe(current);
 });
 onBeforeUnmount(() => { observer?.disconnect(); cancelAnimationFrame(resizeFrame); closeSelection(true); });
-watch(() => props.analysis.matchId, () => { start.value = 0; end.value = fullEnd.value; selected.value = []; expandedPlayers.value.clear(); resetFilters(); }, { immediate: true });
+watch(() => props.analysis.matchId, () => { start.value = 0; end.value = fullEnd.value; sliceAt.value = 0; selected.value = []; expandedPlayers.value.clear(); resetFilters(); }, { immediate: true });
 watch(fullEnd, (next, previous) => {
   if (end.value === previous || end.value > next) end.value = next;
   if (start.value > end.value) start.value = end.value;
 });
-watch([scopeStart, scopeEnd], () => emit("range", scopeStart.value, scopeEnd.value), { immediate: true });
+watch(recordEnd, limit => { sliceAt.value = Math.min(sliceAt.value, limit); });
+watch([mode, scopeStart, scopeEnd, sliceAt], () => {
+  if (mode.value === "field") emit("range", sliceAt.value, sliceAt.value);
+  else emit("range", start.value, end.value);
+}, { immediate: true });
 watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; }, { flush: "sync" });
-watch(mode, async () => {
+watch(mode, async next => {
+  if (next === "field") sliceAt.value = Math.min(recordEnd.value, end.value, Math.max(start.value, sliceAt.value));
   // 在切换内容高度之前，判断工具栏是否已经吸顶。
   const pinned = explorer.value && controls.value &&
     controls.value.getBoundingClientRect().top > explorer.value.getBoundingClientRect().top + 1;
@@ -286,9 +299,9 @@ watch(mode, async () => {
 <template>
   <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" aria-label="出兵分析">
     <div ref="controls" class="explorer-controls">
-    <div class="heading"><h3>出兵分析</h3><span class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
+    <div class="heading"><h3>出兵分析</h3><span v-if="mode === 'field'" class="muted">统计时刻 {{ time(sliceAt) }}</span><span v-else class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
     <div class="modes" role="group" aria-label="分析视图">
-      <button v-for="item in ([['life', '存续时间'], ['players', '出兵批次'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
+      <button v-for="item in ([['life', '存续时间'], ['players', '出兵批次'], ['field', '在场单位'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
     </div>
     <div class="filters">
       <label>队伍<select v-model="team" class="dropdown-trigger"><option value="">双方队伍</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
@@ -300,26 +313,27 @@ watch(mode, async () => {
     </div>
 
       <div class="toolbar">
-        <button :disabled="span <= 15" @click="zoom(0.5)">时间放大</button><button :disabled="span >= fullEnd" @click="zoom(2)">时间缩小</button>
-        <button :disabled="start === 0" @click="pan(-1)">前移</button><button :disabled="end === fullEnd" @click="pan(1)">后移</button>
-        <button @click="setRange(0, fullEnd)">全局</button>
+        <button v-if="mode !== 'field'" type="button" @click="setRange(0, fullEnd)">全局</button>
+        <SortieTimeRange :entries="filtered" :duration="mode === 'field' ? recordEnd : fullEnd" :start="start" :end="end"
+          :slice-at="mode === 'field' ? sliceAt : undefined" :selected="selectedSet"
+          @slice="sliceAt = $event" @range="setRange" @select="selectFromTimeBar" />
         <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
+        <template v-if="mode === 'life'">
+          <label class="life-scale">纵向缩放 <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
+            <output>{{ lifeScale }}%</output></label>
+          <button type="button" :disabled="!rows.length" @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
+        </template>
       </div>
-      <SortieTimeRange :entries="filtered" :duration="fullEnd" :start="start" :end="end" :selected="selectedSet"
-        @range="setRange" @select="selectFromTimeBar" />
-
-      <div v-if="mode === 'life'" class="life-controls">
-        <label>纵向缩放 <input v-model.number="lifeScale" type="range" min="80" max="180" step="10" />
-          <output>{{ lifeScale }}%</output></label>
-        <button type="button" :disabled="!rows.length" @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
-      </div>
-      <p v-if="mode === 'life'" class="selection-help muted">空白处拖动框选；Shift + 点击增减选择，Shift + 框选追加。Esc 取消框选。</p>
-      <div v-if="mode !== 'tree'" class="axis" :style="{ width: `${plotWidth}px` }"><span v-for="(tick, i) in ticks" :key="i">{{ time(tick) }}</span></div>
+      <div v-if="mode === 'life' || mode === 'players'" class="axis" :style="{ width: `${plotWidth}px` }"><span v-for="(tick, i) in ticks" :key="i">{{ time(tick) }}</span></div>
     </div>
     <KeepAlive>
       <DeploymentTreemap v-if="mode === 'tree'" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
     </KeepAlive>
-    <template v-if="mode !== 'tree'">
+    <template v-if="mode === 'field'">
+      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="个" label="各玩家在场单位" />
+      <p class="muted">按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。</p>
+    </template>
+    <template v-if="mode === 'life' || mode === 'players'">
     <div ref="plot" class="plot" :style="{ maxHeight: `${plotHeight}px` }" @scroll="moveSelection()">
         <div :key="mode" ref="selectionSurface" class="plot-content" :class="{ selecting: box }" :tabindex="mode === 'life' ? 0 : undefined" :aria-label="mode === 'life' ? '存续时间单位选择' : undefined" @pointerdown="beginSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="closeSelection(true)" @lostpointercapture="closeSelection(true)" @keydown="escapeSelection">
         <div v-for="row in rows" :key="row.player.id" class="timeline-row">
@@ -333,13 +347,13 @@ watch(mode, async () => {
           </div>
           <div v-show="row.expanded" :id="`${laneId}-${row.player.id}`" class="lane" :style="{ height: `${row.height}px` }">
             <i v-for="n in 5" :key="n" class="gridline" :style="{ left: `${(n - 1) * 25}%` }" />
-            <button v-for="mark in row.marks" :key="mark.entries[0].key" :data-key="mark.entries[0].key" class="mark" :class="{ batch: mode !== 'life', life: mode === 'life' && unitEnd(mark.entries[0]) != null, selected: mark.entries.some((s) => selectedSet.has(s.key)) }" :style="{ left: `${mark.x}px`, top: `${mark.top}px`, height: `${mark.height}px`, width: `${mark.width}px`, '--team-color': teamColor(row.player.team) }" :title="title(mark.entries)" :aria-label="title(mark.entries)" :aria-pressed="mark.entries.some((s) => selectedSet.has(s.key))" @click="select(mark.entries, $event)">
+            <button v-for="mark in row.marks" :key="mark.entries[0].key" :data-key="mark.entries[0].key" class="mark" :class="{ thin:mode === 'life' && !showLifeIcons, batch: mode !== 'life', life: mode === 'life' && unitEnd(mark.entries[0]) != null, selected: mark.entries.some((s) => selectedSet.has(s.key)) }" :style="{ left: `${mark.x}px`, top: `${mark.top}px`, height: `${mark.height}px`, width: `${mark.width}px`, '--team-color': teamColor(row.player.team) }" :title="title(mark.entries)" :aria-label="title(mark.entries)" :aria-pressed="mark.entries.some((s) => selectedSet.has(s.key))" @click="select(mark.entries, $event)">
               <template v-if="mode === 'life'">
-                <span class="mark-visual" :style="{ width: `${mark.iconWidth}px` }">
+                <span v-if="showLifeIcons" class="mark-visual" :style="{ width: `${mark.iconWidth}px` }">
                   <UnitIcon unit-only :id="mark.entries[0].unitId" :thumbnail="mark.entries[0].thumbnail" :name="mark.entries[0].unitName" :kind="mark.entries[0].class" />
                 </span>
-                <span v-if="mark.width >= 110" class="mark-name">{{ mark.entries[0].unitName }}</span>
-                <ReturnBadge v-if="mark.entries[0].refunded" class="refund-corner" />
+                <span v-if="showLifeIcons && mark.width >= 110" class="mark-name">{{ mark.entries[0].unitName }}</span>
+                <ReturnBadge v-if="showLifeIcons && mark.entries[0].refunded" class="refund-corner" />
               </template>
               <span v-else class="batch-units" :style="{ gridTemplateColumns: `repeat(${mark.columns}, minmax(0, 1fr))` }">
                 <span v-for="tile in mark.tiles" :key="tile.key" class="batch-unit" :class="{ 'has-rtb': tile.unit.refunded }">
@@ -390,7 +404,6 @@ watch(mode, async () => {
       </section>
     </div>
     </template>
-    <slot />
   </section>
 </template>
 
@@ -418,11 +431,10 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .plot-content:focus-visible { outline: 1px solid var(--bax-accent); outline-offset: -1px; }
 .plot-content.selecting { user-select: none; cursor: crosshair; }
 .selection-box { position: absolute; z-index: 3; pointer-events: none; border: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); }
-.life-controls { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
-.life-controls label { display:flex; flex-direction:row; align-items:center; gap:8px; }
-.life-controls input { width:clamp(72px, 12vw, 130px); accent-color:var(--bax-accent); }
-.life-controls output { min-width:4ch; }
-.selection-help { margin: 8px 0; }
+.life-scale input { width:clamp(64px,8vw,110px); accent-color:var(--bax-accent); }
+.life-scale output { min-width:4ch; }
+.mark.thin { min-height:0; padding:0; border:0; background:var(--team-color); }
+.mark.thin.selected { outline-offset:0; }
 .detail { display: flex; flex-direction: column; min-height: 0; }
 .detail-list { flex: 1 1 0; contain: size; min-height: 0; overflow: auto; margin-top: 8px; scrollbar-color: var(--bax-faint) var(--bax-surface); }
 .player-heading:hover, .stat-line:hover, .detail-list article:hover, .stat-line:focus-within, .detail-list article:focus-within { background: var(--bax-row-hover); }
@@ -449,7 +461,7 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .mark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.mark b { margin-left: auto; flex-shrink: 0; }
 .mark.batch { color: var(--bax-glyph); }.mark.life { border-bottom: 2px solid var(--team-color); }.mark.selected { outline: 2px solid var(--bax-accent); outline-offset: 1px; }
 .mark-visual { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 100%; min-width: 0; }
-.mark-visual :deep(.unit-icon) { width: 44px; height: 100%; object-fit: contain; flex-shrink: 0; }
+.mark-visual :deep(.unit-icon) { width: 100%; height: 100%; object-fit: contain; flex-shrink: 0; }
 .mark .refund-corner { position: absolute; right: 1px; bottom: 1px; width: 10px; height: 10px; pointer-events: none; }
 .symbol-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 18px; font-size: calc(12px * var(--bax-font-scale)); color: var(--bax-soft); }
 .symbol-legend > span { display: inline-flex; align-items: center; gap: 6px; }
