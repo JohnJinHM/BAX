@@ -82,10 +82,10 @@
   --bax-masthead: flex;
 
   /* 悬浮窗是一块冷白铭牌，顶上一条石墨色读数条放计时；解锁时边框变成实墨线，读数条上沿多一条
-     藏红与墨色的斜纹，表示“维护状态” */
+     与导航铭牌呼应的四色任务色带 */
   --bax-overlay-border: 1px solid rgba(17, 20, 24, 0.45);
   --bax-overlay-unlocked-border: 1px solid #111418;
-  --bax-overlay-service-mark: repeating-linear-gradient(-45deg, #f5b31b 0 3px, #111418 3px 6px);
+  --bax-overlay-service-mark: linear-gradient(to right, #1c3f94 0 25%, #1f8a83 0 50%, #f5b31b 0 75%, #f84a14 0);
   --bax-overlay-head-bg: #13171b;
   --bax-overlay-head-bleed: 1;
   --bax-overlay-head-fg: #f2f4f5;
@@ -113,7 +113,7 @@
   --bax-brand-spacing: 0.02em;
   --bax-brand-caption: "FIELD RECORDER \00B7  MK3";
   /* 四色任务色带铺满 BAX 字样下方 */
-  --bax-brand-ribbon: linear-gradient(to right, #1c3f94 0 25%, #1f8a83 0 50%, #f5b31b 0 75%, #f84a14 0) left top / 100% 6px no-repeat;
+  --bax-brand-ribbon: var(--bax-overlay-service-mark) left top / 100% 6px no-repeat;
   --bax-label-font: var(--bax-mono);
   --bax-label-spacing: 0.06em;
   --bax-label-transform: uppercase;
