@@ -68,7 +68,7 @@ impl Request {
     }
 }
 pub(crate) enum Update {
-    Labels(u64, Labels),
+    Labels(u64, Labels, Vec<Vec<bax_core::PlayerId>>),
     Archived(crate::reports::ReportEvent),
 }
 type FactsMap = BTreeMap<MatchId, Option<Facts>>;
@@ -247,10 +247,8 @@ pub(crate) async fn scan(
     load(&mut facts, &mut store, &catalog);
     let publish = |facts: &FactsMap| {
         let h = histories(&req, &local, facts);
-        let _ = tx.send(Update::Labels(
-            seq,
-            labels::evaluate(&req.members, &h, facts),
-        ));
+        let (labels, inferred) = labels::evaluate_roster(&req.members, &h, facts);
+        let _ = tx.send(Update::Labels(seq, labels, inferred));
     };
     publish(&facts);
     if !online || ids.is_empty() {

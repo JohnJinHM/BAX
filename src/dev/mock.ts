@@ -116,6 +116,17 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
     m.phase = "waitingRoom"; m.rosterKnown = false; m.clock = null;
     m.players = []; m.teams = [];
   }
+  if (params.has("connecting") && fixtureSnapshot.current) {
+    const m = fixtureSnapshot.current;
+    fixtureSnapshot.alert = null;
+    m.phase = "loading"; m.clock = null; m.rosterKnown = false; m.selfTeam = null;
+    m.players = m.players.filter(p => [101, 104, 201, 202, 204].includes(p.id)).map(p => ({ ...p, team: null }));
+    m.connectingNames = [...m.players.map(p => p.name!), "Kestrel", "Echo"];
+    m.pendingNames = { Kestrel: "searching", Echo: "ambiguous" };
+    m.inferredParties = [[201, 202], [101, 104]];
+    m.teams = []; m.labels = {};
+    fixtureSnapshot.reminders = [];
+  }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   mockIPC((cmd, args) => {
     switch (cmd) {

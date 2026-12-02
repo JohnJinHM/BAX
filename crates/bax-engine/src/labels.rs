@@ -252,11 +252,11 @@ fn with_games(rule: &str, mut games: Vec<(MatchId, &Facts, String)>) -> String {
     detail
 }
 
-pub(crate) fn evaluate(
+pub(crate) fn evaluate_roster(
     members: &[Member],
     histories: &BTreeMap<PlayerId, History>,
     facts: &BTreeMap<MatchId, Option<Facts>>,
-) -> Labels {
+) -> (Labels, Vec<Vec<PlayerId>>) {
     let mut out = Labels::new();
     let mut air = Vec::new();
     let mut groups = BTreeMap::<Vec<PlayerId>, BTreeSet<MatchId>>::new();
@@ -304,9 +304,6 @@ pub(crate) fn evaluate(
                 && r > 0.4
             {
                 jets.push((*mid, f, format!("{:.1}%", 100. * r)))
-            }
-            if member.side.is_none() {
-                continue;
             }
             let mates: Vec<_> = members
                 .iter()
@@ -404,6 +401,17 @@ pub(crate) fn evaluate(
             g.clone(),
         )
     });
+    let mut assigned = BTreeSet::new();
+    let mut inferred = Vec::new();
+    if members.iter().all(|m| m.side.is_none()) {
+        for (ids, _) in &cars {
+            if ids.iter().all(|id| !assigned.contains(id)) {
+                assigned.extend(ids.iter().copied());
+                inferred.push(ids.clone());
+            }
+        }
+        return (out, inferred);
+    }
     for member in members {
         if let Some((g, ms)) = cars.iter().find(|(g, _)| g.contains(&member.id)) {
             let names = members
@@ -452,7 +460,16 @@ pub(crate) fn evaluate(
             );
         }
     }
-    out
+    (out, inferred)
+}
+
+#[cfg(test)]
+pub(crate) fn evaluate(
+    members: &[Member],
+    histories: &BTreeMap<PlayerId, History>,
+    facts: &BTreeMap<MatchId, Option<Facts>>,
+) -> Labels {
+    evaluate_roster(members, histories, facts).0
 }
 
 #[cfg(test)]
@@ -535,6 +552,51 @@ mod tests {
             with_games("规则", vec![(ids[0], &game, String::new())])
                 .contains("日期未知  地图未知  ·  对局 ID 810001")
         );
+    }
+
+    #[test]
+    fn provisional_parties_require_repeated_same_team_and_do_not_emit_confirmed_labels() {
+        let members: Vec<_> = (1..=8)
+            .map(|n| Member {
+                id: PlayerId(n),
+                side: None,
+                enemy: false,
+                recent: Vec::new(),
+                name: n.to_string(),
+            })
+            .collect();
+        let mut facts = BTreeMap::new();
+        for n in 1..=3 {
+            facts.insert(MatchId(n), Some(game()));
+            let histories = members
+                .iter()
+                .map(|m| {
+                    (
+                        m.id,
+                        History {
+                            matches: facts.keys().copied().collect(),
+                            first_three_known: false,
+                        },
+                    )
+                })
+                .collect();
+            let (labels, groups) = evaluate_roster(&members, &histories, &facts);
+            let expected: Vec<Vec<PlayerId>> = match n {
+                1 => vec![],
+                2 => vec![(1..=5).map(PlayerId).collect()],
+                _ => vec![
+                    (1..=5).map(PlayerId).collect(),
+                    (6..=8).map(PlayerId).collect(),
+                ],
+            };
+            assert_eq!(groups, expected);
+            assert!(
+                labels
+                    .values()
+                    .flatten()
+                    .all(|l| l.symbol != "车" && l.symbol != "空")
+            );
+        }
     }
 
     #[test]

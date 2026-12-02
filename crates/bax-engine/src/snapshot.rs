@@ -170,6 +170,18 @@ pub struct MatchView {
     pub teams: Vec<TeamSummary>,
     // 日志只给出昵称的连接记录，正式名单到达后清空。
     pub connecting_names: Vec<String>,
+    pub pending_names: std::collections::BTreeMap<String, NameStatus>,
+    pub inferred_parties: Vec<Vec<PlayerId>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum NameStatus {
+    Searching,
+    Ambiguous,
+    Missing,
+    Unavailable,
 }
 
 /// 比赛里的一名玩家。

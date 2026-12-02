@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { overlayTooltipKey } from "../shared/overlay-tooltip";
+import PendingNames from "../shared/PendingNames.vue";
 import { rosterGroups, type RosterRow } from "../shared/roster";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 
 import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
 import { fetchText, mmss, percent, phaseNames, rating } from "../shared/format";
@@ -9,7 +11,7 @@ import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
 import { useNow } from "../shared/useNow";
 import { useCurrentReport } from "../shared/useCurrentReport";
-import { logStatus, matchSpecs, rosterSummary, rosterWaitingText, showOverlaySpecs } from "../shared/match-presentation";
+import { logStatus, matchSpecs, rosterSummary, waitingSummary, showOverlaySpecs } from "../shared/match-presentation";
 import AnimatedNumber from "../shared/AnimatedNumber.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
@@ -67,7 +69,7 @@ const timer = computed(() => {
   const m = current.value;
   if (!m) return "";
   if (m.phase === "ended") return "已结束";
-  if (elapsed.value == null) return m.rejoined ? "未校准" : "--:--";
+  if (elapsed.value == null) return m.rejoined ? "未校准" : "";
   return elapsed.value < 0 ? `准备 ${mmss(-elapsed.value)}` : mmss(elapsed.value);
 });
 
@@ -110,6 +112,7 @@ const maggotRatings = useMaggotRatings(() => !shown(snapshot.value, "overlay", "
  * E = 1 / (1 + 10^((右 − 左) / 400))。均分只算有 ELO 的玩家。
  */
 const meter = computed(() => {
+  if (!current.value?.rosterKnown) return null;
   const [left, right] = teams.value.filter(g => g.key !== "spectators");
   if (!left || !right) return null;
   const a = left.averageValue;
@@ -129,7 +132,7 @@ const emptyText = computed(() => {
   const log = snapshot.value?.log;
   const state = logStatus(log);
   if (state.needsDirectory) return `${state.text} 可在主窗口选择目录。`;
-  return log?.ready ? "日志已就绪，等待进入对局。" : state.text;
+  return log?.ready ? "等待进入对局" : state.text;
 });
 
 function playerTitle(p: RosterRow): string {
@@ -195,6 +198,37 @@ watch(locked, async () => {
 const panel = ref<HTMLElement | null>(null);
 let observer: ResizeObserver | null = null;
 let lastSize = "";
+const tipTop = ref(0);
+let tipBottom = 0;
+let tipOpen = false;
+let baseScreenTop = 0;
+let tipWorkHeight = screen.availHeight;
+let fitting = false;
+
+provide(overlayTooltipKey, {
+  bounds() {
+    const rect = panel.value!.getBoundingClientRect();
+    const monitorTop = (screen as Screen & { availTop?: number }).availTop ?? 0;
+    if (!tipOpen) {
+      baseScreenTop = window.screenY + rect.top - monitorTop;
+      tipWorkHeight = screen.availHeight;
+    }
+    return { width: rect.width, height: tipWorkHeight, panelTop: rect.top, originTop: rect.top - tipTop.value, panelLeft: rect.left,
+      panelHeight: rect.height, screenTop: baseScreenTop };
+  },
+  fit(top, bottom) {
+    tipOpen = true;
+    tipTop.value = top;
+    tipBottom = bottom;
+    void fitWindow();
+  },
+  release() {
+    tipOpen = false;
+    tipTop.value = 0;
+    tipBottom = 0;
+    void fitWindow();
+  },
+});
 let layoutFrame = 0;
 
 const workArea = ref({ width: screen.availWidth, height: screen.availHeight });
@@ -205,17 +239,27 @@ function onWindowResize() {
   reportHotspot();
 }
 
-function fitWindow() {
+async function fitWindow() {
   const el = panel.value;
   if (!el || !snapshot.value) return;
   const rect = el.getBoundingClientRect();
   const width = Math.ceil(rect.width);
-  const height = Math.ceil(rect.height);
-  const key = `${width}x${height}`;
+  const height = Math.ceil(rect.height + tipTop.value + tipBottom);
+  const inset = tipOpen ? tipTop.value : null;
+  const key = `${width}x${height}/${inset}`;
+  if (fitting) return;
   if (key === lastSize || width === 0 || height === 0) return;
   lastSize = key;
   // 由外壳改大小：开启吸附边缘时要和位置一起算（贴着下边展开时保持贴边）
-  void commands.fitOverlay(width, height).catch(() => { lastSize = ""; });
+  fitting = true;
+  try {
+    await commands.fitOverlay(width, height, inset);
+  } catch {
+    lastSize = "";
+  } finally {
+    fitting = false;
+    if (lastSize) void fitWindow();
+  }
 }
 
 function relayout() {
@@ -253,6 +297,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       '--bax-fade-position': `${appearance.fadePosition * 100}%`,
       '--bax-edge-opacity': appearance.opacity * appearance.fadeEndOpacity,
       zoom: appearance.scale,
+      top: tipTop / appearance.scale + 'px',
       width: Math.min(appearance.width, workArea.width / appearance.scale) + 'px',
       maxHeight: workArea.height / appearance.scale + 'px',
     }"
@@ -290,7 +335,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </button>
       </span>
     </header>
-    <div v-if="rosterSummary(current, result)" class="match-context">{{ rosterSummary(current, result) }}</div>
+    <div v-if="current" class="match-context" role="status">{{ rosterSummary(current, result) || waitingSummary(current) }}</div>
 
     <div v-if="activeAlert" class="alert">⏰ {{ activeAlert.label }}</div>
     <div v-else-if="nextReminder && current?.phase !== 'ended'" class="next">
@@ -323,7 +368,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       </section>
       </div></div>
       <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded"><div class="reveal-content">
-      <p v-if="current.connectingNames.length && current.connection === 'connected' && current.phase !== 'ended'" class="next connecting-names">已连接昵称（队伍待确认） · {{ current.connectingNames.join('、') }}</p>
+      <PendingNames :match="current" />
       <div v-if="current.phase === 'ended'" class="result-summary" role="status">
         <template v-if="selfDelta != null"><span>本场 ELO</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
         <span v-else class="next">{{ result ? '本场没有 ELO 变化数据' : '比赛已结束 · 等待加分数据' }}</span>
@@ -336,7 +381,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       >
         <div class="team-head">
           <span class="team-title">{{ block.title }}</span>
-          <span v-if="block.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? '赛前均分' : '均分' }} <AnimatedNumber :value="block.averageValue" :enabled="appearance.animations" /></span>
+          <span v-if="current.rosterKnown && block.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? '赛前均分' : '均分' }} <AnimatedNumber :value="block.averageValue" :enabled="appearance.animations" /></span>
           <span class="team-count num">{{ block.count }} 人</span>
         </div>
         <ul>
@@ -375,9 +420,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </ul>
       </section>
       </div></div>
-      <p v-if="!current.rosterKnown && current.connection === 'connected' && current.phase !== 'ended'" class="next" role="status">
-        {{ current.phase === 'waitingRoom' ? '选图 / 选卡中' : '等待名单' }} · #{{ current.matchId }}<template v-if="current.deck"> · {{ current.deck }}</template><br>{{ rosterWaitingText }}
-      </p>
+
     </template>
     <div v-else class="empty">{{ emptyText }}</div>
 
@@ -386,7 +429,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
 </template>
 
 <style scoped>
-.connecting-names { overflow-wrap: anywhere; }
 .match-context { margin-top: 4px; color: var(--bax-muted); font-size: 11px; }
 .spec-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms cubic-bezier(.16, 1, .3, 1), opacity 160ms ease-out; }
 .spec-reveal.visible { grid-template-rows: 1fr; opacity: 1; }

@@ -162,6 +162,8 @@ export const fixtureSnapshot: Snapshot = {
     selfTeam: "bravo",
     rosterKnown: true,
     connectingNames: [],
+    pendingNames: {},
+    inferredParties: [],
     players,
     teams: [average("alpha"), average("bravo")],
   },

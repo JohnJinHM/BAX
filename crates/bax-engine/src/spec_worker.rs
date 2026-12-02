@@ -182,6 +182,8 @@ mod tests {
             self_team: Some(Team::Alpha),
             roster_known: true,
             connecting_names: vec![],
+            pending_names: Default::default(),
+            inferred_parties: Vec::new(),
             players,
             teams: vec![],
         });

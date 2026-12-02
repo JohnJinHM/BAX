@@ -3,6 +3,7 @@ import type { BattleClock } from "./BattleClock";
 import type { Connection } from "./Connection";
 import type { MatchId } from "./MatchId";
 import type { MatchMode } from "./MatchMode";
+import type { NameStatus } from "./NameStatus";
 import type { Phase } from "./Phase";
 import type { PlayerId } from "./PlayerId";
 import type { PlayerLabel } from "./PlayerLabel";
@@ -34,4 +35,4 @@ players: Array<PlayerView>,
 /**
  * Alpha 与 Bravo 两队的汇总。
  */
-teams: Array<TeamSummary>, connectingNames: Array<string>, };
+teams: Array<TeamSummary>, connectingNames: Array<string>, pendingNames: { [key in string]: NameStatus }, inferredParties: Array<Array<PlayerId>>, };

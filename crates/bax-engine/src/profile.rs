@@ -6,7 +6,7 @@ use bax_batrace::model::{PlayerInfoResponse, PlayerStats};
 use serde::Serialize;
 
 /// 一名玩家的资料摘要。
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Default, Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ProfileSummary {

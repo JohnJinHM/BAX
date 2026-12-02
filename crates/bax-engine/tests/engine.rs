@@ -233,6 +233,93 @@ fn finished_match(id: u64) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connecting_names_search_once_and_official_roster_replaces_provisional_players() {
+    use bax_engine::NameStatus;
+    let fx = Fixture::new().await;
+    fx.serve_profiles().await;
+    for (name, hits) in [
+        ("Sora & 桜", vec![(707, "Sora & 桜"), (708, "Sora & 桜 2")]),
+        ("Echo", vec![(711, "Echo"), (712, "Echo")]),
+        ("Moss", vec![(722, "Mossy")]),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/api/players/search"))
+            .and(query_param("q", name))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "count": hits.len(), "players": hits.iter().map(|(id, n)|
+                    serde_json::json!({"id": id, "name": n, "level": 33})).collect::<Vec<_>>()
+            })))
+            .expect(1)
+            .mount(&fx.server)
+            .await;
+    }
+    fx.append(
+        &(waiting_room(9000001, "18:52:05.000")
+            + &entered(9000001, "GameRoom", "WaitClients", "18:53:00.000")),
+    );
+    let engine = fx.start();
+    wait_for(&engine, "等待客户端", |s| s.log.ready).await;
+    for name in ["Echo", "Sora & 桜", "Moss", "Sora & 桜"] {
+        fx.append(&rec("18:53:05.000", &format!("Log: Client name - {name}")));
+    }
+    let found = wait_for(&engine, "昵称搜索完成", |s| {
+        is_current_profile(s, 707)
+            && s.current.as_ref().is_some_and(|m| {
+                m.pending_names.get("Echo") == Some(&NameStatus::Ambiguous)
+                    && m.pending_names.get("Moss") == Some(&NameStatus::Missing)
+            })
+    })
+    .await;
+    let m = found.current.as_ref().unwrap();
+    assert_eq!(m.players.len(), 1);
+    assert_eq!(m.players[0].team, None);
+    assert_eq!(m.pending_names.len(), 2);
+    fx.append(&player_list("18:53:34.000", &ROSTER));
+    let official = wait_for(&engine, "正式名单取代推测", |s| {
+        s.current.as_ref().is_some_and(|m| m.roster_known)
+    })
+    .await;
+    let m = official.current.as_ref().unwrap();
+    assert!(m.pending_names.is_empty() && m.inferred_parties.is_empty());
+    assert!(!m.players.iter().any(|p| p.id == PlayerId(707)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connecting_player_keeps_batrace_identity_when_profile_is_unavailable() {
+    let fx = Fixture::new().await;
+    Mock::given(path("/api/players/search"))
+        .and(query_param("q", "Birch"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "count": 1, "players": [{"id": 707, "name": "Birch", "level": 33}]
+        })))
+        .expect(1)
+        .mount(&fx.server)
+        .await;
+    fx.append(
+        &(waiting_room(9000001, "18:52:05.000")
+            + &entered(9000001, "GameRoom", "WaitClients", "18:53:00.000")
+            + &rec("18:53:05.000", "Log: Client name - Birch")),
+    );
+    let engine = fx.start();
+    let snap = wait_for(&engine, "BATrace 身份保留", |s| {
+        s.current.as_ref().is_some_and(|m| {
+            m.players.iter().any(|p| {
+                p.id == PlayerId(707) && matches!(p.fetch, bax_engine::FetchState::Failed { .. })
+            })
+        })
+    })
+    .await;
+    let m = snap.current.as_ref().unwrap();
+    assert!(m.pending_names.is_empty());
+    assert_eq!(m.players[0].name.as_deref(), Some("Birch"));
+    assert_eq!(
+        m.players[0].profile.as_ref().and_then(|p| p.level),
+        Some(33)
+    );
+    assert!(!m.players[0].profile_current);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn replay_playback_and_anonymous_lobby_do_not_fetch_or_archive_players() {
     let fx = Fixture::new().await;
     fx.serve_profiles().await;

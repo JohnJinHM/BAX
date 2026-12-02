@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 const source = await readFile(new URL('../src/shared/match-presentation.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-const { logStatus, matchSpecs, showOverlaySpecs, rosterSummary, rosterWaitingText } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { logStatus, matchSpecs, showOverlaySpecs, rosterSummary, waitingSummary } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 test('log discovery distinguishes retrying, reading an empty folder and waiting for a match', () => {
   const log = { searching: false, dir: null, ready: false, error: null, file: null };
@@ -16,7 +16,8 @@ test('log discovery distinguishes retrying, reading an empty folder and waiting 
 });
 
 test('anonymous lobbies wait for the log and specializations come from this match report', () => {
-  assert.match(rosterWaitingText, /等待游戏日志/);
+  assert.equal(waitingSummary({ rosterKnown: false, phase: 'loading', connection: 'connected', players: [], pendingNames: {} }), '等待玩家连接');
+  assert.equal(waitingSummary({ rosterKnown: false, phase: 'loading', connection: 'connected', players: [{id: 7}], pendingNames: { Ash: 'ambiguous' } }), '已连接 2 人');
   const player = { id: 101, team: 'alpha' };
   assert.equal(showOverlaySpecs({ phase: 'waitingRoom', mode: 'ranked' }), false);
   const match = { matchId: 1, phase: 'ended' };

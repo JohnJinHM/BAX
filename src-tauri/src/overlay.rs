@@ -113,6 +113,7 @@ struct Pointer {
 #[derive(Debug, Default)]
 struct OverlayState {
     settings: Mutex<WindowSettings>,
+    tooltip_top: Mutex<Option<f64>>,
     /// 每次移动加一，只在最后一次移动停下后贴边。
     moves: Arc<AtomicU64>,
     pointer: Arc<Mutex<Pointer>>,
@@ -560,19 +561,46 @@ fn snap_to_edges(app: &AppHandle) {
     }
 }
 
+pub(crate) fn tooltip_open(window: &WebviewWindow) -> bool {
+    window.label() == LABEL
+        && window
+            .try_state::<OverlayState>()
+            .is_some_and(|state| state.tooltip_top.lock().unwrap().is_some())
+}
+
 /// 页面按内容报告的大小，逻辑像素。开启吸附边缘时，位置和大小一起算、一次改完：
 /// 贴着下边展开时窗口不会先往下长再跳回来。
-pub fn fit(app: &AppHandle, width: f64, height: f64) -> tauri::Result<()> {
+pub fn fit(
+    app: &AppHandle,
+    width: f64,
+    height: f64,
+    tooltip_top: Option<f64>,
+) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(LABEL) else {
         return Ok(());
     };
     let logical = LogicalSize::new(width, height);
-    let geometry = snap_enabled(app).then(|| geometry(&window)).flatten();
+    let overlay = app.state::<OverlayState>();
+    let previous = std::mem::replace(&mut *overlay.tooltip_top.lock().unwrap(), tooltip_top);
+    let tooltip_resize = previous.is_some() || tooltip_top.is_some();
+    let geometry = (tooltip_resize || snap_enabled(app))
+        .then(|| geometry(&window))
+        .flatten();
     let Some((rect, area)) = geometry else {
         return window.set_size(logical);
     };
     let size: PhysicalSize<i32> = logical.to_physical(window.scale_factor()?);
-    let (x, y) = snap::resize(rect, size.width, size.height, area);
+    let (x, y) = if tooltip_resize {
+        let scale = window.scale_factor()?;
+        let shift = (previous.unwrap_or_default() * scale).round() as i32
+            - (tooltip_top.unwrap_or_default() * scale).round() as i32;
+        (
+            rect.x,
+            (rect.y + shift).clamp(area.y, (area.y + area.height - size.height).max(area.y)),
+        )
+    } else {
+        snap::resize(rect, size.width, size.height, area)
+    };
     #[cfg(windows)]
     {
         let hwnd = window.hwnd()?;
@@ -600,7 +628,14 @@ fn schedule_snap(app: &AppHandle) {
         if superseded() {
             return;
         }
-        if snap_enabled(&app) {
+        if snap_enabled(&app)
+            && app
+                .state::<OverlayState>()
+                .tooltip_top
+                .lock()
+                .unwrap()
+                .is_none()
+        {
             // 拖动时按住鼠标不动不会产生移动事件，等松手再贴边
             #[cfg(windows)]
             while crate::win32::mouse_button_down() {

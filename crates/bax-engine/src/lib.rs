@@ -61,7 +61,7 @@ pub use postmatch::MatchReportView;
 pub use profile::{ProfileSummary, RankedStats};
 pub use snapshot::{
     AlertView, ApiErrorView, ApiStatus, ArchiveStatus, FetchState, LogStatus, MatchView,
-    PlayerView, ReminderView, Snapshot, TeamSummary,
+    NameStatus, PlayerView, ReminderView, Snapshot, TeamSummary,
 };
 pub use unit_preferences::UnitPreference;
 

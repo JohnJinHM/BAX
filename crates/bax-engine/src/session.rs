@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bax_batrace::model::PlayerInfoResponse;
+use crate::snapshot::NameStatus;
+use bax_batrace::model::{PlayerInfoResponse, PlayerSearchHit, PlayerSearchResponse};
 use bax_batrace::{ApiError, BatraceClient, Fetched};
 use bax_core::reminder::{self, ReminderOutcome, ReminderRule};
 use bax_core::{
@@ -189,7 +190,31 @@ pub(crate) struct Parts {
     pub report_rx: mpsc::UnboundedReceiver<ReportEvent>,
 }
 
+struct NameAttempt {
+    status: NameStatus,
+    failures: usize,
+    retry_at: Option<Timestamp>,
+}
+
+fn exact_player(name: &str, result: PlayerSearchResponse) -> Result<PlayerSearchHit, NameStatus> {
+    let key = name.trim().to_lowercase();
+    if result.count as usize > result.players.len() {
+        return Err(NameStatus::Ambiguous);
+    }
+    let mut hits = result
+        .players
+        .into_iter()
+        .filter(|p| p.id > 0 && p.name.trim().to_lowercase() == key);
+    let hit = hits.next().ok_or(NameStatus::Missing)?;
+    if hits.any(|p| p.id != hit.id) {
+        return Err(NameStatus::Ambiguous);
+    }
+    Ok(hit)
+}
+
 pub(crate) struct Session {
+    inferred_parties: Vec<Vec<PlayerId>>,
+    name_attempts: BTreeMap<String, NameAttempt>,
     labels: crate::labels::Labels,
     config: EngineConfig,
     clock: Arc<dyn Clock>,
@@ -259,6 +284,8 @@ impl Session {
         let (_, log_rx) = mpsc::channel(1);
         let mut session = Session {
             labels: Default::default(),
+            inferred_parties: Vec::new(),
+            name_attempts: BTreeMap::new(),
             config,
             clock,
             store,
@@ -308,6 +335,9 @@ impl Session {
             "对局会话启动"
         );
         let (label_tx, mut label_rx) = mpsc::unbounded_channel();
+        let mut name_tasks = tokio::task::JoinSet::new();
+        let mut name_scope = None;
+        let mut active_names = BTreeSet::new();
         let mut label_tasks = tokio::task::JoinSet::new();
         let mut label_key = None;
         let mut label_seq = 0;
@@ -320,6 +350,7 @@ impl Session {
                 },
                 Some(msg) = self.log_rx.recv() => Input::Log(msg),
                 Some(result) = self.fetch_rx.recv() => Input::Fetched(Box::new(result)),
+                Some(Ok((name, generation, result))) = name_tasks.join_next(), if !name_tasks.is_empty() => Input::Named(name, generation, result),
                 Some(update) = label_rx.recv() => Input::Labels(update),
                 Some(_) = label_tasks.join_next(), if !label_tasks.is_empty() => Input::Tick,
                 Some(event) = self.report_rx.recv() => Input::Report(event),
@@ -340,7 +371,11 @@ impl Session {
                 Input::Labels(crate::label_worker::Update::Archived(event)) => {
                     self.on_report_event(event)
                 }
-                Input::Labels(crate::label_worker::Update::Labels(seq, labels)) => {
+                Input::Labels(crate::label_worker::Update::Labels(seq, labels, inferred)) => {
+                    if seq == label_seq && self.inferred_parties != inferred {
+                        self.inferred_parties = inferred;
+                        self.dirty = true;
+                    }
                     if seq == label_seq && self.labels != labels {
                         for (id, tags) in &labels {
                             let warnings = tags
@@ -368,9 +403,44 @@ impl Session {
                 }
                 Input::Command(command) => self.on_command(command),
                 Input::Log(msg) => self.on_log(msg),
+                Input::Named(name, generation, result) => {
+                    active_names.remove(&name);
+                    self.on_name(name, generation, result);
+                }
                 Input::Fetched(result) => self.on_fetched(*result),
                 Input::Report(event) => self.on_report_event(event),
                 Input::Tick => self.on_tick(),
+            }
+            let scope = self
+                .tracker
+                .current()
+                .filter(|m| {
+                    self.log.ready
+                        && m.roster.is_empty()
+                        && !m.connecting_names.is_empty()
+                        && m.connection == Connection::Connected
+                        && m.phase != Phase::Ended
+                })
+                .map(|_| self.generation);
+            if scope != name_scope {
+                name_tasks.abort_all();
+                active_names.clear();
+                self.name_attempts.clear();
+                name_scope = scope;
+            }
+            let capacity = self.config.fetch_concurrency.max(1);
+            while let Some(generation) = scope
+                && name_tasks.len() < capacity.div_ceil(2)
+                && name_tasks.len() + self.in_flight < capacity
+                && self.paused_until.is_none_or(|t| t <= self.clock.now())
+                && let Some(name) = self.next_name(&active_names)
+            {
+                active_names.insert(name.clone());
+                let client = self.client.clone();
+                name_tasks.spawn(async move {
+                    let result = client.search_players(&name).await.map(|r| r.data);
+                    (name, generation, result)
+                });
             }
             let snapshot = self.build_snapshot();
             let next_key = crate::label_worker::Request::from_snapshot(&snapshot);
@@ -378,6 +448,7 @@ impl Session {
                 label_tasks.abort_all();
                 label_seq += 1;
                 self.labels.clear();
+                self.inferred_parties.clear();
                 self.dirty = true;
                 if let Some(key) = next_key.clone() {
                     label_tasks.spawn(crate::label_worker::scan(
@@ -392,7 +463,7 @@ impl Session {
                 }
                 label_key = next_key;
             }
-            self.dispatch();
+            self.dispatch(name_tasks.len());
             if self.dirty && self.log.ready {
                 self.publish();
             }
@@ -411,6 +482,7 @@ impl Session {
     fn on_command(&mut self, command: Command) {
         match command {
             Command::RefreshPlayers => {
+                self.name_attempts.clear();
                 let ids: Vec<PlayerId> = self.slots.iter().map(|s| s.id).collect();
                 for id in ids {
                     if let Some(slot) = self.slot_mut(id) {
@@ -1211,6 +1283,104 @@ impl Session {
         }
     }
 
+    fn identified_name(&self, name: &str) -> bool {
+        let key = name.trim().to_lowercase();
+        self.slots.iter().any(|s| {
+            [
+                s.log_name.as_deref(),
+                s.profile.as_ref().and_then(|p| p.name.as_deref()),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|v| v.trim().to_lowercase() == key)
+        })
+    }
+
+    fn next_name(&self, active: &BTreeSet<String>) -> Option<String> {
+        self.tracker
+            .current()?
+            .connecting_names
+            .iter()
+            .find(|n| {
+                !active.contains(*n)
+                    && !self.identified_name(n)
+                    && self
+                        .name_attempts
+                        .get(*n)
+                        .is_none_or(|a| a.retry_at.is_some_and(|t| t <= self.clock.now()))
+            })
+            .cloned()
+    }
+
+    fn on_name(
+        &mut self,
+        name: String,
+        generation: u64,
+        result: Result<PlayerSearchResponse, ApiError>,
+    ) {
+        if generation != self.generation
+            || !self.tracker.current().is_some_and(|m| {
+                m.connection == Connection::Connected
+                    && m.phase != Phase::Ended
+                    && m.roster.is_empty()
+                    && m.connecting_names.contains(&name)
+            })
+        {
+            return;
+        }
+        self.dirty = true;
+        let failures = self.name_attempts.get(&name).map_or(0, |a| a.failures);
+        let mut retry_at = None;
+        let status = match result {
+            Ok(response) => match exact_player(&name, response) {
+                Ok(p) => {
+                    let id = PlayerId(p.id);
+                    if let Err(err) =
+                        self.store
+                            .save_player_identity(id, &p.name, p.steam_id.as_deref(), p.level)
+                    {
+                        tracing::warn!(error = %err, "保存昵称查询结果失败");
+                    }
+                    if let Some(slot) = self.slots.iter_mut().find(|s| s.id == id) {
+                        slot.log_name = Some(name);
+                        if let Ok(Some(record)) = self.store.player(id) {
+                            slot.record = Some(record);
+                        }
+                    } else {
+                        let slot = self.load_slot(id, Some(name), None);
+                        self.slots.push(slot);
+                        self.enqueue_if_stale(id);
+                    }
+                    return;
+                }
+                Err(status) => status,
+            },
+            Err(ApiError::NotFound) => NameStatus::Missing,
+            Err(err) => {
+                if let ApiError::RateLimited { retry_after } = &err {
+                    self.paused_until =
+                        Some(self.clock.now().plus_millis(millis(
+                            retry_after.unwrap_or(self.config.rate_limit_pause),
+                        )));
+                }
+                if err.is_transient()
+                    && let Some(delay) = self.config.retry_delays.get(failures)
+                {
+                    retry_at = Some(self.clock.now().plus_millis(millis(*delay)));
+                }
+                NameStatus::Unavailable
+            }
+        };
+        self.name_attempts.insert(
+            name,
+            NameAttempt {
+                status,
+                failures: failures + 1,
+                retry_at,
+            },
+        );
+    }
+
     fn add_early_player(&mut self, player: PlayerId, live: bool) {
         if self.slots.iter().any(|s| s.id == player) {
             return;
@@ -1395,12 +1565,12 @@ impl Session {
         }
     }
 
-    fn dispatch(&mut self) {
+    fn dispatch(&mut self, active_names: usize) {
         let now = self.clock.now();
         if self.paused_until.is_some_and(|until| now < until) {
             return;
         }
-        while self.in_flight < self.config.fetch_concurrency.max(1) {
+        while self.in_flight + active_names < self.config.fetch_concurrency.max(1) {
             let Some(id) = self.queue.pop_front() else {
                 break;
             };
@@ -1461,7 +1631,14 @@ impl Session {
                         log_name: slot.log_name.clone(),
                         team: slot.team,
                         is_self: m.self_id == Some(slot.id),
-                        profile: slot.profile.clone(),
+                        profile: slot.profile.clone().or_else(|| {
+                            let record = slot.record.as_ref()?;
+                            Some(ProfileSummary {
+                                name: record.name.clone(),
+                                level: Some(record.level?),
+                                ..Default::default()
+                            })
+                        }),
                         profile_fetched_at: fetched_at,
                         profile_current: fetched_at.is_some_and(|at| at >= m.times.discovered_at),
                         fetch: slot.fetch,
@@ -1496,6 +1673,20 @@ impl Session {
                 players,
                 teams,
                 connecting_names: m.connecting_names.clone(),
+                pending_names: m
+                    .connecting_names
+                    .iter()
+                    .filter(|n| !self.identified_name(n))
+                    .map(|n| {
+                        (
+                            n.clone(),
+                            self.name_attempts
+                                .get(n)
+                                .map_or(NameStatus::Searching, |a| a.status),
+                        )
+                    })
+                    .collect(),
+                inferred_parties: self.inferred_parties.clone(),
             }
         });
         Snapshot {
@@ -1560,6 +1751,7 @@ fn profile_update(id: PlayerId, fetched: &Fetched<PlayerInfoResponse>) -> Profil
 
 /// 会话循环一次处理的输入。
 enum Input {
+    Named(String, u64, Result<PlayerSearchResponse, ApiError>),
     Labels(crate::label_worker::Update),
     Command(Command),
     Log(LogMsg),

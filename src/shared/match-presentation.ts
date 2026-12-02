@@ -16,7 +16,11 @@ export function logStatus(log?: LogStatus) {
   return { text: "日志已就绪", needsDirectory: false };
 }
 
-export const rosterWaitingText = "等待游戏日志提供正式名单。";
+export function waitingSummary(match: MatchView) {
+  if (match.rosterKnown || match.connection !== "connected" || match.phase === "ended") return "";
+  const count = match.players.length + Object.keys(match.pendingNames).length;
+  return count ? `已连接 ${count} 人` : "等待玩家连接";
+}
 
 export function matchSpecs(player: RosterRow, match: MatchView | null, report: MatchReportView | null) {
   if (player.team !== "spectators" && report && showOverlaySpecs(match, report)) {

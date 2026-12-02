@@ -91,7 +91,7 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
 .legend span {display:inline-flex;gap:5px;align-items:center;}
 .legend span:focus-visible,.axis-tip:focus-visible {outline:1px solid var(--bax-accent);}
 .compact {--bax-data:var(--bax-unit-preference); margin:4px 0 8px;}
-.compact svg {max-height:clamp(135px, calc(var(--tip-height) - 65px), 190px);}
+.compact svg {max-height:min(205px, calc(var(--tip-room, 400px) - 120px));}
 .compact .legend {display:flex;justify-content:center;}
 .compact .axis-tip,.compact .legend span {cursor:inherit;}
 </style>

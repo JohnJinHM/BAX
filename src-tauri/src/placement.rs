@@ -138,6 +138,9 @@ impl WindowMemory {
 
 // 在主线程读取原生状态。最小化时 Windows 可能给出 (-32000, -32000)。
 fn capture(window: &WebviewWindow) {
+    if crate::overlay::tooltip_open(window) {
+        return;
+    }
     #[cfg(windows)]
     let (minimized, maximized) = match window.hwnd() {
         Ok(hwnd) => crate::win32::layout_flags(hwnd.0),

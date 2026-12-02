@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PendingNames from "../shared/PendingNames.vue";
 import { rosterGroups, type RosterRow } from "../shared/roster";
 import { computed, reactive, ref, watch } from "vue";
 
@@ -18,7 +19,7 @@ import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
 import { useCurrentReport } from "../shared/useCurrentReport";
-import { matchSpecs, rosterSummary, rosterWaitingText } from "../shared/match-presentation";
+import { matchSpecs, rosterSummary, waitingSummary } from "../shared/match-presentation";
 import LogDirectory from "./LogDirectory.vue";
 import MaggotRating from "../shared/MaggotRating.vue";
 import { shown } from "../shared/player-display";
@@ -43,8 +44,13 @@ const groups = computed(() => rosterGroups(current.value).map(g => ({
   ...g,
   specHeading: current.value?.phase === 'ended' && current.value.mode !== 'custom' && current.value.mode !== 'pve'
     && (!report.value || report.value.mode === 'ranked') && g.key !== 'spectators' ? '本局专精' : null,
-  title: g.key === 'spectators' ? `旁观者 · ${g.count} 人` : `${g.title} · ${g.count} 人　均分 ${rating(g.averageValue)}（${g.rated} 人有分）`,
+  title: !current.value?.rosterKnown || g.key === 'spectators' ? `${g.title} · ${g.count} 人` : `${g.title} · ${g.count} 人　均分 ${rating(g.averageValue)}（${g.rated} 人有分）`,
 })));
+
+const tables = computed(() => {
+  if (current.value?.rosterKnown) return groups.value.map(g => ({ key: g.key, title: g.title, specHeading: g.specHeading, groups: [g] }));
+  return groups.value.length ? [{ key: 'pending', title: '', specHeading: null, groups: groups.value }] : [];
+});
 
 const clockLine = computed(() => {
   const m = current.value;
@@ -81,8 +87,8 @@ async function refresh() {
       <span v-if="current.connection !== 'connected'" class="tag warn">
         {{ current.connection === "reconnecting" ? "重连中" : "已断开" }}
       </span>
-      <span class="hint">{{ current.map ?? "地图未知" }}</span>
-      <span class="hint">{{ rosterSummary(current, report) }}</span>
+      <span v-if="current.map" class="hint">{{ current.map }}</span>
+      <span class="hint">{{ rosterSummary(current, report) || waitingSummary(current) }}</span>
       <span class="hint">{{ clockLine }}</span>
       <button class="refresh" :disabled="refreshing" @click="refresh">刷新资料</button>
     </div>
@@ -94,10 +100,9 @@ async function refresh() {
       <template v-else>比赛已结束。BATrace 收录战报后会自动归档，通常要几分钟：<a href="#" @click.prevent="openMatch(current.matchId)">比赛记录</a></template>
     </p>
 
-    <p v-if="!current.rosterKnown && current.connection === 'connected' && current.phase !== 'ended'" class="hint" role="status">{{ rosterWaitingText }}</p>
-    <p v-if="current.connectingNames.length && current.connection === 'connected' && current.phase !== 'ended'" class="connecting-names">已连接昵称（队伍待确认） · {{ current.connectingNames.join('、') }}</p>
-    <div v-for="group in groups" :key="group.key" class="group">
-      <h3>{{ group.title }}</h3>
+    <PendingNames :match="current" />
+    <div v-for="table in tables" :key="table.key" class="group">
+      <h3 v-if="table.title">{{ table.title }}</h3>
       <div class="roster-table"><table>
         <colgroup>
           <col />
@@ -110,8 +115,8 @@ async function refresh() {
         </colgroup>
         <thead>
           <tr>
-            <th class="left" :colspan="group.specHeading ? 1 : 2">玩家</th>
-            <th v-if="group.specHeading" class="spec-heading">{{ group.specHeading }}</th>
+            <th class="left" :colspan="table.specHeading ? 1 : 2">玩家</th>
+            <th v-if="table.specHeading" class="spec-heading">{{ table.specHeading }}</th>
             <th>ELO</th>
             <th>等级</th>
             <th>胜率</th>
@@ -119,7 +124,8 @@ async function refresh() {
             <th>排位统计</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody v-for="group in table.groups" :key="group.key">
+          <tr v-if="!current.rosterKnown"><th class="pending-group" colspan="7" scope="rowgroup">{{ group.title }}</th></tr>
           <template v-for="p in group.players" :key="p.key">
             <tr :class="{ self: p.isSelf }">
               <td class="left" :colspan="group.specHeading ? 1 : 2">
@@ -167,15 +173,14 @@ async function refresh() {
   <section v-else class="card">
     <h2>当前对局</h2>
     <template v-if="snapshot">
-      <p>启动《断箭》并进入对局后，这里会显示玩家名单。也可以先在 BATrace 上查找玩家。</p>
-      <button class="player-search" @click="openPlayerSearch">搜索玩家</button>
+      <p>等待进入对局</p>
+      <button class="player-search" @click="openPlayerSearch">在 BATrace 搜索玩家</button>
     </template>
     <LogDirectory />
   </section>
 </template>
 
 <style scoped>
-.connecting-names { overflow-wrap: anywhere; }
 .player-search { margin-bottom: 12px; }
 .head h2 {
   margin: 0;
@@ -185,6 +190,7 @@ async function refresh() {
 .c-level { width: 3.8em; }
 .c-specs { width: 16%; }
 .c-action { width: 5.4em; }
+.pending-group { text-align:left; color:var(--bax-muted); font-weight:500; background:var(--bax-surface-2); }
 .spec-heading { text-align: center; }
 .specs { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
 .stats-toggle { padding: 3px 6px; }
