@@ -10,7 +10,7 @@ import TreemapUnitDetail from "./TreemapUnitDetail.vue";
 import AnalysisTreemap from "./AnalysisTreemap.vue";
 
 const props = defineProps<{ players: SupplyPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
-const mode = ref<"tree" | "exchange">("tree");
+const mode = ref<"tree" | "players" | "exchange">("tree");
 const selectedTeam = ref<Team>();
 const selectedClass = ref<UnitClass>();
 const ownerId = ref<string>();
@@ -40,6 +40,10 @@ const groups = computed<TreeGroup[]>(() => {
   }).filter(g => g.tiles.length);
 });
 const total = computed(() => sides.value.reduce((n,s) => n+s.total,0));
+const consumptionRows = computed(() => sides.value.map(side => ({
+  ...side, players: [...side.players].sort((a, b) => b.consumed - a.consumed),
+})));
+const maxConsumed = computed(() => Math.max(0, ...props.players.map(p => p.consumed)));
 const maxExchange = computed(() => Math.max(0,...props.players.flatMap(p => [p.fromAllies,p.byAllies])));
 const discrepancy = computed(() => props.players.some(p => p.models.reduce((n,m) => n+m.points,0) > p.consumed));
 const owner = computed(() => props.players.find(p => p.team === selectedTeam.value && String(p.id) === ownerId.value));
@@ -83,6 +87,7 @@ function navigate(depth:number) {
     <h3>补给分析</h3>
     <div class="tabs" role="group" aria-label="补给视图">
       <button :aria-pressed="mode === 'tree'" @click="mode = 'tree'">补给消耗</button>
+      <button :aria-pressed="mode === 'players'" @click="mode = 'players'">玩家对比</button>
       <button :aria-pressed="mode === 'exchange'" @click="mode = 'exchange'">队友补给往来</button>
     </div>
     <div v-show="mode === 'tree'">
@@ -99,6 +104,20 @@ function navigate(depth:number) {
       </AnalysisTreemap>
       <p v-if="discrepancy">部分单位明细超过战报的玩家总量，顶部总量取自玩家记录。</p>
       <p v-if="!model">{{ selectedClass ? "按消耗补给的玩家和型号分组。选择型号查看消耗明细。" : "百分比为本队占比。选择兵种查看各玩家和型号的消耗。" }}</p>
+    </div>
+    <div v-if="mode === 'players'" class="consumption" aria-label="玩家全场补给消耗对比">
+      <p v-if="!players.length">暂无玩家补给记录。</p>
+      <template v-else>
+        <p>全场补给消耗 · 两队共用刻度 0–{{ count(maxConsumed) }} kg</p>
+        <section v-for="side in consumptionRows" :key="side.team" :style="{ '--team':side.color }">
+          <h4>{{ side.label }}</h4>
+          <div v-for="p in side.players" :key="p.id" class="consumption-row">
+            <span class="player">{{ p.name }}</span>
+            <span class="track" aria-hidden="true"><i :style="{ width: (maxConsumed ? p.consumed / maxConsumed * 100 : 0) + '%' }" /></span>
+            <span>{{ count(p.consumed) }} kg</span>
+          </div>
+        </section>
+      </template>
     </div>
     <template v-if="mode === 'exchange'">
       <div class="bar-head"><span>玩家</span><span>← 使用队友补给</span><span>队友使用其补给 →</span></div>
@@ -120,6 +139,11 @@ h3,h4 {margin:0;color:var(--bax-fg);}h4 {font-size:calc(13px * var(--bax-font-sc
 .tabs button {border:0;background:transparent;color:var(--bax-muted);border-radius:0;padding:7px 0;}
 .tabs button[aria-pressed=true] {color:var(--bax-fg);box-shadow:inset 0 -2px var(--bax-accent);}
 .totals {display:flex;flex-wrap:wrap;gap:14px clamp(18px,4vw,52px);margin:10px 0 14px;}
+.consumption-row { display:grid; grid-template-columns:minmax(80px,1fr) minmax(24px,3fr) minmax(80px,auto);
+  align-items:center; gap:12px; min-height:30px; font-size:calc(13px * var(--bax-font-scale)); }
+.consumption-row > :last-child { text-align:right; }
+.track { height:10px; background:var(--bax-surface-2); }
+.track i { display:block; background:var(--team); height:100%; }
 .totals div {display:grid;gap:3px;}.totals b {font-size:calc(20px * var(--bax-font-scale));}.totals span,small,p {font-size:calc(12px * var(--bax-font-scale));color:var(--bax-muted);}
 .bar-row,.bar-head {display:grid;grid-template-columns:minmax(75px,1fr) repeat(2,minmax(0,2fr));align-items:center;}
 .bar-head {font-size:calc(12px * var(--bax-font-scale));color:var(--bax-muted);gap:4px;}.bar-head span:nth-child(2) {text-align:right;padding-right:8px;}
