@@ -11,6 +11,7 @@
 
 # 二进制
 *.png binary
+*.rgb binary
 *.jpg binary
 *.jpeg binary
 *.gif binary

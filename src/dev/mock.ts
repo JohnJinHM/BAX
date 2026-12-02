@@ -24,6 +24,160 @@ export function previewOverlayStage(stage: "waitingRoom" | "loading" | "deployme
   void emit("bax://snapshot", structuredClone(fixtureSnapshot));
 }
 
+/**
+ * 预览页按实战日志的节奏重放一次开局：昵称逐个连入，查到账号后取资料，随后正式名单一次到齐。
+ * 时间点固定，便于逐帧核对动效。`speed` 大于 1 时加快。
+ */
+export function previewRosterSequence(speed = 1) {
+  const match = fixtureSnapshot.current;
+  if (!match) return;
+  const roster = structuredClone(match.players).map(p => p.id === 103 ? { ...p, name: "Cypress", logName: "Cypress" } : p);
+  const labels = match.labels;
+  const publish = () => {
+    fixtureSnapshot.revision++;
+    void emit("bax://snapshot", structuredClone(fixtureSnapshot));
+  };
+  const at = (ms: number, step: () => void) => window.setTimeout(() => { step(); publish(); }, ms / speed);
+  const blank = (id: number) => {
+    const p = roster.find(row => row.id === id)!;
+    return { ...p, team: null, profile: null, profileFetchedAt: null, profileCurrent: false, traceCount: null, fetch: { state: "fetching" as const } };
+  };
+  const loaded = (id: number, team = false) => {
+    const p = roster.find(row => row.id === id)!;
+    const profile = p.profile ?? roster.find(row => row.id === 204)!.profile;
+    return { ...p, team: team ? p.team : null, profile, profileFetchedAt: Date.now(), profileCurrent: true,
+      traceCount: p.traceCount ?? 0, fetch: { state: "idle" as const } };
+  };
+  const replace = (next: (typeof roster)[number]) => {
+    match.players = match.players.some(p => p.id === next.id)
+      ? match.players.map(p => p.id === next.id ? next : p) : [...match.players, next];
+  };
+  match.matchId = 8999927; match.discoveredAt = Date.now();
+  match.phase = "loading"; match.connection = "connected"; match.endedAt = null; match.clock = null;
+  match.rosterKnown = false; match.selfTeam = null; match.players = []; match.teams = []; match.labels = {};
+  match.connectingNames = []; match.pendingNames = {}; match.inferredParties = [];
+  fixtureSnapshot.alert = null; fixtureSnapshot.reminders = [];
+  publish();
+  // 连入时刻（毫秒）与查询结果。Grove 模拟站点上查不到的昵称，Elm 模拟重名。
+  const arrivals: [number, number, "found" | "missing" | "ambiguous"][] = [
+    [400, 101, "found"], [800, 201, "found"], [2100, 104, "found"], [2500, 205, "missing"], [3600, 102, "found"],
+    [3900, 203, "ambiguous"], [4300, 105, "found"], [6000, 204, "found"], [7400, 103, "found"],
+  ];
+  for (const [ms, id, outcome] of arrivals) {
+    const name = roster.find(p => p.id === id)!.logName!;
+    at(ms, () => { match.connectingNames.push(name); match.pendingNames[name] = "searching"; });
+    if (outcome === "found") {
+      at(ms + 450, () => { delete match.pendingNames[name]; replace(blank(id)); });
+      at(ms + 1100, () => replace(loaded(id)));
+    } else {
+      at(ms + 500, () => { match.pendingNames[name] = outcome; });
+    }
+  }
+  at(5200, () => { match.inferredParties = [[101, 104]]; });
+  // 最后一人连入后隔一段时间，正式名单一次写出，部署阶段同时开始。
+  const listed = 9500;
+  at(listed, () => {
+    match.rosterKnown = true; match.selfTeam = "bravo"; match.phase = "deployment";
+    match.clock = { startAt: Date.now() + 60_000, source: "logEstimate" };
+    match.connectingNames = []; match.pendingNames = {}; match.inferredParties = []; match.labels = labels;
+    match.players = roster.map(p => {
+      const known = match.players.find(row => row.id === p.id);
+      if (known) return { ...known, team: p.team };
+      // 本机玩家有本地旧资料，名单一到就能显示，随后刷新；其余两人这时才开始请求。
+      return p.id === 202 ? { ...loaded(202, true), profileCurrent: false, fetch: { state: "fetching" as const } }
+        : { ...blank(p.id), team: p.team };
+    });
+  });
+  at(listed + 500, () => replace(loaded(202, true)));
+  at(listed + 800, () => replace(loaded(203, true)));
+  at(listed + 1300, () => replace({ ...blank(205), team: "bravo", fetch: { state: "failed", kind: "notFound", retryAt: null } }));
+}
+
+/**
+ * 预览页重放一段虚构的战况：阶段一的最后两分半钟，随后进入阶段二，最后 HUD 消失。
+ * 计分规则按 src-tauri/src/battle/model.rs 重写了一遍，只供预览。`speed` 大于 1 时加快。
+ */
+export function previewBattleSequence(speed = 1) {
+  const step = (score: number, lead: number) => {
+    const held = Math.max(lead, 0);
+    const next = score < 200 * held ? score + held - Math.floor(score / 200)
+      : score > 200 * held ? score - (Math.ceil(score / 200) - held) : score;
+    return Math.min(600, Math.max(0, next));
+  };
+  const after = (score: number, lead: number, secs: number) => { for (let i = 0; i < secs; i++) score = step(score, lead); return score; };
+  const stars = (score: number) => Math.min(3, Math.floor(score / 200));
+  const change = (score: number, lead: number, within: number) => {
+    const before = stars(score);
+    for (let secs = 1; secs <= within; secs++) {
+      score = step(score, lead);
+      if (stars(score) !== before) return { secs, stars: stars(score) };
+    }
+    return null;
+  };
+  const killStars = (lead: number) => Math.max(-3, Math.min(3, Math.trunc(lead / 1000)));
+  const state = { remaining: 1950, own: { conquest: 150, destroyed: 5400, zones: 5 }, enemy: { conquest: 0, destroyed: 4680, zones: 4 } };
+  // 第几秒发生什么：击杀、丢点、踩点。
+  const script: Record<number, () => void> = {
+    6: () => { state.own.destroyed += 145; },
+    14: () => { state.enemy.destroyed += 260; },
+    24: () => { state.own.destroyed += 185; },
+    40: () => { state.enemy.destroyed += 95; },
+    58: () => { state.own.zones -= 1; },
+    66: () => { state.enemy.zones += 1; },
+    80: () => { state.own.destroyed += 330; },
+    96: () => { state.own.zones += 1; },
+    118: () => { state.enemy.zones -= 1; },
+  };
+  let second = 0;
+  const publish = () => {
+    const phaseRemaining = (state.remaining - 1) % 900 + 1;
+    const lead = state.own.zones - state.enemy.zones;
+    const killLead = state.own.destroyed - state.enemy.destroyed;
+    const net = killStars(killLead);
+    const side = (s: typeof state.own, l: number, kills: number) => ({
+      ...s, conquestStars: stars(s.conquest), conquestChange: change(s.conquest, l, phaseRemaining),
+      conquestStarsAtEnd: stars(after(s.conquest, l, phaseRemaining)), killStars: Math.max(0, killStars(kills)),
+    });
+    const own = side(state.own, lead, killLead);
+    const enemy = side(state.enemy, -lead, -killLead);
+    const alertWindow = phaseRemaining <= 120;
+    const endStars = (score: number, l: number) => stars(after(score, l, phaseRemaining));
+    const alerts: string[] = [];
+    if (alertWindow) {
+      if (killStars(killLead + 200) > net) alerts.push("getKills");
+      if (killStars(killLead - 200) < net) alerts.push("limitLosses");
+      if (endStars(state.enemy.conquest, -lead - 1) < enemy.conquestStarsAtEnd || endStars(state.own.conquest, lead + 1) > own.conquestStarsAtEnd) alerts.push("rushZone");
+      if (endStars(state.own.conquest, lead - 1) < own.conquestStarsAtEnd) alerts.push("holdZone");
+    }
+    let killNeed: number | null = null;
+    for (let x = 1; x <= 2000 && net < 3; x++) if (killStars(killLead + x) > net) { killNeed = x; break; }
+    let killSpare: number | null = null;
+    for (let x = 0; x < 2000 && net > -3 && killStars(killLead - x) === net; x++) killSpare = x;
+    void emit("bax://battle", {
+      phase: Math.min(2, Math.floor((2700 - state.remaining) / 900)) + 1, phaseRemaining, remaining: state.remaining,
+      own, enemy, killLead, killNeed, killSpare, alertWindow, alerts,
+    });
+  };
+  const tick = () => {
+    script[second]?.();
+    publish();
+    second++;
+    state.remaining--;
+    if (state.remaining % 900 === 0) {
+      // 阶段结算：占点分和击杀值清零
+      state.own.conquest = state.enemy.conquest = 0;
+      state.own.destroyed = state.enemy.destroyed = 0;
+    } else {
+      const lead = state.own.zones - state.enemy.zones;
+      state.own.conquest = step(state.own.conquest, lead);
+      state.enemy.conquest = step(state.enemy.conquest, -lead);
+    }
+    if (second < 175) window.setTimeout(tick, 1000 / speed);
+    else window.setTimeout(() => void emit("bax://battle", null), 3000 / speed);
+  };
+  tick();
+}
+
 export function installMock(options: { locked?: boolean; collapsed?: boolean } = {}) {
   mockWindows("main");
   const params = new URLSearchParams(location.search);
