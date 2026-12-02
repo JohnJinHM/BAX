@@ -57,13 +57,14 @@ try {
             New-Item -ItemType Directory -Force $package | Out-Null
             Copy-Item -LiteralPath $exe, $watcher -Destination $package
             Copy-Item -LiteralPath (Join-Path $repo 'LICENSE'), (Join-Path $repo 'NOTICE.md') -Destination $package
-            $launcher = @('@echo off', 'setlocal', 'set "BAX_DATA_DIR=%~dp0data"', 'start "" "%~dp0bax-app.exe" %*')
+            [IO.File]::WriteAllText((Join-Path $package 'bax.portable'), '')
+            $launcher = @('@echo off', 'setlocal', 'start "" "%~dp0bax-app.exe" %*')
             [IO.File]::WriteAllText((Join-Path $package 'start.cmd'), ($launcher -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
             @"
 BAX 便携版
 
-解压到可写目录，通过 start.cmd 启动。数据库、设置和诊断日志保存在旁边的 data 目录。
-直接运行 bax-app.exe 则使用 BAX_DATA_DIR 或默认的 %LOCALAPPDATA%\BAX。
+解压到可写目录，双击 bax-app.exe 或 start.cmd 均使用程序旁的 data。备注和设置保存在 data/bax.db。
+将 data 单独放在其他位置时，请将 BAX_DATA_DIR 设置为该目录的完整路径。
 需要已安装 WebView2 Runtime；此 ZIP 不自动安装它，WebView2 自身缓存也不保证位于 data 内。
 切换版本前退出已运行的 BAX。更新时保留旧 data 文件夹，复制到新版本启动器旁边。
 ZIP 不包含已有用户数据。

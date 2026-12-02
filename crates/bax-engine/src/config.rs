@@ -82,18 +82,35 @@ fn minutes(points: &[u64]) -> Vec<Duration> {
     points.iter().map(|m| Duration::from_secs(m * 60)).collect()
 }
 
-/// 默认的数据目录：环境变量 `BAX_DATA_DIR`，否则是 `%LOCALAPPDATA%\BAX`。
-///
-/// 桌面应用和命令行工具用同一个目录，看到的是同一份数据。
+/// 显式数据目录优先。便携包及已搬到程序旁的旧库使用相邻的 data。
 pub fn default_data_dir() -> Option<PathBuf> {
-    let non_empty = |name: &str| env::var_os(name).filter(|v| !v.is_empty());
-    if let Some(dir) = non_empty("BAX_DATA_DIR") {
-        return Some(PathBuf::from(dir));
-    }
-    let base = non_empty("LOCALAPPDATA").map(PathBuf::from).or_else(|| {
-        non_empty("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
-    })?;
-    Some(base.join("BAX"))
+    let non_empty = |name: &str| {
+        env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let exe = env::current_exe().ok();
+    let app_data = non_empty("LOCALAPPDATA")
+        .or_else(|| non_empty("HOME").map(|home| home.join(".local/share")));
+    resolve_data_dir(
+        non_empty("BAX_DATA_DIR"),
+        exe.as_deref().and_then(Path::parent),
+        app_data,
+    )
+}
+
+fn resolve_data_dir(
+    explicit: Option<PathBuf>,
+    executable_dir: Option<&Path>,
+    app_data: Option<PathBuf>,
+) -> Option<PathBuf> {
+    explicit
+        .or_else(|| {
+            let dir = executable_dir?;
+            let data = dir.join("data");
+            (dir.join("bax.portable").is_file() || store_path(&data).is_file()).then_some(data)
+        })
+        .or_else(|| app_data.map(|dir| dir.join("BAX")))
 }
 
 /// 数据目录下的长期库文件。
@@ -104,4 +121,46 @@ pub fn store_path(data_dir: &Path) -> PathBuf {
 /// 数据目录下的缓存库文件，单独放在一个子目录里，整个删掉也不影响长期数据。
 pub fn cache_path(data_dir: &Path) -> PathBuf {
     data_dir.join("cache").join(CACHE_FILE_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bax_core::{PlayerId, Timestamp};
+    use bax_store::Store;
+    use std::fs;
+
+    #[test]
+    fn portable_notes_survive_relocation_and_direct_launch() {
+        let temp = tempfile::tempdir().expect("临时目录");
+        let old = temp.path().join("旧 版本");
+        let new = temp.path().join("新 版本");
+        let system = temp.path().join("local");
+        fs::create_dir(&old).expect("旧目录");
+        fs::create_dir(&new).expect("新目录");
+        let resolve =
+            |dir: &Path| resolve_data_dir(None, Some(dir), Some(system.clone())).expect("目录");
+        assert_eq!(resolve(&old), system.join("BAX"));
+        fs::write(old.join("bax.portable"), []).expect("便携标志");
+        assert_eq!(resolve(&old), old.join("data"));
+        let id = PlayerId(101);
+        {
+            let mut store = Store::open(&store_path(&resolve(&old))).expect("便携库");
+            store
+                .set_note(id, "搬迁前的备注", Timestamp::from_millis(123))
+                .expect("写备注");
+        }
+        // 只搬旧 data，新目录中的 EXE 没有启动脚本、标志或环境变量。
+        fs::rename(old.join("data"), new.join("data")).expect("移动旧库");
+        let store = Store::open(&store_path(&resolve(&new))).expect("直接启动");
+        assert_eq!(
+            store.note(id).expect("查询").expect("备注").body,
+            "搬迁前的备注"
+        );
+        let custom = temp.path().join("自选目录");
+        assert_eq!(
+            resolve_data_dir(Some(custom.clone()), Some(&new), None),
+            Some(custom)
+        );
+    }
 }

@@ -55,7 +55,7 @@ cargo build --release -p bax-cli
 
 不需要窗口时，`.\target\release\bax.exe run` 在命令行里显示同样的信息。
 
-安装版数据保存在 `%LOCALAPPDATA%\BAX`，便携版使用启动脚本旁的 `data` 目录。首次打开已有长期库时会在数据目录生成对应旧版本的备份（如 `bax.db.v7.bak`），随后升级至结构 v12。回到旧版时需使用对应版本的备份。
+安装版数据保存在 `%LOCALAPPDATA%\BAX`，便携版双击程序或启动脚本均使用程序旁的 `data` 目录。迁移前退出 BAX，将完整的 `data` 放到新程序旁，或用 `BAX_DATA_DIR` 指定其位置。首次打开已有长期库时会在数据目录生成对应旧版本的备份（如 `bax.db.v7.bak`），随后升级至结构 v12。回到旧版时需使用对应版本的备份。
 
 ## Windows 构建
 
