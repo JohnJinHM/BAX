@@ -241,6 +241,8 @@ pub struct UnitInput {
     pub spawn_time: Option<i64>,
     /// Unix 秒；活到比赛结束时为 `None`。
     pub death_time: Option<i64>,
+    /// 战报给出的回收时刻，或根据回放补全的离场时刻，Unix 秒。
+    pub refund_time: Option<i64>,
     pub kills: Option<i64>,
     pub damage_dealt: Option<f64>,
     pub refunded: bool,
@@ -400,6 +402,8 @@ pub struct Sortie {
     pub transferred_to: Option<PlayerId>,
     pub kills: i64,
     pub configuration: Vec<String>,
+    // 已回收单位的离场时刻，距开局的秒数。
+    pub refund_secs: Option<i64>,
 }
 
 /// 缩放系数的范围。超出范围多半是数据有问题，宁可按基础价格算。
@@ -457,7 +461,13 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
         .players
         .iter()
         .flat_map(|p| &p.units)
-        .flat_map(|u| [offset(u.spawn_time), offset(u.death_time)])
+        .flat_map(|u| {
+            [
+                offset(u.spawn_time),
+                offset(u.death_time),
+                offset(u.refund_time),
+            ]
+        })
         .flatten()
         .max()
         .unwrap_or(0);
@@ -528,6 +538,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             let cost = (base(u) as f64 * scale).round() as i64;
             let spawn_secs = offset(u.spawn_time);
             let death_secs = offset(u.death_time);
+            let refund_secs = offset(u.refund_time);
             let kills = u.kills.unwrap_or(0).max(0);
             let damage = u.damage_dealt.filter(|d| *d >= 0.0).unwrap_or(0.0);
 
@@ -543,9 +554,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             let value = if u.refunded { 0 } else { cost };
             if let Some(s) = spawn_secs {
                 value_by_minute[minute_of(s)] += value;
-                if u.refunded
-                    && let Some(at) = death_secs
-                {
+                if let Some(at) = refund_secs {
                     value_by_minute[minute_of(s)] += cost;
                     value_by_minute[minute_of(at.max(s))] -= cost;
                 }
@@ -614,6 +623,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
                     class,
                     spawn_secs,
                     death_secs,
+                    refund_secs,
                     cost,
                     refunded: u.refunded,
                     airdropped: u.airdropped,

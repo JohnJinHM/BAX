@@ -7,7 +7,7 @@ import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
-import { commands, errorText, useSnapshot } from "../shared/engine";
+import { archivedReplay, commands, errorText, useSnapshot } from "../shared/engine";
 import { appearanceRevision } from "../shared/skin";
 import {
   compositionGroups,
@@ -59,18 +59,20 @@ function toggleReplayPlayer(id: number) {
   else replayExpanded.value.add(id);
 }
 
+let loadRevision = 0;
 async function load() {
-  if (props.row?.report.state === "cancelled") { view.value = null; return; }
+  const revision = ++loadRevision;
+  if (isCancelled()) { view.value = null; loading.value = false; return; }
   const id = props.id;
   loading.value = true;
   failure.value = null;
   try {
     const result = await commands.matchReport(id);
-    if (props.id === id && !isCancelled()) view.value = result;
+    if (revision === loadRevision && props.id === id && !isCancelled()) view.value = result;
   } catch (error) {
-    failure.value = errorText(error);
+    if (revision === loadRevision) failure.value = errorText(error);
   } finally {
-    loading.value = false;
+    if (revision === loadRevision) loading.value = false;
   }
 }
 
@@ -85,6 +87,9 @@ watch(
   { immediate: true },
 );
 // 归档情况变了（新战报、单位目录更新）就重新读
+watch(archivedReplay, (file) => {
+  if (file?.matchId === props.id) void load();
+});
 watch(
   () => snapshot.value?.archive.seq,
   () => void load(),

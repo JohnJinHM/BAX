@@ -73,9 +73,9 @@ function resizeKey(event: KeyboardEvent) {
   void saveHeight();
 }
 const fullEnd = computed(() => Math.max(1, props.analysis.minutes * 60, props.analysis.durationSecs ?? 0, ...props.analysis.sorties.map((s) => s.spawnSecs)));
-const recordEnd = computed(() => Math.max(1, props.analysis.durationSecs ?? 0, ...props.analysis.sorties.flatMap((s) => [s.spawnSecs, s.deathSecs ?? 0])));
-function unitEnd(s: Pick<Entry, "refunded" | "deathSecs" | "spawnSecs">) {
-  if (s.refunded && s.deathSecs == null) return null;
+const recordEnd = computed(() => Math.max(1, props.analysis.durationSecs ?? 0, ...props.analysis.sorties.flatMap((s) => [s.spawnSecs, s.deathSecs ?? 0, s.refundSecs ?? 0])));
+function unitEnd(s: Pick<Entry, "refunded" | "refundSecs" | "deathSecs" | "spawnSecs">) {
+  if (s.refunded) return s.refundSecs;
   return Math.max(s.spawnSecs, s.deathSecs ?? recordEnd.value);
 }
 const entries = computed(() => props.analysis.sorties.map((s, key) => ({ ...s, key, endsAt: unitEnd(s) })));
@@ -249,6 +249,10 @@ watch(plot, (current, previous) => {
 });
 onBeforeUnmount(() => { observer?.disconnect(); cancelAnimationFrame(resizeFrame); closeSelection(true); });
 watch(() => props.analysis.matchId, () => { start.value = 0; end.value = fullEnd.value; selected.value = []; expandedPlayers.value.clear(); resetFilters(); }, { immediate: true });
+watch(fullEnd, (next, previous) => {
+  if (end.value === previous || end.value > next) end.value = next;
+  if (start.value > end.value) start.value = end.value;
+});
 watch([scopeStart, scopeEnd], () => emit("range", scopeStart.value, scopeEnd.value), { immediate: true });
 watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; });
 watch(mode, async () => {

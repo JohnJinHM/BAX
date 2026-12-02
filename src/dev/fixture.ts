@@ -307,18 +307,22 @@ export function fixtureReport(id: number): MatchReportView | null {
       const u = fixtureUnits[Math.floor(rand() * fixtureUnits.length)];
       const spawnSecs = k < 6 ? 0 : Math.floor(rand() * durationSecs);
       const dies = rand() < 0.55;
+      const endSecs = dies ? Math.min(durationSecs, spawnSecs + Math.floor(rand() * 600)) : null;
+      const cost = Math.round(u.cost * (1.1 + rand() * 0.4));
+      const refunded = u.cls === "jet" && rand() < 0.4;
       own.push({
         player: p.id,
         unitId: u.id,
         variantKey: String(u.id), unitName: u.name, thumbnail: null,
         class: u.cls,
         spawnSecs,
-        deathSecs: dies ? Math.min(durationSecs, spawnSecs + Math.floor(rand() * 600)) : null,
+        deathSecs: refunded ? null : endSecs,
+        refundSecs: refunded ? endSecs : null,
         // AH-64D 示例挂载 347 + 348。
         configuration: u.id === 8 ? ["外侧挂架 · 8x 地狱火-L", "内侧挂架 · 38x 九头蛇"] : [],
         loadout: u.id === 8 ? { points: 250, deathCooldownSecs: 735 } : null,
-        cost: Math.round(u.cost * (1.1 + rand() * 0.4)),
-        refunded: u.cls === "jet" && rand() < 0.4,
+        cost,
+        refunded,
         airdropped: k % 9 === 0,
         transferredTo: index === 3 && k === 7 ? players[2].id : null,
         kills: dies ? Math.floor(rand() * 3) : Math.floor(rand() * 6),
@@ -330,9 +334,9 @@ export function fixtureReport(id: number): MatchReportView | null {
     const units = new Map<number, PlayerReport["units"][number]>();
     for (const s of own) {
       const v = s.refunded ? 0 : s.cost;
-      if (!s.refunded || s.deathSecs != null) {
+      if (!s.refunded || s.refundSecs != null) {
         valueByMinute[Math.min(minutes - 1, Math.floor(s.spawnSecs / 60))] += s.cost;
-        if (s.refunded && s.deathSecs != null) valueByMinute[Math.min(minutes - 1, Math.floor(s.deathSecs / 60))] -= s.cost;
+        if (s.refundSecs != null) valueByMinute[Math.min(minutes - 1, Math.floor(s.refundSecs / 60))] -= s.cost;
       }
       const c = comp.get(s.class) ?? { count: 0, value: 0, damage: 0, lossValue: 0 };
       c.count++;

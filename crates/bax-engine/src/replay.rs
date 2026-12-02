@@ -1,6 +1,8 @@
-//! 比赛记录的回放文件。只解压清单和对局模型，保留完整 ZIP 供后续播放。
+//! 比赛记录的回放文件。按需读取战报模型或单位离场事件。
+mod lifetimes;
 use bax_batrace::client::replay::MAX_ARCHIVE_BYTES;
 use bax_core::MatchId;
+pub(crate) use lifetimes::UnitLifetimes;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -49,6 +51,7 @@ pub struct ReplayKill {
 struct Manifest {
     format_version: u32,
     replay_model_path: String,
+    stream_path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -207,9 +210,14 @@ fn read_member<T: DeserializeOwned>(
     name: &str,
     limit: u64,
 ) -> Result<T, String> {
+    let bytes = member_bytes(zip, name, limit)?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("回放内容无法解析：{e}"))
+}
+
+fn member_bytes(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<Vec<u8>, String> {
     let member = zip.by_name(name).map_err(|_| "回放缺少清单指定的文件")?;
     if member.is_dir() || member.size() > limit {
-        return Err("回放清单或模型大小异常".into());
+        return Err("回放条目大小异常".into());
     }
     let mut bytes = Vec::new();
     member
@@ -217,12 +225,12 @@ fn read_member<T: DeserializeOwned>(
         .read_to_end(&mut bytes)
         .map_err(|e| format!("读取回放内容失败：{e}"))?;
     if bytes.len() as u64 > limit {
-        return Err("回放清单或模型过大".into());
+        return Err("回放条目过大".into());
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("回放内容无法解析：{e}"))
+    Ok(bytes)
 }
 
-fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
+fn open_model(path: &Path, id: MatchId) -> Result<(ZipArchive<File>, Manifest, Model), String> {
     let file = File::open(path).map_err(|e| format!("打开回放失败：{e}"))?;
     if file.metadata().map_err(|e| e.to_string())?.len() > MAX_ARCHIVE_BYTES {
         return Err("回放文件超过 256 MiB".into());
@@ -236,7 +244,26 @@ fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
     if model.id != id {
         return Err(format!("文件属于对局 {}，当前对局为 {id}", model.id));
     }
-    model.view(path)
+    Ok((archive, manifest, model))
+}
+
+fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
+    open_model(path, id)?.2.view(path)
+}
+
+pub(crate) fn local_lifetimes(cache: &Path, game: Option<&Path>, id: MatchId) -> UnitLifetimes {
+    match local_with(cache, game, id, |path, id| {
+        let (mut archive, manifest, model) = open_model(path, id)?;
+        let stream = manifest.stream_path.ok_or("回放缺少事件流")?;
+        let bytes = member_bytes(&mut archive, &stream, MAX_ARCHIVE_BYTES)?;
+        lifetimes::decode(&bytes, &model.details).map_err(|e| format!("回放事件流无法解析：{e}"))
+    }) {
+        Ok(result) => result.unwrap_or_default(),
+        Err(_) => {
+            tracing::debug!(match_id = %id, "无法从回放补全回收时间");
+            UnitLifetimes::default()
+        }
+    }
 }
 
 pub fn game_dir() -> Option<PathBuf> {
@@ -255,11 +282,20 @@ pub(crate) fn local(
     game: Option<&Path>,
     id: MatchId,
 ) -> Result<Option<MatchReplay>, String> {
+    local_with(cache, game, id, decode)
+}
+
+fn local_with<T>(
+    cache: &Path,
+    game: Option<&Path>,
+    id: MatchId,
+    read: impl Fn(&Path, MatchId) -> Result<T, String>,
+) -> Result<Option<T>, String> {
     let name = filename(id);
     let mut error = None;
     let cached = cache.join(&name);
     if cached.try_exists().map_err(|e| e.to_string())? {
-        match decode(&cached, id) {
+        match read(&cached, id) {
             Ok(view) => return Ok(Some(view)),
             Err(e) => error = Some(e),
         }
@@ -277,7 +313,7 @@ pub(crate) fn local(
         if file_name != name && !file_name.ends_with(&suffix) {
             continue;
         }
-        match decode(&entry.path(), id) {
+        match read(&entry.path(), id) {
             Ok(view) => return Ok(Some(view)),
             Err(e) => error = Some(e),
         }
@@ -327,6 +363,10 @@ mod tests {
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     fn fixture(path: &Path, id: MatchId, version: u32) {
+        fixture_with_stream(path, id, version, &[]);
+    }
+
+    fn fixture_with_stream(path: &Path, id: MatchId, version: u32, stream: &[u8]) {
         let mut zip = ZipWriter::new(File::create(path).expect("文件"));
         let model = json!({
             "Id":id, "Summary":{"Participants":[{"Id":11,"Name":"Ash"},{"Id":12,"Name":"Birch"}]},
@@ -339,7 +379,7 @@ mod tests {
         for (name, json) in [
             (
                 "manifest.json",
-                json!({"formatVersion":version,"replayModelPath":"nested/model.json"}),
+                json!({"formatVersion":version,"replayModelPath":"nested/model.json","streamPath":"nested/game.bin"}),
             ),
             ("nested/model.json", model),
         ] {
@@ -347,7 +387,49 @@ mod tests {
                 .expect("成员");
             zip.write_all(json.to_string().as_bytes()).expect("内容");
         }
+        zip.start_file("nested/game.bin", SimpleFileOptions::default())
+            .expect("事件流");
+        zip.write_all(stream).expect("事件");
         zip.finish().expect("ZIP");
+    }
+
+    #[test]
+    fn refund_lifetimes_require_one_matching_creation_and_removal() {
+        // 同型号实例 20、21 都在 1000 ms 生成。只有 20 在 2500 ms 离场。
+        let spawn = |id: u8| {
+            let mut frame = vec![10, 20, 16, 0xe8, 7, 26, 15, 0xd2, 0, 11, 0, 0, 4];
+            frame.extend(b"Unit");
+            frame.extend([id * 2, 2, 2, 8, 3]);
+            frame
+        };
+        let remove = [10, 11, 16, 0xc4, 0x13, 26, 6, 0xd4, 0, 2, 0, 8, 20];
+        let mut stream = [spawn(20), spawn(21)].concat();
+        stream.extend(remove);
+        let dir = tempfile::tempdir().expect("目录");
+        let id = MatchId(42);
+        let file = dir.path().join(filename(id));
+        fixture_with_stream(&file, id, 1, &stream);
+        let times = local_lifetimes(dir.path(), None, id);
+        assert_eq!(times.duration("20", 3), Some(2));
+        assert_eq!(times.duration("21", 3), None);
+        assert_eq!(times.duration("20", 4), None);
+        for invalid in [
+            [remove.as_slice(), &stream].concat(),
+            [stream.as_slice(), &spawn(20)].concat(),
+            [stream.as_slice(), &[10, 10]].concat(),
+        ] {
+            fixture_with_stream(&file, id, 1, &invalid);
+            assert_eq!(
+                local_lifetimes(dir.path(), None, id).duration("20", 3),
+                None
+            );
+            assert_eq!(decode(&file, id).expect("摧毁明细仍然可读").death_count, 3);
+        }
+        fixture_with_stream(&file, MatchId(43), 1, &stream);
+        assert_eq!(
+            local_lifetimes(dir.path(), None, id).duration("20", 3),
+            None
+        );
     }
 
     #[test]

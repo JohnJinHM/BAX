@@ -22,4 +22,4 @@ cost: number, refunded: boolean, airdropped: boolean,
 /**
  * 转交给了谁。
  */
-transferredTo: PlayerId | null, kills: number, configuration: Array<string>, };
+transferredTo: PlayerId | null, kills: number, configuration: Array<string>, refundSecs: number | null, };

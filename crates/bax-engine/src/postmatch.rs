@@ -127,6 +127,8 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                 .unit_data
                 .iter()
                 .filter_map(|(key, u)| {
+                    let refunded = u.was_refunded.unwrap_or(false);
+                    let end = u.death_time.filter(|&t| t > 0);
                     Some(UnitInput {
                         loadout: crate::cooldowns::report_loadout(u.id?, &u.option_ids),
                         metrics: unit_metrics(u),
@@ -135,10 +137,12 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                         appearance: crate::variants::resolve(u.id?, &u.option_ids),
                         unit_id: u.id?,
                         spawn_time: u.spawn_time,
-                        death_time: u.death_time,
+                        death_time: end.filter(|_| !refunded),
+                        refund_time: end
+                            .filter(|&t| refunded && u.spawn_time.is_none_or(|spawn| t >= spawn)),
                         kills: u.killed_count,
                         damage_dealt: u.total_damage_dealt,
-                        refunded: u.was_refunded.unwrap_or(false),
+                        refunded,
                         airdropped: u.was_airdropped.unwrap_or(false),
                     })
                 })
@@ -192,7 +196,11 @@ pub(crate) fn catalog(units: &UnitsResponse) -> HashMap<i64, UnitKind> {
 }
 
 /// 从长期库读出一场比赛的战报并统计。没有战报时为 `None`。
-pub(crate) fn load_view(store: &Store, id: MatchId) -> Result<Option<MatchReportView>, String> {
+pub(crate) fn load_view(
+    store: &Store,
+    id: MatchId,
+    lifetimes: &crate::replay::UnitLifetimes,
+) -> Result<Option<MatchReportView>, String> {
     if store.report_cancelled(id).map_err(|e| e.to_string())? {
         return Ok(None);
     }
@@ -271,7 +279,22 @@ pub(crate) fn load_view(store: &Store, id: MatchId) -> Result<Option<MatchReport
     };
 
     let mut input = report_input(id, &info);
+    let match_end = input.end_time.filter(|&t| t > 0);
     for p in &mut input.players {
+        for u in p
+            .units
+            .iter_mut()
+            .filter(|u| u.refunded && u.refund_time.is_none())
+        {
+            if let (Some(spawn), Some(seconds)) = (
+                u.spawn_time.filter(|&s| s > 0),
+                lifetimes.duration(&u.key, u.unit_id),
+            ) {
+                u.refund_time = spawn
+                    .checked_add(seconds)
+                    .filter(|&at| match_end.is_none_or(|end| at <= end));
+            }
+        }
         if let Some(team) = roster
             .iter()
             .find(|r| r.player == p.id)
@@ -319,6 +342,27 @@ mod tests {
     const UNITS: &str = include_str!("../../../fixtures/batrace/units.json");
 
     #[test]
+    fn report_end_times_distinguish_refunds_deaths_and_missing_values() {
+        let info = serde_json::from_value(serde_json::json!({"Data": {"1": {"UnitData": {
+            "10": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":120},
+            "11": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":0},
+            "12": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":99},
+            "13": {"Id":3, "SpawnTime":100, "DeathTime":130}
+        }}}}))
+        .expect("测试战报");
+        let input = report_input(MatchId(1), &info);
+        let ends: BTreeMap<_, _> = input.players[0]
+            .units
+            .iter()
+            .map(|u| (u.key.as_str(), (u.refund_time, u.death_time)))
+            .collect();
+        assert_eq!(ends["10"], (Some(120), None));
+        assert_eq!(ends["11"], (None, None));
+        assert_eq!(ends["12"], (None, None));
+        assert_eq!(ends["13"], (None, Some(130)));
+    }
+
+    #[test]
     fn supplies_follow_the_consumer_even_without_a_spawn_time() {
         let mut store = Store::open_in_memory().expect("库");
         let raw = serde_json::json!({"matchInfo":{"Data":{
@@ -339,7 +383,9 @@ mod tests {
                 Timestamp::from_secs(10),
             )
             .expect("归档");
-        let view = load_view(&store, MatchId(77)).expect("读取").expect("战报");
+        let view = load_view(&store, MatchId(77), &Default::default())
+            .expect("读取")
+            .expect("战报");
         let by_id: BTreeMap<_, _> = view.supply.iter().map(|p| (p.id, p)).collect();
         assert_eq!(by_id.len(), 3);
         assert_eq!((by_id[&11].consumed, by_id[&33].consumed), (0, 35));
@@ -416,7 +462,7 @@ mod tests {
                 Timestamp::from_secs(1),
             )
             .expect("验证数据");
-        let view = load_view(&store, MatchId(9_000_001))
+        let view = load_view(&store, MatchId(9_000_001), &Default::default())
             .expect("验证数据")
             .expect("验证数据");
         assert_eq!(view.mode, crate::MatchMode::Custom);
@@ -455,7 +501,7 @@ mod tests {
                 Timestamp::from_secs(1),
             )
             .expect("验证数据");
-        let view = load_view(&store, MatchId(9_000_002))
+        let view = load_view(&store, MatchId(9_000_002), &Default::default())
             .expect("验证数据")
             .expect("验证数据");
         assert_eq!(view.mode, crate::MatchMode::Pve);
@@ -482,7 +528,9 @@ mod tests {
                 Timestamp::from_secs(2000),
             )
             .expect("缓存");
-        let view = load_view(&store, MatchId(1)).expect("解析").expect("战报");
+        let view = load_view(&store, MatchId(1), &Default::default())
+            .expect("解析")
+            .expect("战报");
         let analysis = view.analysis.expect("多人战报");
         let units = &analysis.players[0].units;
         assert_eq!(units.len(), 2);
@@ -528,7 +576,9 @@ mod tests {
                 Timestamp::from_secs(10),
             )
             .expect("存战报");
-        let view = load_view(&store, MatchId(1)).expect("读").expect("有战报");
+        let view = load_view(&store, MatchId(1), &Default::default())
+            .expect("读")
+            .expect("有战报");
         assert_eq!(view.fetched_at, Timestamp::from_secs(10));
         assert_eq!(view.catalog_fetched_at, None);
         assert!(
@@ -539,8 +589,14 @@ mod tests {
         store
             .set_reference(UNITS_KEY, UNITS, Timestamp::from_secs(20))
             .expect("存目录");
-        let view = load_view(&store, MatchId(1)).expect("读").expect("有战报");
+        let view = load_view(&store, MatchId(1), &Default::default())
+            .expect("读")
+            .expect("有战报");
         assert_eq!(view.catalog_fetched_at, Some(Timestamp::from_secs(20)));
-        assert!(load_view(&store, MatchId(2)).expect("读").is_none());
+        assert!(
+            load_view(&store, MatchId(2), &Default::default())
+                .expect("读")
+                .is_none()
+        );
     }
 }

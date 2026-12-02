@@ -140,8 +140,14 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   const row = ref({ matchId: 123, report: { state: 'ready' } });
   let loads = 0;
   let finishDownload;
-  const report = component('ReportView', { useSnapshot: () => snapshot, commands: {
-    matchReport: async id => { loads++; return { analysis: { matchId: id } }; },
+  let finishOlderLoad;
+  const archivedReplay = shallowRef(null);
+  const report = component('ReportView', { useSnapshot: () => snapshot, archivedReplay, commands: {
+    matchReport: async id => {
+      loads++;
+      if (loads === 2) await new Promise(resolve => { finishOlderLoad = resolve; });
+      return { analysis: { matchId: id } };
+    },
     matchReplay: async () => null,
     downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
   } }, { '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
@@ -163,13 +169,23 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     await flush();
     assert.equal(loads, 2);
     assert.deepEqual(state.selectedRange, [60, 600]);
+    archivedReplay.value = { matchId: 123 };
+    await flush();
+    assert.equal(loads, 3);
+    assert.deepEqual(state.selectedRange, [60, 600]);
+    const viewWithReplay = state.view;
+    finishOlderLoad();
+    await flush();
+    assert.equal(state.view, viewWithReplay);
     const download = state.readReplay('download');
     row.value = { matchId: 124, report: { state: 'ready' } };
     await flush();
     finishDownload();
     await download;
+    archivedReplay.value = { matchId: 123 };
+    await flush();
     assert.equal(state.replay, null);
-    assert.equal(loads, 3);
+    assert.equal(loads, 4);
     assert.equal(state.selectedRange, null);
     assert.equal(state.expanded, null);
     assert.equal(state.view.analysis.matchId, 124);

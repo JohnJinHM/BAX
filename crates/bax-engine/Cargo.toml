@@ -13,6 +13,7 @@ bax-core.workspace = true
 bax-gamelog.workspace = true
 bax-store.workspace = true
 chrono.workspace = true
+quick-protobuf = "0.8.1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

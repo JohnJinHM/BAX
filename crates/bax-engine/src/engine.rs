@@ -751,7 +751,13 @@ impl Engine {
 
     /// 一场比赛的战后分析；还没有战报时为 `None`。
     pub async fn match_report(&self, id: MatchId) -> Result<Option<MatchReportView>, CommandError> {
-        self.read(move |store| postmatch::load_view(store, id))
+        let cache = self.store_path.with_file_name("replays");
+        let lifetimes = tokio::task::spawn_blocking(move || {
+            crate::replay::local_lifetimes(&cache, crate::replay::game_dir().as_deref(), id)
+        })
+        .await
+        .map_err(|err| CommandError::Rejected(err.to_string()))?;
+        self.read(move |store| postmatch::load_view(store, id, &lifetimes))
             .await
     }
 

@@ -191,7 +191,7 @@ fn class_damage_and_losses_follow_unit_records_and_original_spawner() {
     alive.damage_dealt = Some(-1.0);
     let mut refunded = unit("refunded", 3, 20);
     refunded.refunded = true;
-    refunded.death_time = Some(START + 120);
+    refunded.refund_time = Some(START + 120);
     refunded.damage_dealt = Some(25.25);
     let mut transferred = unit("transferred", 2, 30);
     transferred.death_time = Some(START + 150);
@@ -244,6 +244,45 @@ fn times_are_relative_to_the_start_and_bucketed_by_minute() {
     assert_eq!(p.last_spawn_secs, Some(125));
     assert_eq!(analysis.sorties[0].spawn_secs, 3);
     assert_eq!(analysis.sorties[0].death_secs, Some(95));
+}
+
+#[test]
+fn known_refunds_end_the_sortie_and_reverse_its_cost_without_a_loss() {
+    let mut known = unit("1", 3, -10);
+    known.refunded = true;
+    known.refund_time = Some(START + 125);
+    let mut unknown = unit("2", 3, 31);
+    unknown.refunded = true;
+    let mut reported = unit("3", 3, 65);
+    reported.refunded = true;
+    reported.refund_time = Some(START + 200);
+    let analysis = analyze(
+        &input(vec![player(1, Team::Alpha, vec![known, unknown, reported])]),
+        &catalog(),
+    );
+    assert_eq!(
+        analysis
+            .sorties
+            .iter()
+            .map(|s| (s.spawn_secs, s.refund_secs, s.death_secs))
+            .collect::<Vec<_>>(),
+        [
+            (0, Some(125), None),
+            (31, None, None),
+            (65, Some(200), None)
+        ]
+    );
+    let player = find(&analysis, 1);
+    assert_eq!(
+        (
+            player.refunded,
+            player.dead,
+            player.composition[0].loss_value
+        ),
+        (3, 0, 0)
+    );
+    assert_eq!(player.value_by_minute[..4], [300, 300, -300, -300]);
+    assert_eq!(analysis.teams[0].value_by_minute, player.value_by_minute);
 }
 
 #[test]
