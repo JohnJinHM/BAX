@@ -76,10 +76,10 @@ fn virtual_room_holds_split_roster_until_the_last_seat_and_ignores_seeks() {
     assert!(out.is_empty());
     parser.push_line(REPLAY_SEAT, &mut out);
     parser.publish_pending(&mut out);
-    assert_eq!(parser.replay().unwrap().players.len(), 1);
+    assert_eq!(parser.replay().expect("已解析回放").players.len(), 1);
     parser.push_line("ID: 12, Name: Wing, Team: Bravo", &mut out);
     parser.publish_pending(&mut out);
-    assert_eq!(parser.replay().unwrap().players.len(), 2);
+    assert_eq!(parser.replay().expect("已解析回放").players.len(), 2);
     parser.push_line("", &mut out);
     for line in record("Log: Scenario controller loaded").lines() {
         parser.push_line(line, &mut out);
@@ -118,7 +118,7 @@ fn replay_context_tracks_map_rosters_switches_and_return_to_hangar() {
         &mut live,
         record(VIRTUAL) + &record("Log: Start loading battle... map: Baltiisk") + &record(&players),
     );
-    let replay = parser.replay().unwrap().clone();
+    let replay = parser.replay().expect("已解析回放").clone();
     assert_eq!(replay.match_id, MatchId(9_000_001));
     assert_eq!(replay.map.as_deref(), Some("Baltiisk"));
     assert_eq!(replay.players.len(), 2);
@@ -134,8 +134,11 @@ fn replay_context_tracks_map_rosters_switches_and_return_to_hangar() {
         &mut live,
         record(&VIRTUAL.replace("9000001", "9000002")) + &record(&players),
     );
-    assert_eq!(parser.replay().unwrap().match_id, MatchId(9_000_002));
-    assert!(parser.replay().unwrap().map.is_none());
+    assert_eq!(
+        parser.replay().expect("已解析回放").match_id,
+        MatchId(9_000_002)
+    );
+    assert!(parser.replay().expect("已解析回放").map.is_none());
     feed(
         &mut parser,
         &mut live,
