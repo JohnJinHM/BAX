@@ -2,11 +2,12 @@
 import type { LoadoutStats } from "./LoadoutStats";
 import type { PlayerId } from "./PlayerId";
 import type { UnitClass } from "./UnitClass";
+import type { UnitMetrics } from "./UnitMetrics";
 
 /**
  * 一次出兵。
  */
-export type Sortie = { loadout: LoadoutStats | null, variantKey: string, unitName: string, thumbnail: string | null, 
+export type Sortie = { damage: number, metrics: UnitMetrics, loadout: LoadoutStats | null, variantKey: string, unitName: string, thumbnail: string | null, 
 /**
  * 出兵者。
  */

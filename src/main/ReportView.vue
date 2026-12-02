@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
 import type { EChartsCoreOption } from "echarts/core";
-import { computed, ref, useId, watch } from "vue";
+import { computed, ref, shallowRef, useId, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
+import type { DeploymentPlayer } from "./deployment-models";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
 import { archivedReplay, commands, errorText, useSnapshot } from "../shared/engine";
@@ -45,6 +46,7 @@ const loading = ref(false);
 const failure = ref<string | null>(null);
 const expanded = ref<number | null>(null);
 const requesting = ref(false);
+const compositionPlayers = shallowRef<DeploymentPlayer[]>([]);
 const selectedRange = ref<[number, number] | null>(null);
 
 const isCancelled = () => props.row?.report.state === "cancelled";
@@ -176,7 +178,7 @@ const extraReplayPlayers = computed(() => {
   return replay.value?.players.filter(p => p.id == null || !displayed.has(p.id)) ?? [];
 });
 
-function name(p: PlayerReport): string {
+function name(p: Pick<PlayerReport, "name" | "id">): string {
   return p.name ?? `ID ${p.id}`;
 }
 
@@ -221,7 +223,7 @@ const tooltipCommon = computed(() => ({
 }));
 
 /** 纵轴的玩家名：文字用正文颜色，前面一小块队伍颜色。 */
-function playerAxisLabel(rows: PlayerReport[]) {
+function playerAxisLabel(rows: DeploymentPlayer[]) {
   const c = colors.value;
   return {
     color: c.fg,
@@ -302,10 +304,10 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
 /** 每人的兵种构成。 */
 const visibleComposition = ref(compositionGroups.map(g => g.key));
 const compositionMetrics = {
-  value: { name: "出兵价值", hint: "累计每次出兵的估算成本，包含已回收单位。" },
-  damage: { name: "伤害", hint: "累计单位记录中的伤害，与下方单位明细一致，按出兵者归属。" },
+  value: { name: "出兵价值", hint: "累计所选出兵单位的估算成本。" },
+  damage: { name: "伤害", hint: "统计所选出兵单位整次存续期间的伤害。" },
   lossValue: { name: "损失价值", hint: "累计已阵亡且未回收单位的估算成本，按出兵者归属。" },
-  count: { name: "出兵次数", hint: "每次出兵分别计数，包含回收与重复返场。" },
+  count: { name: "出兵次数", hint: "每次出兵分别计数，重复返场单独计次。" },
 };
 const compositionMetric = ref<keyof typeof compositionMetrics>("value");
 const compositionOptions = Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name }));
@@ -320,7 +322,7 @@ function selectComposition(key: string) {
 const compositionOption = computed<EChartsCoreOption | null>(() => {
   const v = view.value;
   if (!v?.analysis) return null;
-  const rows = players.value;
+  const rows = compositionPlayers.value;
   const totals = rows.map((p) => p.composition.reduce((s, c) => s + c[compositionMetric.value], 0));
   const series = compositionGroups.map((group) => ({
     id: group.key,
@@ -364,7 +366,7 @@ const compositionOption = computed<EChartsCoreOption | null>(() => {
   };
 });
 
-const compositionHeight = computed(() => players.value.length * 26 + 46);
+const compositionHeight = computed(() => compositionPlayers.value.length * 26 + 46);
 
 function pendingText(row: HistoryRow | null | undefined): string {
   const r = row?.report;
@@ -491,16 +493,31 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </div>
       <EChart v-if="curveOption" :option="curveOption" :height="220" label="双方累计净出兵价值（实线）与损失价值（虚线）" />
 
-      <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" @range="(start, end) => selectedRange = [start, end]" />
+      <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder"
+        :team-label="teamLabel" :team-color="teamColor" @range="(start, end) => selectedRange = [start, end]" @scope="compositionPlayers = $event">
+        <section aria-label="兵种构成">
+          <div class="row composition-head">
+            <h3>兵种构成 <small v-if="selectedRange">{{ mmss(selectedRange[0] * 1000) }}–{{ mmss(selectedRange[1] * 1000) }}</small></h3>
+            <label>统计 <select v-model="compositionMetric">
+              <option v-for="metric in compositionOptions" :key="metric.value" :value="metric.value">{{ metric.label }}</option>
+            </select></label>
+            <button @click="visibleComposition = compositionGroups.map(g => g.key)">全选类型</button>
+            <button @click="visibleComposition = []">清空类型</button>
+          </div>
+          <p class="hint">按上方筛选和出兵时段归类。{{ compositionMetrics[compositionMetric].hint }}</p>
+          <ul class="composition-legend" aria-label="兵种类别，按条形图从左到右排列">
+            <li v-for="group in compositionGroups" :key="group.key">
+              <button :aria-pressed="visibleComposition.includes(group.key)" @click="toggleComposition(group.key)">
+                <i :style="{ background: group.color }" />{{ group.name }}
+              </button>
+            </li>
+          </ul>
+          <EChart v-if="compositionOption && compositionPlayers.length" animated-updates :option="compositionOption" :height="compositionHeight"
+            :label="'每名玩家各兵种的' + compositionMetrics[compositionMetric].name" @select="selectComposition" />
+          <p v-else class="hint">选择玩家查看兵种构成。</p>
+        </section>
+      </SortieExplorer>
       <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" />
-
-
-      <div class="row composition-head"><h3>兵种构成</h3><label>统计 <select v-model="compositionMetric"><option v-for="metric in compositionOptions" :key="metric.value" :value="metric.value">{{ metric.label }}</option></select></label><button @click="visibleComposition = compositionGroups.map(g => g.key)">全选类型</button><button @click="visibleComposition = []">清空类型</button></div>
-      <p class="hint">{{ compositionMetrics[compositionMetric].hint }}点击类型排除或恢复，点击柱条只看该类型。</p>
-      <ul class="composition-legend" aria-label="兵种类别，按条形图从左到右排列">
-        <li v-for="group in compositionGroups" :key="group.key"><button :aria-pressed="visibleComposition.includes(group.key)" @click="toggleComposition(group.key)"><i :style="{ background: group.color }" />{{ group.name }}</button></li>
-      </ul>
-      <EChart v-if="compositionOption" animated-updates :option="compositionOption" :height="compositionHeight" :label="`每名玩家各兵种的${compositionMetrics[compositionMetric].name}`" @select="selectComposition" />
 
       <h3>玩家</h3>
       <div class="table-scroll"><table>
@@ -612,6 +629,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
 .composition-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 12px 0 4px; list-style: none; color: var(--bax-fg); font-size: calc(12px * var(--bax-font-scale)); }
 .report h3 { color: var(--bax-fg); font-size: calc(14px * var(--bax-font-scale)); }
 .composition-head { margin-top: 20px; font-size: calc(12px * var(--bax-font-scale)); }
+.composition-head small { margin-left:6px; color:var(--bax-muted); font-weight:400; }
 .composition-head h3 { margin: 0 auto 0 0; }
 .composition-head label { display: flex; align-items: center; gap: 8px; }
 .composition-head select { background: var(--bax-surface-2); color: var(--bax-fg); border: 1px solid var(--bax-faint); padding: 4px; border-radius: var(--bax-radius-xs); }

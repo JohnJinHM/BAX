@@ -64,16 +64,34 @@ test('radars average each player-game rate and omit ineligible games', () => {
 test('model details merge variants without mutating source records or losing timing', async () => {
   const { deploymentModels } = await moduleFrom('deployment-models.ts');
   const first = {unitId:5,unitName:'Scout',variantKey:'one',count:2,kills:1,dead:1,refunded:0,
-    deployedScore:80,value:80,damage:36.5,transferred:1,firstSpawnSecs:null,lastSpawnSecs:null,
+    deployedScore:80,lossValue:40,value:80,damage:36.5,transferred:1,firstSpawnSecs:null,lastSpawnSecs:null,
     metrics:{supply:17,buildings:1,airdropped:0}};
   const other = {...first, variantKey:'two',count:1,refunded:1,firstSpawnSecs:0,lastSpawnSecs:73};
   const rows = deploymentModels([first,other,{...other,unitName:'Scout B'}]);
   assert.equal(rows.size,2);
   const merged = [...rows.values()][0];
   assert.deepEqual([merged.count,merged.kills,merged.refunded,merged.deployedScore,merged.damage,merged.metrics.supply], [3,2,1,160,73,34]);
+  assert.equal(merged.lossValue,80);
   assert.equal(merged.firstSpawnSecs,0);
   assert.equal(merged.lastSpawnSecs,73);
   assert.equal(first.metrics.supply,17);
+});
+
+test('composition and deployment detail use the same scoped units, including untimed full-match rows', async () => {
+  const { scopeDeployments, deploymentModels } = await moduleFrom('deployment-models.ts');
+  const tank = {unitId:1, unitName:'Tank', class:'tank', count:2, deployedScore:100, lossValue:50, damage:7};
+  const players = [{id:1, units:[tank, {...tank,class:'other'}]}, {id:2, units:[]}];
+  const match = unit => unit.class === 'tank';
+  const whole = scopeDeployments(players, null, match);
+  assert.deepEqual(whole[0].composition, [{class:'tank', value:100, lossValue:50, damage:7, count:2}]);
+  const sortie = {player:1, class:'tank', unitId:1, unitName:'Tank', cost:50, kills:1, damage:2, refunded:false,
+    transferredTo:2, spawnSecs:30, deathSecs:80, metrics:{supply:10}};
+  const scoped = scopeDeployments(players, [sortie, {...sortie, refunded:true, damage:3}], match);
+  assert.deepEqual(scoped[0].composition, [{class:'tank', value:100, lossValue:50, damage:5, count:2}]);
+  assert.deepEqual(scoped[1].composition, []);
+  const [detail] = deploymentModels(scoped[0].units).values();
+  assert.deepEqual([detail.value, detail.refunded, detail.transferred, detail.damage, detail.metrics.supply], [50,1,2,5,20]);
+  assert.deepEqual(scopeDeployments(players, [], match)[0].units, []);
 });
 
 test('effectiveness uses calibrated ranges while preferences keep independent reference shares', () => {

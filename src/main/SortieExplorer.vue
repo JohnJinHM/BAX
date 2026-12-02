@@ -9,6 +9,7 @@ import type { Entry } from "./sortie-layout";
 import { keysInBox, selectionBox, selectKeys } from "./sortie-selection";
 import type { Point, SelectionBox, SelectionMark } from "./sortie-selection";
 import SortieTimeRange from "./SortieTimeRange.vue";
+import { scopeDeployments, type DeploymentPlayer } from "./deployment-models";
 import DeploymentTreemap from "./DeploymentTreemap.vue";
 import UnitIcon from "./UnitIcon.vue";
 import ReturnBadge from "./ReturnBadge.vue";
@@ -17,7 +18,7 @@ import { useSnapshot, errorText } from "../shared/engine";
 import { useSetting, saveSetting } from "../shared/settings";
 
 const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
-const emit = defineEmits<{ range: [start: number, end: number] }>();
+const emit = defineEmits<{ range: [start: number, end: number]; scope: [players: DeploymentPlayer[]] }>();
 const mode = ref<"tree" | "players" | "life">("life");
 const explorer = ref<HTMLElement | null>(null);
 const controls = ref<HTMLElement | null>(null);
@@ -27,11 +28,13 @@ function togglePlayer(id: number) {
   if (expandedPlayers.value.has(id)) expandedPlayers.value.delete(id);
   else expandedPlayers.value.add(id);
 }
+const lifeScale = ref(100);
+const lifeHeight = computed(() => Math.round(30 * lifeScale.value / 100));
 const team = ref("");
 const selectedPlayers = ref<(string | number)[]>([]);
 const selectedKinds = ref<(string | number)[]>(Object.keys(unitClassNames));
 const playerOptions = computed(() => props.players.filter(p => !team.value || p.team === team.value)
-  .map(p => ({ value: p.id, label: playerName(p.id) })));
+  .map(p => ({ value: p.id, label: playerName(p.id), group: p.team ? props.teamLabel(p.team) : "队伍未知" })));
 const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ value, label }));
 const query = ref("");
 const includeRefunded = ref(true);
@@ -51,7 +54,7 @@ const preferences = useSetting(useSnapshot(), "ui.sortie");
 const heightKey = computed(() => mode.value === "players" ? "playersHeight" : "height");
 const plotHeight = ref(400);
 const resizeError = ref("");
-watch(() => preferences.value[heightKey.value], (height) => { plotHeight.value = Number.isFinite(height) ? Math.max(240, Math.min(2400, height)) : (mode.value === "players" ? 400 : 600); }, { immediate: true });
+watch([heightKey, () => preferences.value[heightKey.value]], ([, height]) => { plotHeight.value = Number.isFinite(height) ? Math.max(240, Math.min(2400, height)) : (mode.value === "players" ? 400 : 600); }, { immediate: true });
 async function saveHeight() {
   try { await saveSetting(preferences.value, "ui.sortie", { [heightKey.value]: plotHeight.value }); resizeError.value = ""; }
   catch (error) { resizeError.value = errorText(error); }
@@ -85,13 +88,26 @@ const time = (seconds: number) => mmss(seconds * 1000);
 const scopeStart = start;
 const scopeEnd = end;
 const span = computed(() => Math.max(1, end.value - start.value));
+function matchesUnit(unit: Pick<Entry, "class" | "unitName">) {
+  return selectedKinds.value.includes(unit.class) && unit.unitName.toLowerCase().includes(query.value.trim().toLowerCase());
+}
 const filtered = computed(() => entries.value.filter((s) =>
   (!team.value || owners.value.get(s.player)?.team === team.value) &&
-  selectedPlayers.value.includes(s.player) && selectedKinds.value.includes(s.class) &&
-  (!query.value.trim() || s.unitName.toLowerCase().includes(query.value.trim().toLowerCase())) &&
+  selectedPlayers.value.includes(s.player) && matchesUnit(s) &&
   (includeRefunded.value || !s.refunded)));
 const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart.value, scopeEnd.value)));
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
+const wholeReport = computed(() => start.value === 0 && end.value === fullEnd.value && includeRefunded.value);
+const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
+watch(scopedPlayers, players => emit("scope", players), { immediate: true });
+const allExpanded = computed(() => visiblePlayers.value.length > 0 && visiblePlayers.value.every(p => expandedPlayers.value.has(p.id)));
+function toggleVisiblePlayers() {
+  const expand = !allExpanded.value;
+  for (const p of visiblePlayers.value) {
+    if (expand) expandedPlayers.value.add(p.id);
+    else expandedPlayers.value.delete(p.id);
+  }
+}
 const detail = computed(() => entries.value.filter((s) => selectedSet.value.has(s.key)));
 const ticks = computed(() => Array.from({ length: 5 }, (_, i) => start.value + span.value * i / 4));
 const summaries = computed(() => props.teams.map((t) => {
@@ -122,11 +138,12 @@ const rows = computed(() => visiblePlayers.value.filter(() => filtered.value.len
     const x = Math.max(0, (c.start - start.value) / span.value * plotWidth.value);
     const lifeWidth = ((unitEnd(first) ?? first.spawnSecs) - Math.max(start.value, c.start)) / span.value * plotWidth.value;
     const desiredWidth = mode.value === "life" ? lifeWidth : minimum;
-    const height = mode.value === "life" ? 30 : Math.ceil(tiles.length / columns) * (compact ? 24 : 32) + (compact ? 4 : 6);
+    const height = mode.value === "life" ? lifeHeight.value : Math.ceil(tiles.length / columns) * (compact ? 24 : 32) + (compact ? 4 : 6);
     return { ...c, ...fitMark(x, desiredWidth, plotWidth.value, minimum), iconWidth, tiles, columns, height };
   }));
   const laneHeights: number[] = [];
-  for (const mark of marks) laneHeights[mark.lane] = Math.max(laneHeights[mark.lane] ?? 0, mark.height + 6);
+  const gap = mode.value === "life" ? Math.round(6 * lifeScale.value / 100) : 6;
+  for (const mark of marks) laneHeights[mark.lane] = Math.max(laneHeights[mark.lane] ?? 0, mark.height + gap);
   const positioned = marks.map((mark) => ({ ...mark, top: 6 + laneHeights.slice(0, mark.lane).reduce((sum, height) => sum + height, 0) }));
   return { ...row, marks: positioned, height: Math.max(48, laneHeights.reduce((sum, height) => sum + height, 0) + 12) };
 }));
@@ -229,6 +246,7 @@ function title(units: Entry[]) {
   }).join("\n");
 }
 function selectFromTimeBar(units: Entry[], event: MouseEvent) {
+  if (mode.value === "tree") mode.value = "life";
   select(units, event);
   for (const unit of units) {
     if (selectedSet.value.has(unit.key)) expandedPlayers.value.add(unit.player);
@@ -254,7 +272,7 @@ watch(fullEnd, (next, previous) => {
   if (start.value > end.value) start.value = end.value;
 });
 watch([scopeStart, scopeEnd], () => emit("range", scopeStart.value, scopeEnd.value), { immediate: true });
-watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; });
+watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; }, { flush: "sync" });
 watch(mode, async () => {
   // 在切换内容高度之前，判断工具栏是否已经吸顶。
   const pinned = explorer.value && controls.value &&
@@ -268,14 +286,13 @@ watch(mode, async () => {
 <template>
   <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" aria-label="出兵分析">
     <div ref="controls" class="explorer-controls">
-    <div class="heading"><h3>出兵分析</h3><span v-if="mode !== 'tree'" class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
+    <div class="heading"><h3>出兵分析</h3><span class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
     <div class="modes" role="group" aria-label="分析视图">
       <button v-for="item in ([['life', '存续时间'], ['players', '出兵批次'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
     </div>
-    <template v-if="mode !== 'tree'">
     <div class="filters">
       <label>队伍<select v-model="team" class="dropdown-trigger"><option value="">双方队伍</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
-      <CheckFilter v-model="selectedPlayers" label="玩家" :options="playerOptions" />
+      <CheckFilter v-model="selectedPlayers" label="玩家" :options="playerOptions" allow-solo />
       <CheckFilter v-model="selectedKinds" label="兵种" :options="kindOptions" />
       <label class="search">单位<input v-model="query" type="search" placeholder="搜索单位名称" /></label>
       <label class="check"><input v-model="includeRefunded" type="checkbox" />包含回收</label>
@@ -283,7 +300,7 @@ watch(mode, async () => {
     </div>
 
       <div class="toolbar">
-        <button :disabled="span <= 15" @click="zoom(0.5)">放大</button><button :disabled="span >= fullEnd" @click="zoom(2)">缩小</button>
+        <button :disabled="span <= 15" @click="zoom(0.5)">时间放大</button><button :disabled="span >= fullEnd" @click="zoom(2)">时间缩小</button>
         <button :disabled="start === 0" @click="pan(-1)">前移</button><button :disabled="end === fullEnd" @click="pan(1)">后移</button>
         <button @click="setRange(0, fullEnd)">全局</button>
         <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
@@ -291,12 +308,18 @@ watch(mode, async () => {
       <SortieTimeRange :entries="filtered" :duration="fullEnd" :start="start" :end="end" :selected="selectedSet"
         @range="setRange" @select="selectFromTimeBar" />
 
+      <div v-if="mode === 'life'" class="life-controls">
+        <label>纵向缩放 <input v-model.number="lifeScale" type="range" min="80" max="180" step="10" />
+          <output>{{ lifeScale }}%</output></label>
+        <button type="button" :disabled="!rows.length" @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
+      </div>
       <p v-if="mode === 'life'" class="selection-help muted">空白处拖动框选；Shift + 点击增减选择，Shift + 框选追加。Esc 取消框选。</p>
-      <div class="axis" :style="{ width: `${plotWidth}px` }"><span v-for="(tick, i) in ticks" :key="i">{{ time(tick) }}</span></div>
-    </template>
+      <div v-if="mode !== 'tree'" class="axis" :style="{ width: `${plotWidth}px` }"><span v-for="(tick, i) in ticks" :key="i">{{ time(tick) }}</span></div>
     </div>
-    <DeploymentTreemap v-if="mode === 'tree'" :players="players" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
-    <template v-else>
+    <KeepAlive>
+      <DeploymentTreemap v-if="mode === 'tree'" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
+    </KeepAlive>
+    <template v-if="mode !== 'tree'">
     <div ref="plot" class="plot" :style="{ maxHeight: `${plotHeight}px` }" @scroll="moveSelection()">
         <div :key="mode" ref="selectionSurface" class="plot-content" :class="{ selecting: box }" :tabindex="mode === 'life' ? 0 : undefined" :aria-label="mode === 'life' ? '存续时间单位选择' : undefined" @pointerdown="beginSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="closeSelection(true)" @lostpointercapture="closeSelection(true)" @keydown="escapeSelection">
         <div v-for="row in rows" :key="row.player.id" class="timeline-row">
@@ -367,6 +390,7 @@ watch(mode, async () => {
       </section>
     </div>
     </template>
+    <slot />
   </section>
 </template>
 
@@ -394,6 +418,10 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .plot-content:focus-visible { outline: 1px solid var(--bax-accent); outline-offset: -1px; }
 .plot-content.selecting { user-select: none; cursor: crosshair; }
 .selection-box { position: absolute; z-index: 3; pointer-events: none; border: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); }
+.life-controls { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.life-controls label { display:flex; flex-direction:row; align-items:center; gap:8px; }
+.life-controls input { width:clamp(72px, 12vw, 130px); accent-color:var(--bax-accent); }
+.life-controls output { min-width:4ch; }
 .selection-help { margin: 8px 0; }
 .detail { display: flex; flex-direction: column; min-height: 0; }
 .detail-list { flex: 1 1 0; contain: size; min-height: 0; overflow: auto; margin-top: 8px; scrollbar-color: var(--bax-faint) var(--bax-surface); }
@@ -420,8 +448,8 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .sortie-times { font-variant-numeric: tabular-nums; }
 .mark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.mark b { margin-left: auto; flex-shrink: 0; }
 .mark.batch { color: var(--bax-glyph); }.mark.life { border-bottom: 2px solid var(--team-color); }.mark.selected { outline: 2px solid var(--bax-accent); outline-offset: 1px; }
-.mark-visual { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 24px; min-width: 0; }
-.mark-visual :deep(.unit-icon) { width: 44px; height: 24px; object-fit: contain; flex-shrink: 0; }
+.mark-visual { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 100%; min-width: 0; }
+.mark-visual :deep(.unit-icon) { width: 44px; height: 100%; object-fit: contain; flex-shrink: 0; }
 .mark .refund-corner { position: absolute; right: 1px; bottom: 1px; width: 10px; height: 10px; pointer-events: none; }
 .symbol-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 18px; font-size: calc(12px * var(--bax-font-scale)); color: var(--bax-soft); }
 .symbol-legend > span { display: inline-flex; align-items: center; gap: 6px; }

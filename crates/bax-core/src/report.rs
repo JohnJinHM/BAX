@@ -358,6 +358,7 @@ pub struct ClassShare {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct UnitRow {
+    pub loss_value: i64,
     pub metrics: UnitMetrics,
     pub transferred: u32,
     pub last_spawn_secs: Option<i64>,
@@ -383,6 +384,8 @@ pub struct UnitRow {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Sortie {
+    pub damage: f64,
+    pub metrics: UnitMetrics,
     pub loadout: Option<LoadoutStats>,
     pub variant_key: String,
     pub unit_name: String,
@@ -570,11 +573,15 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             entry.count += 1;
             entry.value += cost;
             entry.damage += damage;
-            if u.death_time.is_some() && !u.refunded {
-                entry.loss_value += cost;
-            }
+            let loss = if u.death_time.is_some() && !u.refunded {
+                cost
+            } else {
+                0
+            };
+            entry.loss_value += loss;
 
             let row = units.entry(variant_key.clone()).or_insert(UnitRow {
+                loss_value: 0,
                 metrics: UnitMetrics::default(),
                 transferred: 0,
                 last_spawn_secs: None,
@@ -592,6 +599,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
                 value: 0,
                 first_spawn_secs: None,
             });
+            row.loss_value += loss;
             row.deployed_score += cost;
             row.metrics += &u.metrics;
             row.transferred += u32::from(transferred_to.is_some());
@@ -609,6 +617,8 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
 
             if let Some(spawn_secs) = spawn_secs {
                 sorties.push(Sortie {
+                    damage,
+                    metrics: u.metrics.clone(),
                     loadout: u.loadout,
                     configuration: u
                         .appearance

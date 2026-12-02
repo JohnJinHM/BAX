@@ -5,7 +5,7 @@ import type { UnitMetrics } from "./UnitMetrics";
 /**
  * 某名玩家出过的一种单位。
  */
-export type UnitRow = { metrics: UnitMetrics, transferred: number, lastSpawnSecs: number | null, 
+export type UnitRow = { lossValue: number, metrics: UnitMetrics, transferred: number, lastSpawnSecs: number | null, 
 /**
  * 含回收的累计估算出兵分数。
  */

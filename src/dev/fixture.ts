@@ -310,6 +310,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       const endSecs = dies ? Math.min(durationSecs, spawnSecs + Math.floor(rand() * 600)) : null;
       const cost = Math.round(u.cost * (1.1 + rand() * 0.4));
       const refunded = u.cls === "jet" && rand() < 0.4;
+      const kills = dies ? Math.floor(rand() * 3) : Math.floor(rand() * 6);
       own.push({
         player: p.id,
         unitId: u.id,
@@ -325,7 +326,9 @@ export function fixtureReport(id: number): MatchReportView | null {
         refunded,
         airdropped: k % 9 === 0,
         transferredTo: index === 3 && k === 7 ? players[2].id : null,
-        kills: dies ? Math.floor(rand() * 3) : Math.floor(rand() * 6),
+        kills, damage: kills * 180 + 40,
+        metrics: { buildings: 0, damageReceived: refunded || endSecs == null ? 8 : 150, friendlyDamageDealt: 0,
+          friendlyDamageReceived: 0, selfDamage: 0, selfDestroyed: 0, supply: u.id % 31 + 7, airdropped: Number(k % 9 === 0) },
       });
     }
     sorties.push(...own);
@@ -341,7 +344,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       const c = comp.get(s.class) ?? { count: 0, value: 0, damage: 0, lossValue: 0 };
       c.count++;
       c.value += s.cost;
-      c.damage += s.kills * 180 + 40;
+      c.damage += s.damage;
       if (s.deathSecs != null && !s.refunded) c.lossValue += s.cost;
       comp.set(s.class, c);
       const r = units.get(s.unitId) ?? {
@@ -355,11 +358,12 @@ export function fixtureReport(id: number): MatchReportView | null {
         damage: 0,
         value: 0,
         metrics: { buildings:0, damageReceived:0, friendlyDamageDealt:0, friendlyDamageReceived:0, selfDamage:0, selfDestroyed:0, supply:0, airdropped:0 },
-        transferred:0, lastSpawnSecs:s.spawnSecs, deployedScore:0,
+        transferred:0, lastSpawnSecs:s.spawnSecs, deployedScore:0, lossValue:0,
         firstSpawnSecs: s.spawnSecs,
       };
       r.count++;
       r.deployedScore += s.cost;
+      if (!s.refunded && s.deathSecs != null) r.lossValue += s.cost;
       r.metrics.supply += s.unitId%31+7;
       r.metrics.damageReceived += s.deathSecs == null ? 8 : 150;
       r.metrics.airdropped += Number(s.airdropped);
@@ -368,7 +372,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       r.refunded += s.refunded ? 1 : 0;
       r.dead += s.deathSecs != null ? 1 : 0;
       r.kills += s.kills;
-      r.damage += s.kills * 180 + 40;
+      r.damage += s.damage;
       r.value += v;
       r.firstSpawnSecs = Math.min(r.firstSpawnSecs ?? s.spawnSecs, s.spawnSecs);
       units.set(s.unitId, r);

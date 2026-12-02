@@ -131,7 +131,10 @@ function animate(el: Element, entering: boolean, done: () => void) {
           <template v-else>
             <p v-if="weighted.every(g => !g.value)" class="empty">{{ unit === "kg" ? "暂无补给消耗记录" : "暂无可绘制的出兵分数" }}</p>
             <div v-for="g in layout" :key="g.item.key" class="group" :style="{ ...style(g.rect), '--team':g.item.color }">
-              <strong v-if="g.item.label" class="group-name" :style="{height:g.top+'px'}"><span>{{ g.item.label }}</span><span v-if="teamView" class="group-total">{{ count(g.item.total ?? g.item.value) }} {{ unit }}</span></strong>
+              <strong v-if="g.item.label" class="group-name" :style="{height:g.top+'px'}" :title="g.item.label">
+                <span>{{ g.item.label }}</span>
+                <span v-if="teamView || (g.item.total != null && g.rect.width >= 120)" class="group-total">{{ count(g.item.total ?? g.item.value) }} {{ unit }}</span>
+              </strong>
               <div class="tiles" :style="{top:g.top+'px'}">
                 <button v-for="({item,rect},index) in g.tiles" :key="item.key" type="button" class="tile"
                   :class="{small:rect.width < 108 || rect.height < 70, tiny:rect.width < 56 || rect.height < 42}"
@@ -149,7 +152,7 @@ function animate(el: Element, entering: boolean, done: () => void) {
     <details v-if="!detail && groups.some(g => g.tiles.length)" :key="viewKey">
       <summary>查看全部数值</summary>
       <div v-for="g in groups" :key="g.key" class="values">
-        <strong v-if="g.label">{{ g.label }}<template v-if="teamView"> · {{ count(g.total ?? g.tiles.reduce((n,t) => n+t.value,0)) }} {{ unit }}</template></strong>
+        <strong v-if="g.label">{{ g.label }}<template v-if="teamView || g.total != null"> · {{ count(g.total ?? g.tiles.reduce((n,t) => n+t.value,0)) }} {{ unit }}</template></strong>
         <button v-for="t in g.tiles" :key="t.key" type="button" class="value-row" @click="choose(g.key,t.key,$event)">
           <span><UnitIcon v-if="t.icon" v-bind="t.icon" />{{ t.label }}</span>
           <b>{{ count(t.value) }} {{ unit }}</b><small v-if="t.share">{{ t.share }}</small>

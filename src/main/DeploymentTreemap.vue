@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { PlayerReport } from "../shared/bindings/PlayerReport";
+import { computed, ref, watch } from "vue";
+import type { UnitClass } from "../shared/bindings/UnitClass";
 import type { Team } from "../shared/bindings/Team";
 import type { TreeGroup } from "./treemap-layout";
-import { count, mmss, unitClassNames } from "../shared/format";
-import { deploymentModels } from "./deployment-models";
+import { compositionGroups, count, mmss, unitClassNames } from "../shared/format";
+import { deploymentModels, type DeploymentPlayer } from "./deployment-models";
 import AnalysisTreemap from "./AnalysisTreemap.vue";
 import TreemapUnitDetail from "./TreemapUnitDetail.vue";
 
-const props = defineProps<{ players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
+const props = defineProps<{ players: DeploymentPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
+const grouping = ref<"team" | "class">("team");
+const selectedClass = ref<UnitClass>();
 const selectedTeam = ref<Team | null>();
 const playerId = ref<number>();
 const unitKey = ref<string>();
 const player = computed(() => props.players.find(p => p.id === playerId.value));
-const models = computed(() => deploymentModels(player.value?.units ?? []));
+const models = computed(() => deploymentModels((player.value?.units ?? [])
+  .filter(unit => !selectedClass.value || unit.class === selectedClass.value)));
 const model = computed(() => unitKey.value ? models.value.get(unitKey.value) : undefined);
-const playerName = (p: PlayerReport) => p.name ?? "ID " + p.id;
+const playerName = (p: DeploymentPlayer) => p.name ?? "ID " + p.id;
 const teamName = (t: Team | null) => t ? props.teamLabel(t) : "队伍未知";
 const groups = computed<TreeGroup[]>(() => {
   if (player.value) {
@@ -23,6 +26,18 @@ const groups = computed<TreeGroup[]>(() => {
     return [{key:String(p.id),color:props.teamColor(p.team),tiles:[...models.value].map(([key,u]) => ({
       key,label:u.unitName,value:u.deployedScore,icon:{id:u.unitId,name:u.unitName,kind:u.class,thumbnail:u.thumbnail},
     }))}];
+  }
+  if (grouping.value === "class") {
+    return compositionGroups.flatMap(group => group.classes
+      .filter(kind => !selectedClass.value || selectedClass.value === kind)
+      .map(kind => {
+        const tiles = props.players.flatMap(p => {
+          const share = p.composition.find(c => c.class === kind);
+          return share ? [{ key: String(p.id), label: playerName(p), color: props.teamColor(p.team), value: share.value }] : [];
+        });
+        return { key: kind, label: unitClassNames[kind], color: group.color, tiles,
+          total: tiles.reduce((sum, tile) => sum + tile.value, 0) };
+      })).filter(group => group.tiles.length);
   }
   const teams = selectedTeam.value !== undefined ? [selectedTeam.value]
     : props.players.some(p => p.team == null) ? [...props.teams,null] : props.teams;
@@ -34,7 +49,8 @@ const groups = computed<TreeGroup[]>(() => {
   }));
 });
 const path = computed(() => {
-  const parts = ["全场"];
+  const parts = ["当前筛选"];
+  if (selectedClass.value) parts.push(unitClassNames[selectedClass.value]);
   if (selectedTeam.value !== undefined) parts.push(teamName(selectedTeam.value));
   if (player.value) parts.push(playerName(player.value));
   if (model.value) parts.push(model.value.unitName);
@@ -51,32 +67,52 @@ const extra = computed(() => {
     {label:"首次出兵",value:time(u.firstSpawnSecs)}, {label:"末次出兵",value:time(u.lastSpawnSecs)},
   ];
 });
-function choose(_:string, key:string) {
+function choose(group:string, key:string) {
   if (player.value) unitKey.value = key;
   else {
     playerId.value = Number(key);
-    selectedTeam.value = props.players.find(p => p.id === playerId.value)?.team ?? null;
+    if (grouping.value === "class") selectedClass.value = group as UnitClass;
+    else selectedTeam.value = props.players.find(p => p.id === playerId.value)?.team ?? null;
     unitKey.value = undefined;
   }
 }
 function navigate(depth: number) {
   if (depth < 3) unitKey.value = undefined;
   if (depth < 2) playerId.value = undefined;
-  if (depth < 1) selectedTeam.value = undefined;
+  if (depth < 1) {
+    selectedTeam.value = undefined;
+    selectedClass.value = undefined;
+  }
 }
+watch(grouping, () => navigate(0), { flush: "sync" });
+// Scope changes can remove the focused player or model while the user is drilled in.
+watch(() => props.players, () => {
+  if (!props.players.length || (playerId.value != null && !player.value) ||
+    (selectedClass.value && !props.players.some(p => p.composition.some(c => c.class === selectedClass.value))) ||
+    (selectedTeam.value !== undefined && !props.players.some(p => p.team === selectedTeam.value))) navigate(0);
+  else if (unitKey.value && !model.value) unitKey.value = undefined;
+});
 </script>
 <template>
   <div class="drill">
-    <AnalysisTreemap :groups="groups" unit="分" label="出兵分数矩形树图" :path="path" :team-view="!player"
-      :view-key="JSON.stringify([selectedTeam,player?.id,unitKey,path.length])" :detail="!!model" @choose="choose" @navigate="navigate">
+    <div class="grouping" role="group" aria-label="出兵分布归类">
+      <span>归类</span>
+      <button type="button" :aria-pressed="grouping === 'team'" @click="grouping = 'team'">按队伍</button>
+      <button type="button" :aria-pressed="grouping === 'class'" @click="grouping = 'class'">按单位类型</button>
+    </div>
+    <AnalysisTreemap :groups="groups" unit="分" label="出兵分数矩形树图" :path="path" :team-view="!player && grouping === 'team'"
+      :view-key="JSON.stringify([grouping,selectedClass,selectedTeam,player?.id,unitKey,path.length])" :detail="!!model" @choose="choose" @navigate="navigate">
       <template #total>{{ count(points) }} 分</template>
       <template #detail><TreemapUnitDetail v-if="player && model" :name="model.unitName" :color="teamColor(player.team)"
         :icon="{id:model.unitId,name:model.unitName,kind:model.class,thumbnail:model.thumbnail}" :activity="model"
         :scope="playerName(player)+' · '+unitClassNames[model.class]+' · 按原出兵者统计'" :extra="extra" /></template>
     </AnalysisTreemap>
-    <p v-if="!model">面积按累计估算出兵分数计算，含回收架次。{{ player ? "选择型号查看单位详情。" : "选择玩家查看单位型号。" }}</p>
+    <p v-if="!model">面积按所选玩家和时段的估算出兵分数计算。{{ player ? "选择型号查看单位详情。" : "选择玩家查看单位型号。" }}</p>
   </div>
 </template>
 <style scoped>
+.grouping { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.grouping span { color:var(--bax-muted); }
+.grouping button[aria-pressed=true] { border-color:var(--bax-accent); background:var(--bax-selected-bg); }
 p {font-size:calc(12px * var(--bax-font-scale));color:var(--bax-muted);}
 </style>
