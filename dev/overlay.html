@@ -23,9 +23,10 @@
       <button data-stage="ended">模拟比赛结束</button>
       <button data-stage="exited">模拟退出房间</button>
       <button id="sequence">重放开局名单</button>
+      <button id="battle">重放战况</button>
     </div>
     <script type="module">
-      import { installMock, previewOverlayStage, previewRosterSequence } from "/src/dev/mock.ts";
+      import { installMock, previewBattleSequence, previewOverlayStage, previewRosterSequence } from "/src/dev/mock.ts";
       const params = new URLSearchParams(location.search);
       installMock({ locked: params.has("locked"), collapsed: params.has("collapsed") });
       await import("/src/overlay/main.ts");
@@ -35,7 +36,10 @@
           button.addEventListener("click", () => previewOverlayStage(button.dataset.stage));
         });
         document.querySelector("#sequence").addEventListener("click", () => previewRosterSequence());
+        document.querySelector("#battle").addEventListener("click", () => previewBattleSequence());
       }
+      // ?battle 载入后自动重放一段战况；?battle=4 四倍速
+      if (params.has("battle")) window.setTimeout(() => previewBattleSequence(Number(params.get("battle")) || 1), 600);
       // ?sequence 载入后自动重放一次；?sequence=2 两倍速
       if (params.has("sequence")) window.setTimeout(() => previewRosterSequence(Number(params.get("sequence")) || 1), 600);
     </script>

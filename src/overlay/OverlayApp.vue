@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { overlayTooltipKey } from "../shared/overlay-tooltip";
 import ReplayRoster from "./ReplayRoster.vue";
+import BattleStrip from "./BattleStrip.vue";
+import { useBattle, type BattleStatus } from "../shared/battle";
 import { overlayItems, rosterGroups, type RosterRow } from "../shared/roster";
 import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -243,6 +245,13 @@ watch([current, now, meter], () => {
 /** 滑出前计量条停在正中，出现时再滑向实际胜率。 */
 const barShare = computed(() => meter.value && (oddsShown.value || !expanded.value) ? meter.value.share : 0.5);
 
+// 对局进行中读到计分 HUD 时，战况条顶替胜率条；HUD 消失后换回来。
+const battle = useBattle();
+// 收起的过程中仍要有内容可画，所以留着最后一次的读数。
+const lastBattle = ref<BattleStatus | null>(null);
+watch(battle, (status) => { if (status) lastBattle.value = status; }, { immediate: true });
+const meterVisible = computed(() => !battle.value && (!expanded.value || oddsShown.value));
+
 const emptyText = computed(() => {
   const log = snapshot.value?.log;
   const state = logStatus(log);
@@ -467,14 +476,14 @@ watch(appearance, () => requestAnimationFrame(relayout));
         <template v-if="selfDelta != null"><span>本场 ELO</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
         <span v-else class="next">{{ result ? '本场没有 ELO 变化数据' : '比赛已结束 · 等待加分数据' }}</span>
       </div>
-      <TransitionGroup ref="roster" tag="ul" name="row" class="roster">
+      <TransitionGroup ref="roster" tag="ul" name="row" class="roster" :style="{ '--n': items.length }">
         <li
-          v-for="item in items"
+          v-for="(item, index) in items"
           :key="item.key"
           :data-key="item.key"
           class="row"
           :class="[item.kind, item.tone, item.kind === 'player' && item.player ? { self: item.player.isSelf, stale: item.player.profile && !item.player.profileCurrent } : null]"
-          :style="{ '--d': `${staggers.get(item.key) ?? 0}ms` }"
+          :style="{ '--d': `${staggers.get(item.key) ?? 0}ms`, '--i': index }"
           :title="item.kind === 'player' && item.player ? playerTitle(item.player) : undefined"
         ><div class="row-clip">
           <div v-if="item.kind === 'head'" class="row-body team-head">
@@ -526,7 +535,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </div></li>
       </TransitionGroup>
       </div></div>
-      <div v-if="meter" class="reveal meter-reveal" :class="{ visible: !expanded || oddsShown, dropping: meterDropping }" :aria-hidden="expanded && !oddsShown" :inert="expanded && !oddsShown"><div class="reveal-content">
+      <div v-if="meter" class="reveal meter-reveal" :class="{ visible: meterVisible, dropping: meterDropping }" :aria-hidden="!meterVisible" :inert="!meterVisible"><div class="reveal-content">
       <section class="meter" :title="meter.title">
         <div class="meter-head">
           <span class="side" :class="meter.left.tone">
@@ -552,7 +561,11 @@ watch(appearance, () => requestAnimationFrame(relayout));
       </div></div>
 
     </template>
-    <div v-else class="empty">{{ emptyText }}</div>
+    <div v-else-if="!battle" class="empty">{{ emptyText }}</div>
+
+    <div class="reveal battle-reveal" :class="{ visible: battle != null }" :aria-hidden="battle == null" :inert="battle == null"><div class="reveal-content">
+      <BattleStrip v-if="lastBattle" :status="lastBattle" :animations="appearance.animations" />
+    </div></div>
 
     <div v-if="failure || reportFailure" class="failure">{{ failure || reportFailure }}</div>
   </div>
@@ -595,8 +608,37 @@ watch(appearance, () => requestAnimationFrame(relayout));
 .reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--reveal-duration) var(--reveal-easing), opacity var(--reveal-duration) var(--reveal-easing); }
 .reveal.visible { grid-template-rows: 1fr; opacity: 1; }
 .reveal-content { min-height: 0; overflow: hidden; }
-.expand-chevron { transform-origin: center; transition: transform var(--reveal-duration) var(--reveal-easing); }
+.expand-chevron { transform-origin: center; transition: transform 460ms cubic-bezier(.34, 1.56, .64, 1); }
 .expand-chevron.expanded { transform: rotate(180deg); }
+
+/* 收起／展开名单：高度连续变化的同时，各行逐个错开——展开时自上而下从左侧滑入，
+   收起时自下而上向左滑出，然后高度才合上；分组标题下的细线随之画出、收回。 */
+.panel { --fold-step: 24ms; --fold-row: 380ms; }
+.panel.automatic-motion { --fold-step: 34ms; --fold-row: 520ms; }
+/* 展开：下沿跟着各行往下走，不是先弹开再填内容。收起：起步慢，让各行先滑出，再合上。 */
+.roster-reveal { transition: grid-template-rows 480ms cubic-bezier(.3, .7, .2, 1), opacity 320ms ease-out; }
+.roster-reveal:not(.visible) { transition: grid-template-rows 420ms cubic-bezier(.6, 0, .3, 1) 80ms, opacity 300ms ease-in 160ms; }
+.panel.automatic-motion .roster-reveal { transition-duration: 760ms, 520ms; }
+.panel.automatic-motion .roster-reveal:not(.visible) { transition-duration: 700ms, 480ms; }
+.roster-reveal .row-clip {
+  transition:
+    opacity calc(var(--fold-row) * .8) var(--reveal-easing) calc(var(--i, 0) * var(--fold-step) + 40ms),
+    transform var(--fold-row) var(--reveal-easing) calc(var(--i, 0) * var(--fold-step) + 40ms);
+}
+.roster-reveal:not(.visible) .row-clip {
+  opacity: 0;
+  transform: translateX(-18px);
+  transition-duration: 200ms, 240ms;
+  transition-delay: calc((var(--n, 1) - 1 - var(--i, 0)) * 12ms);
+}
+.roster-reveal .team-head::after {
+  transition: transform 520ms var(--reveal-easing) calc(var(--i, 0) * var(--fold-step) + 80ms);
+}
+.roster-reveal:not(.visible) .team-head::after {
+  transform: scaleX(0);
+  transition-duration: 200ms;
+  transition-delay: 0ms;
+}
 .result-summary { display: flex; align-items: baseline; gap: 10px; padding-top: 8px; }
 .result-delta { font-size: 23px; font-weight: 600; animation: result-arrive 450ms cubic-bezier(.16, 1, .3, 1); }
 .result-total { font-size: 11px; color: var(--bax-muted); }
@@ -823,7 +865,16 @@ header {
   gap: 8px;
   margin: 8px 0 2px;
   padding-bottom: 2px;
-  border-bottom: 1px solid var(--bax-border);
+  position: relative;
+}
+/* 标题下的细线单独画，收起展开时能从左向右画出来 */
+.team-head::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--bax-border)) 70%, var(--bax-border)), var(--bax-border) 45%);
+  transform-origin: left;
 }
 
 .team-title {

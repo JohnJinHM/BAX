@@ -93,6 +93,91 @@ export function previewRosterSequence(speed = 1) {
   at(listed + 1300, () => replace({ ...blank(205), team: "bravo", fetch: { state: "failed", kind: "notFound", retryAt: null } }));
 }
 
+/**
+ * 预览页重放一段虚构的战况：阶段一的最后两分半钟，随后进入阶段二，最后 HUD 消失。
+ * 计分规则按 src-tauri/src/battle/model.rs 重写了一遍，只供预览。`speed` 大于 1 时加快。
+ */
+export function previewBattleSequence(speed = 1) {
+  const step = (score: number, lead: number) => {
+    const held = Math.max(lead, 0);
+    const next = score < 200 * held ? score + held - Math.floor(score / 200)
+      : score > 200 * held ? score - (Math.ceil(score / 200) - held) : score;
+    return Math.min(600, Math.max(0, next));
+  };
+  const after = (score: number, lead: number, secs: number) => { for (let i = 0; i < secs; i++) score = step(score, lead); return score; };
+  const stars = (score: number) => Math.min(3, Math.floor(score / 200));
+  const change = (score: number, lead: number, within: number) => {
+    const before = stars(score);
+    for (let secs = 1; secs <= within; secs++) {
+      score = step(score, lead);
+      if (stars(score) !== before) return { secs, stars: stars(score) };
+    }
+    return null;
+  };
+  const killStars = (lead: number) => Math.max(-3, Math.min(3, Math.trunc(lead / 1000)));
+  const state = { remaining: 1950, own: { conquest: 150, destroyed: 5400, zones: 5 }, enemy: { conquest: 0, destroyed: 4680, zones: 4 } };
+  // 第几秒发生什么：击杀、丢点、踩点。
+  const script: Record<number, () => void> = {
+    6: () => { state.own.destroyed += 145; },
+    14: () => { state.enemy.destroyed += 260; },
+    24: () => { state.own.destroyed += 185; },
+    40: () => { state.enemy.destroyed += 95; },
+    58: () => { state.own.zones -= 1; },
+    66: () => { state.enemy.zones += 1; },
+    80: () => { state.own.destroyed += 330; },
+    96: () => { state.own.zones += 1; },
+    118: () => { state.enemy.zones -= 1; },
+  };
+  let second = 0;
+  const publish = () => {
+    const phaseRemaining = (state.remaining - 1) % 900 + 1;
+    const lead = state.own.zones - state.enemy.zones;
+    const killLead = state.own.destroyed - state.enemy.destroyed;
+    const net = killStars(killLead);
+    const side = (s: typeof state.own, l: number, kills: number) => ({
+      ...s, conquestStars: stars(s.conquest), conquestChange: change(s.conquest, l, phaseRemaining),
+      conquestStarsAtEnd: stars(after(s.conquest, l, phaseRemaining)), killStars: Math.max(0, killStars(kills)),
+    });
+    const own = side(state.own, lead, killLead);
+    const enemy = side(state.enemy, -lead, -killLead);
+    const alertWindow = phaseRemaining <= 120;
+    const endStars = (score: number, l: number) => stars(after(score, l, phaseRemaining));
+    const alerts: string[] = [];
+    if (alertWindow) {
+      if (killStars(killLead + 200) > net) alerts.push("getKills");
+      if (killStars(killLead - 200) < net) alerts.push("limitLosses");
+      if (endStars(state.enemy.conquest, -lead - 1) < enemy.conquestStarsAtEnd || endStars(state.own.conquest, lead + 1) > own.conquestStarsAtEnd) alerts.push("rushZone");
+      if (endStars(state.own.conquest, lead - 1) < own.conquestStarsAtEnd) alerts.push("holdZone");
+    }
+    let killNeed: number | null = null;
+    for (let x = 1; x <= 2000 && net < 3; x++) if (killStars(killLead + x) > net) { killNeed = x; break; }
+    let killSpare: number | null = null;
+    for (let x = 0; x < 2000 && net > -3 && killStars(killLead - x) === net; x++) killSpare = x;
+    void emit("bax://battle", {
+      phase: Math.min(2, Math.floor((2700 - state.remaining) / 900)) + 1, phaseRemaining, remaining: state.remaining,
+      own, enemy, killLead, killNeed, killSpare, alertWindow, alerts,
+    });
+  };
+  const tick = () => {
+    script[second]?.();
+    publish();
+    second++;
+    state.remaining--;
+    if (state.remaining % 900 === 0) {
+      // 阶段结算：占点分和击杀值清零
+      state.own.conquest = state.enemy.conquest = 0;
+      state.own.destroyed = state.enemy.destroyed = 0;
+    } else {
+      const lead = state.own.zones - state.enemy.zones;
+      state.own.conquest = step(state.own.conquest, lead);
+      state.enemy.conquest = step(state.enemy.conquest, -lead);
+    }
+    if (second < 175) window.setTimeout(tick, 1000 / speed);
+    else window.setTimeout(() => void emit("bax://battle", null), 3000 / speed);
+  };
+  tick();
+}
+
 export function installMock(options: { locked?: boolean; collapsed?: boolean } = {}) {
   mockWindows("main");
   const params = new URLSearchParams(location.search);

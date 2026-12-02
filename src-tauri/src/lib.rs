@@ -1,4 +1,5 @@
 mod app;
+mod battle;
 mod commands;
 #[cfg(windows)]
 pub mod game_watch;
