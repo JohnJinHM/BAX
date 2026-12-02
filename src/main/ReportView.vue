@@ -443,7 +443,6 @@ function pendingText(row: HistoryRow | null | undefined): string {
                           <span aria-hidden="true">{{ replayExpanded.has(p.id) ? '▾' : '▸' }}</span>
                         </button>
                         <a class="name" href="#" :title="name(p)" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
-                        <UnitPreferenceBadge :preference="preferences[p.id]" />
                         <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
                           :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="`ELO 变化 ${p.delta}`">{{ p.delta }}</span>
                       </div>

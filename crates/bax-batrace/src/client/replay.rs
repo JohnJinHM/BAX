@@ -59,25 +59,6 @@ impl BatraceClient {
         Ok(())
     }
 
-    /// 侧栏只确认公开 ZIP 是否已有文件，不下载正文。
-    pub async fn has_public_replay(&self, id: MatchId) -> bool {
-        if self.check_replay_available(id).await.is_err() {
-            return false;
-        }
-        self.http
-            .head(replay_url(id))
-            .send()
-            .await
-            .is_ok_and(|response| {
-                response.status() == reqwest::StatusCode::OK
-                    && response
-                        .headers()
-                        .get(reqwest::header::CONTENT_LENGTH)
-                        .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
-                        .is_none_or(|n| (1..=MAX_ARCHIVE_BYTES).contains(&n))
-            })
-    }
-
     pub async fn download_replay(
         &self,
         id: MatchId,

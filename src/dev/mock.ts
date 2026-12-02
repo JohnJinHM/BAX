@@ -282,7 +282,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         return null;
       case "has_match_replay": {
         const { id } = args as { id: number };
-        return replayFiles.has(id) || (params.has("localReplay") || params.has("onlineReplay")) && !!fixtureReport(id);
+        return replayFiles.has(id) || params.has("localReplay") && !!fixtureReport(id);
       }
       case "match_replay":
       case "download_replay":

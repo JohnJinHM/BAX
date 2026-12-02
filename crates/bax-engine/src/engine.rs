@@ -786,7 +786,6 @@ impl Engine {
 
     pub async fn has_match_replay(&self, id: MatchId) -> bool {
         matches!(self.match_replay(id).await, Ok(Some(_)))
-            || self.client.has_public_replay(id).await
     }
 
     pub async fn download_replay(&self, id: MatchId) -> Result<crate::replay::MatchReplay, String> {
