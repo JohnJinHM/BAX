@@ -198,6 +198,7 @@ pub fn run() {
             tray::create(handle)?;
             hotkeys::apply(handle, &ui);
             forward_snapshots(handle.clone(), snapshots);
+            crate::battle::start(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!());

@@ -327,6 +327,122 @@ pub fn beep(frequency: u32, duration_ms: u32) {
     }
 }
 
+/// 游戏窗口客户区顶部的一条画面：自上而下，每像素 BGRA 四字节。
+pub struct GameStrip {
+    pub width: usize,
+    pub height: usize,
+    /// 整个客户区的高度。
+    pub client_height: usize,
+    pub bgra: Vec<u8>,
+}
+
+/// 把游戏窗口自己的画面（不含盖在上面的其它窗口）顶部 `rows_per_1600` 行拷出来，行数按客户区高度折算。
+///
+/// 只向系统要窗口的画面，和截图工具一样，不读写游戏进程。游戏没开、最小化或拷贝失败时返回 `None`。
+pub fn capture_game_top(rows_per_1600: f32) -> Option<GameStrip> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
+    };
+    use windows_sys::Win32::Storage::Xps::PrintWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect};
+    // 只画客户区（PW_CLIENTONLY），并要求合成后的完整内容（PW_RENDERFULLCONTENT），否则 D3D 窗口是黑的。
+    const CLIENT_FULL_CONTENT: u32 = 0x1 | 0x2;
+
+    let class: Vec<u16> = "UnityWndClass".encode_utf16().chain([0]).collect();
+    let title: Vec<u16> = "BrokenArrow".encode_utf16().chain([0]).collect();
+    // SAFETY: 字符串以 NUL 结尾；每个 GDI 对象都在本函数内创建并释放，缓冲区大小与位图头一致。
+    unsafe {
+        let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
+        if hwnd.is_null() || IsIconic(hwnd) != 0 {
+            return None;
+        }
+        let mut client = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(hwnd, &mut client) == 0 || client.right < 640 || client.bottom < 360 {
+            return None;
+        }
+        let (width, client_height) = (client.right, client.bottom);
+        let rows =
+            ((rows_per_1600 * client_height as f32 / 1600.0).ceil() as i32).clamp(1, client_height);
+
+        let window_dc = GetDC(hwnd);
+        if window_dc.is_null() {
+            return None;
+        }
+        let full_dc = CreateCompatibleDC(window_dc);
+        let full_bitmap = CreateCompatibleBitmap(window_dc, width, client_height);
+        let strip_dc = CreateCompatibleDC(window_dc);
+        let strip_bitmap = CreateCompatibleBitmap(window_dc, width, rows);
+        let mut bgra = vec![0u8; width as usize * rows as usize * 4];
+        let mut copied = false;
+        if !full_dc.is_null()
+            && !full_bitmap.is_null()
+            && !strip_dc.is_null()
+            && !strip_bitmap.is_null()
+        {
+            let old_full = SelectObject(full_dc, full_bitmap);
+            let old_strip = SelectObject(strip_dc, strip_bitmap);
+            if PrintWindow(hwnd, full_dc, CLIENT_FULL_CONTENT) != 0
+                && BitBlt(strip_dc, 0, 0, width, rows, full_dc, 0, 0, SRCCOPY) != 0
+            {
+                // 位图被选入设备上下文时不能读，先换回去。
+                SelectObject(strip_dc, old_strip);
+                let mut info: BITMAPINFO = std::mem::zeroed();
+                info.bmiHeader = BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width,
+                    // 负的高度表示自上而下
+                    biHeight: -rows,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    biSizeImage: 0,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                };
+                copied = GetDIBits(
+                    strip_dc,
+                    strip_bitmap,
+                    0,
+                    rows as u32,
+                    bgra.as_mut_ptr().cast(),
+                    &mut info,
+                    DIB_RGB_COLORS,
+                ) == rows;
+            } else {
+                SelectObject(strip_dc, old_strip);
+            }
+            SelectObject(full_dc, old_full);
+        }
+        if !strip_bitmap.is_null() {
+            DeleteObject(strip_bitmap);
+        }
+        if !full_bitmap.is_null() {
+            DeleteObject(full_bitmap);
+        }
+        if !strip_dc.is_null() {
+            DeleteDC(strip_dc);
+        }
+        if !full_dc.is_null() {
+            DeleteDC(full_dc);
+        }
+        ReleaseDC(hwnd, window_dc);
+        copied.then_some(GameStrip {
+            width: width as usize,
+            height: rows as usize,
+            client_height: client_height as usize,
+            bgra,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

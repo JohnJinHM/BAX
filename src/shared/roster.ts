@@ -4,6 +4,7 @@ import type { Team } from './bindings/Team';
 
 import type { PlayerLabel } from './bindings/PlayerLabel';
 import type { BadgeProfile } from './bindings/BadgeProfile';
+import type { NameStatus } from './bindings/NameStatus';
 
 /** Starfall 的游戏账号；改名后仍按同一名玩家识别。 */
 export const authorPlayerId = 52102;
@@ -83,4 +84,47 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
   const rest = rows.filter(p => !assigned.has(p.id));
   if (rest.length) groups.push(group('waiting', '待分队', 'waiting', rest));
   return groups;
+}
+
+/** 悬浮窗名单的一项：队伍标题，或一名玩家。只有昵称、尚未查到账号的连接也占一行。 */
+export type OverlayItem =
+  | { kind: 'head'; key: string; tone: RosterGroup['tone']; group: RosterGroup; count: number }
+  | { kind: 'player'; key: string; tone: RosterGroup['tone']; name: string; player: RosterRow | null; pending: NameStatus | null };
+
+/**
+ * 把分组名单排成一个列表，供悬浮窗做进出场和换位动画。
+ *
+ * 同一名玩家从“只有昵称”到“查到账号”再到“正式分队”始终用同一个 key，
+ * 所以他的行不会重建，只会移动。key 取日志里的昵称；本场有重名时退回账号 ID。
+ */
+export function overlayItems(m: MatchView | null, groups: RosterGroup[]): OverlayItem[] {
+  if (!m) return [];
+  const nameKey = (name: string | null | undefined) => name?.trim().toLowerCase() || null;
+  const pending = m.rosterKnown || m.connection !== 'connected' || m.phase === 'ended'
+    ? [] : m.connectingNames.filter(name => m.pendingNames[name]);
+  const uses = new Map<string, number>();
+  for (const name of [...groups.flatMap(g => g.players.map(p => p.logName)), ...pending]) {
+    const k = nameKey(name);
+    if (k) uses.set(k, (uses.get(k) ?? 0) + 1);
+  }
+  const unique = (name: string | null | undefined) => {
+    const k = nameKey(name);
+    return k && uses.get(k) === 1 ? `row:${k}` : null;
+  };
+  // 待分队的行按连接顺序排：查到账号时行留在原位，不跳到别处。
+  const connected = new Map(m.connectingNames.map((name, i) => [nameKey(name), i]));
+  const order = (name: string | null | undefined) => connected.get(nameKey(name)) ?? Number.MAX_SAFE_INTEGER;
+  const blocks = pending.length && !groups.some(g => g.key === 'waiting')
+    ? [...groups, group('waiting', '待分队', 'waiting', [])] : groups;
+  return blocks.flatMap(g => {
+    const rows: OverlayItem[] = g.players.map(p => ({ kind: 'player', key: unique(p.logName) ?? p.key, tone: g.tone,
+      name: p.name, player: p, pending: null }));
+    if (g.key === 'waiting') {
+      rows.push(...pending.map((name): OverlayItem => ({ kind: 'player', key: unique(name) ?? `pending:${name}`,
+        tone: g.tone, name, player: null, pending: m.pendingNames[name]! })));
+      const logName = (item: OverlayItem) => item.kind === 'player' ? item.player?.logName ?? item.name : null;
+      rows.sort((a, b) => order(logName(a)) - order(logName(b)));
+    }
+    return [{ kind: 'head', key: `head:${g.key}`, tone: g.tone, group: g, count: rows.length }, ...rows];
+  });
 }
