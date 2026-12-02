@@ -412,7 +412,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
             :class="{ self: p.isSelf, stale: p.profile && !p.profileCurrent }"
             :title="playerTitle(p)"
           >
-            <span class="leading-preference"><UnitPreferenceBadge :preference="preferences[p.id]" /></span>
             <span class="elo num">{{ rating(beforeRating(p)) }}</span>
             <AnimatedNumber v-if="deltaFor(p.id) != null" class="rating-delta" :class="{ gain: deltaFor(p.id)! > 0, loss: deltaFor(p.id)! < 0 }" :value="deltaFor(p.id)" signed :enabled="appearance.animations" />
             <span v-else class="lv num">{{ p.displayLevel != null ? `Lv${p.displayLevel}` : "" }}</span>
@@ -421,6 +420,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="name">
               <span class="name-line">
                 <a class="nickname" :href="`https://dash.batrace.top/player/${p.id}`" target="_blank" rel="noopener noreferrer" :title="`${p.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(p.id))">{{ p.name }}</a>
+                <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <PlayerBadges page="overlay" :row="p" />
                 <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[p.id]" />
               </span>
@@ -747,10 +747,6 @@ li {
   padding: 1px 2px;
   border-radius: var(--bax-radius-xs);
 }
-
-.leading-preference { display:none; }
-.roster-reveal:has(.leading-preference > span) .team li { grid-template-columns: 17px 40px 38px 34px 32px minmax(0, 1fr) 12px; }
-.roster-reveal:has(.leading-preference > span) .leading-preference { display:grid; place-items:center; }
 
 li.self {
   background: var(--bax-self-bg);

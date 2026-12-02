@@ -145,8 +145,8 @@ function title(hit: PlayerHit): string {
             @click="openPlayer(hit.id)"
           >
             <div class="row-top">
-              <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
               <span class="name" :title="title(hit)">{{ title(hit) }}</span>
+              <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
               <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
               <MaggotRating v-if="shown(snapshot, 'sidebar', 'rating')" :rating="maggotRatings[hit.id]" />
               <span class="elo num">{{ rating(hit.rating) }}</span>

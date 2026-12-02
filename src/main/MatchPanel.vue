@@ -130,8 +130,8 @@ async function refresh() {
             <tr :class="{ self: p.isSelf }">
               <td class="left" :colspan="group.specHeading ? 1 : 2">
                 <div class="name-line">
-                  <UnitPreferenceBadge :preference="preferences[p.id]" />
                   <a class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
+                  <UnitPreferenceBadge :preference="preferences[p.id]" />
                   <PlayerBadges page="match" :row="p" />
                   <MaggotRating :rating="maggotRatings[p.id]" />
                 </div>

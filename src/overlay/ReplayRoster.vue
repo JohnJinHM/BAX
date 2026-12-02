@@ -44,8 +44,8 @@ const size = computed(() => {
         <div class="team-title">{{ g.title }} <small>{{ g.players.length }} 人</small></div>
         <ul>
           <li v-for="p in g.players" :key="p.id" :class="{ self: p.id === selfId }">
-            <span class="pref"><UnitPreferenceBadge :preference="preferences[p.id]" /></span>
             <a :href="`https://dash.batrace.top/player/${p.id}`" @click.prevent="$emit('player', p.id)">{{ p.name || ratings.get(p.id)?.name || `ID ${p.id}` }}</a>
+            <UnitPreferenceBadge :preference="preferences[p.id]" />
             <span class="specs"><SpecIcon v-for="spec in archived?.specs[p.id]" :key="spec.ids.join('-')" :id="spec.ids[0]!" :label="spec.name" /></span>
             <span v-if="hasRating" class="elo">{{ rating(ratings.get(p.id)?.oldRating) }}</span>
           </li>
@@ -64,8 +64,6 @@ const size = computed(() => {
 ul { list-style:none; padding:0; margin:2px 0 0; }
 li { display:flex; align-items:center; gap:4px; padding:2px; min-width:0; }
 .self { background:var(--bax-self-bg); box-shadow:inset 2px 0 0 var(--bax-self-edge); }
-.pref { display:none; }
-.replay-roster:has(.pref > span) .pref { display:grid; width:17px; flex:none; place-items:center; }
 a { color:inherit; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-decoration-color:var(--bax-faint); }
 .specs { display:flex; margin-left:auto; gap:2px; }
 .specs :deep(img) { width:18px; height:18px; }

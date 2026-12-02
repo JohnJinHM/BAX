@@ -150,9 +150,9 @@ const players = computed<PlayerReport[]>(() => {
   );
 });
 
-const scoreboard = computed(() => [...players.value].sort((a, b) =>
-  (b.destructionScore ?? -1) - (a.destructionScore ?? -1),
-));
+const scoreboard = computed(() => players.value
+  .map(p => ({ ...p, delta: view.value?.mode === "ranked" ? eloDelta(p) : "" }))
+  .sort((a, b) => (b.destructionScore ?? -1) - (a.destructionScore ?? -1)));
 
 function name(p: PlayerReport): string {
   return p.name ?? `ID ${p.id}`;
@@ -181,16 +181,6 @@ function eloDelta(p: PlayerReport): string {
   const d = Math.round(p.newRating - p.oldRating);
   return d > 0 ? `+${d}` : String(d);
 }
-
-const headerElo = computed(() => {
-  const report = view.value;
-  if (report?.matchId !== props.id || report.mode !== "ranked") return null;
-  if (props.perspectiveId == null && (report.selfTeam ?? props.row?.selfTeam) === "spectators") return null;
-  const id = props.perspectiveId ?? report.selfId ?? snapshot.value?.selfId;
-  const player = report.analysis?.players.find(p => p.id === id);
-  if (player?.oldRating == null || player.newRating == null || player.team === "spectators") return null;
-  return { before: player.oldRating, after: player.newRating, delta: eloDelta(player) };
-});
 
 // ------------------------------------------------------------ 图表
 
@@ -374,14 +364,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
   <section class="card report">
     <div class="row head">
       <h2>{{ previewMap ?? view?.map ?? row?.map ?? (view?.analysis?.mapId != null ? `地图 #${view.analysis.mapId}` : "战报") }}</h2>
-      <span class="report-id-row">
-        <span class="hint num">对局 ID {{ id }}</span>
-        <span v-if="headerElo" class="header-elo" role="group" :aria-label="perspectiveId != null ? '该玩家本场 ELO' : '本人本场 ELO'">
-          <span class="hint">ELO</span>
-          <strong class="num delta" :class="{ up: Number(headerElo.delta) > 0, down: Number(headerElo.delta) < 0 }">{{ headerElo.delta }}</strong>
-          <span class="hint num">{{ rating(headerElo.before) }} → {{ rating(headerElo.after) }}</span>
-        </span>
-      </span>
+      <span class="hint num">对局 ID {{ id }}</span>
       <HistoryLogToolbar :match-id="id" :player-preview="perspectiveId != null" :cancelled="row?.report.state === 'cancelled'" />
     </div>
     <p v-if="failure" class="error">{{ failure }}</p>
@@ -421,7 +404,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
             <table v-if="t.players" class="team-stats" :aria-label="`${teamLabel(team)}玩家战绩`">
               <thead>
                 <tr>
-                  <th scope="col" class="left">玩家</th>
+                  <th scope="col" class="left">{{ view.mode === 'ranked' ? '玩家 / ELO' : '玩家' }}</th>
                   <th scope="col">摧毁分</th>
                   <th scope="col">损失分</th>
                   <th scope="col" title="摧毁分 ÷ 损失分">K/D</th>
@@ -431,7 +414,12 @@ function pendingText(row: HistoryRow | null | undefined): string {
               <tbody>
                 <tr v-for="p in scoreboard.filter(p => p.team === team)" :key="p.id" :class="{ self: p.id === (perspectiveId ?? view.selfId) }">
                   <th scope="row" class="left">
-                    <a class="name" href="#" :title="name(p)" @click.prevent="openPlayer(p.id)">{{ name(p) }}</a>
+                    <span class="score-player">
+                      <a class="name" href="#" :title="name(p)" @click.prevent="openPlayer(p.id)">{{ name(p) }}</a>
+                      <UnitPreferenceBadge :preference="preferences[p.id]" />
+                      <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
+                        :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="`ELO 变化 ${p.delta}`">{{ p.delta }}</span>
+                    </span>
                   </th>
                   <td class="num">{{ count(p.destructionScore) }}</td>
                   <td class="num">{{ count(p.lossesScore) }}</td>
@@ -485,9 +473,9 @@ function pendingText(row: HistoryRow | null | undefined): string {
           <template v-for="p in players" :key="p.id">
             <tr class="player" tabindex="0" :aria-expanded="expanded === p.id" :aria-controls="`player-units-${p.id}`" :class="{ self: p.id === (perspectiveId ?? view.selfId), open: expanded === p.id }" @click="expanded = expanded === p.id ? null : p.id" @keydown.enter.self="expanded = expanded === p.id ? null : p.id" @keydown.space.self.prevent="expanded = expanded === p.id ? null : p.id">
               <td class="left">
-                <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <span class="swatch" :style="{ background: teamColor(p.team) }" />
                 <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <MaggotRating :rating="maggotRatings[p.id]" />
                 <span v-if="p.deserter" class="flag" title="游戏记录的离场">离场</span>
               </td>
@@ -584,9 +572,6 @@ function pendingText(row: HistoryRow | null | undefined): string {
   .teams { grid-template-columns: 1fr !important; }
 }
 
-.report-id-row { display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:calc(8px * var(--bax-density)); }
-.header-elo { display:inline-flex; align-items:baseline; gap:.45em; white-space:nowrap; }
-.header-elo .delta { font-size:calc(18px * var(--bax-font-scale)); line-height:1; }
 .head h2 {
   margin: 0;
 }
@@ -654,7 +639,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
 }
 
 .team-stats thead th:first-child {
-  width: 36%;
+  width: 42%;
 }
 
 .team-stats :is(th, td) {
@@ -670,8 +655,11 @@ function pendingText(row: HistoryRow | null | undefined): string {
   font: inherit;
 }
 
+.score-player { display:flex; align-items:center; gap:4px; min-width:0; }
+.score-player .delta { flex:none; font-weight:600; }
+
 .team-stats .name {
-  display: block;
+  min-width:0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
