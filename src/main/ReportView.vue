@@ -50,13 +50,13 @@ const compositionPlayers = shallowRef<DeploymentPlayer[]>([]);
 const selectedRange = ref<[number, number] | null>(null);
 
 const isCancelled = () => props.row?.report.state === "cancelled";
-const { replay, busy: replayBusy, error: replayError, read: readReplay, reveal: revealReplay, byPlayer: replayPlayers, targets } =
+const { replay, destructions, listLoading, listError, loadDestructions, busy: replayBusy, error: replayError, read: readReplay, reveal: revealReplay, byPlayer: replayPlayers, targets } =
   useMatchReplay(() => isCancelled() ? null : props.id);
 const replayPrefix = useId();
 const replayExpanded = ref(new Set<number>());
-watch(replay, () => replayExpanded.value.clear(), { flush: "sync" });
+watch(() => props.id, () => replayExpanded.value.clear(), { flush: "sync" });
 function toggleReplayPlayer(id: number) {
-  if (!replay.value) return;
+  if (!destructions.value) return;
   if (replayExpanded.value.has(id)) replayExpanded.value.delete(id);
   else replayExpanded.value.add(id);
 }
@@ -65,6 +65,7 @@ let loadRevision = 0;
 async function load() {
   const revision = ++loadRevision;
   if (isCancelled()) { view.value = null; loading.value = false; return; }
+  void loadDestructions();
   const id = props.id;
   loading.value = true;
   failure.value = null;
@@ -175,7 +176,7 @@ const scoreboard = computed(() => players.value
 
 const extraReplayPlayers = computed(() => {
   const displayed = new Set(players.value.filter(p => p.team === "alpha" || p.team === "bravo").map(p => p.id));
-  return replay.value?.players.filter(p => p.id == null || !displayed.has(p.id)) ?? [];
+  return destructions.value?.players.filter(p => p.id == null || !displayed.has(p.id)) ?? [];
 });
 
 function name(p: Pick<PlayerReport, "name" | "id">): string {
@@ -437,10 +438,10 @@ function pendingText(row: HistoryRow | null | undefined): string {
               </thead>
               <tbody>
                 <template v-for="p in scoreboard.filter(p => p.team === team)" :key="p.id">
-                  <tr :class="{ self: p.id === (perspectiveId ?? view.selfId), 'replay-player': replay }" @click="toggleReplayPlayer(p.id)">
+                  <tr :class="{ self: p.id === (perspectiveId ?? view.selfId), 'replay-player': destructions }" @click="toggleReplayPlayer(p.id)">
                     <th scope="row" class="left">
                       <div class="score-player">
-                        <button v-if="replay" type="button" class="disclose" :aria-label="`${name(p)}的单位摧毁明细`"
+                        <button v-if="destructions" type="button" class="disclose" :aria-label="`${name(p)}的单位摧毁明细`"
                           :aria-expanded="replayExpanded.has(p.id)" :aria-controls="`${replayPrefix}-${p.id}`" @click.stop="toggleReplayPlayer(p.id)">
                           <span aria-hidden="true">{{ replayExpanded.has(p.id) ? '▾' : '▸' }}</span>
                         </button>
@@ -467,7 +468,10 @@ function pendingText(row: HistoryRow | null | undefined): string {
     <section v-if="!isCancelled()" class="replay-panel" aria-label="对局回放">
       <div class="row">
         <h3>对局回放</h3>
-        <span v-if="replay" class="hint" :title="replay.path">已读取 · {{ replay.deathCount }} 条摧毁记录</span>
+        <span v-if="destructions" class="hint">{{ destructions.deathCount }} 条摧毁记录</span>
+        <span v-else-if="listLoading" class="hint" role="status">正在读取摧毁列表…</span>
+        <span v-else-if="listError" class="hint" :title="listError">摧毁列表读取失败 <button @click="loadDestructions">重试</button></span>
+        <span v-else class="hint">暂无摧毁列表</span>
         <div class="replay-actions">
           <button type="button" :disabled="!!replayBusy" @click="readReplay('import')">选择本机回放…</button>
           <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">下载本场回放</button>

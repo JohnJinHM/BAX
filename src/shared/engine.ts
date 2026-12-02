@@ -7,6 +7,7 @@ import { shallowRef, type ShallowRef } from "vue";
 import type { HistoryRow } from "./bindings/HistoryRow";
 import type { ImportSummary } from "./bindings/ImportSummary";
 import type { MatchReportView } from "./bindings/MatchReportView";
+import type { MatchDestructions } from "./bindings/MatchDestructions";
 import type { MatchReplay } from "./bindings/MatchReplay";
 import type { PlayerDetail } from "./bindings/PlayerDetail";
 import type { PlayerHit } from "./bindings/PlayerHit";
@@ -146,6 +147,7 @@ export const commands = {
   matchHistory: (limit = 100, offset = 0, query = "", player: number | null = null) => invoke<HistoryRow[]>("match_history", { limit, offset, query, player }),
   /** 一场比赛的战后分析；还没有战报时为 null。 */
   matchReport: (id: number) => invoke<MatchReportView | null>("match_report", { id }),
+  matchDestructions: (id: number) => invoke<MatchDestructions | null>("match_destructions", { id }),
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
   hasMatchReplay: (id: number) => invoke<boolean>("has_match_replay", { id }),
   importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id }).then(replayArchived),

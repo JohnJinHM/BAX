@@ -761,6 +761,17 @@ impl Engine {
             .await
     }
 
+    pub async fn match_destructions(
+        &self,
+        id: MatchId,
+    ) -> Result<Option<crate::replay::MatchDestructions>, String> {
+        self.client
+            .replay_meta::<crate::replay::Model>(id)
+            .await?
+            .map(|model| model.destructions(id))
+            .transpose()
+    }
+
     pub async fn match_replay(
         &self,
         id: MatchId,

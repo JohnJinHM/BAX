@@ -15,6 +15,7 @@ bax-store.workspace = true
 chrono.workspace = true
 quick-protobuf = "0.8.1"
 serde.workspace = true
+serde_with = "3"
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs"] }

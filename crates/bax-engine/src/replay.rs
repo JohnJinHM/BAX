@@ -4,6 +4,7 @@ use bax_batrace::client::replay::MAX_ARCHIVE_BYTES;
 use bax_core::MatchId;
 pub(crate) use lifetimes::UnitLifetimes;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_with::{DisplayFromStr, PickFirst, serde_as};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -17,6 +18,15 @@ use zip::ZipArchive;
 pub struct MatchReplay {
     pub match_id: MatchId,
     pub path: PathBuf,
+    pub death_count: usize,
+    pub players: Vec<ReplayPlayer>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct MatchDestructions {
+    pub match_id: MatchId,
     pub death_count: usize,
     pub players: Vec<ReplayPlayer>,
 }
@@ -56,9 +66,12 @@ struct Manifest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Model {
+pub(crate) struct Model {
+    #[serde(alias = "id")]
     id: MatchId,
+    #[serde(alias = "summary")]
     summary: Option<Summary>,
+    #[serde(alias = "details")]
     details: Details,
 }
 
@@ -68,9 +81,11 @@ struct Summary {
     participants: Vec<Participant>,
 }
 
+#[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Participant {
+    #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
     id: i64,
     name: Option<String>,
 }
@@ -84,38 +99,64 @@ struct Details {
     unit_deaths: Vec<Death>,
 }
 
+#[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct FightStatistic {
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     start_time: Option<i64>,
 }
 
+#[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Instance {
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     net_id: Option<i64>,
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     client_id: Option<i64>,
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     info_index: Option<usize>,
 }
 
+#[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct UnitInfo {
+    #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
     unit_id: i64,
     #[serde(default)]
+    #[serde_as(as = "Vec<PickFirst<(_, DisplayFromStr)>>")]
     options: Vec<i64>,
 }
 
+#[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Death {
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     time: Option<i64>,
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     killer_net_id: Option<i64>,
+    #[serde(default)]
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     victim_net_id: Option<i64>,
 }
 
 impl Model {
-    fn view(self, path: &Path) -> Result<MatchReplay, String> {
+    pub(crate) fn destructions(self, expected: MatchId) -> Result<MatchDestructions, String> {
+        if self.id != expected {
+            return Err(format!(
+                "摧毁列表属于对局 {}，当前对局为 {expected}",
+                self.id
+            ));
+        }
         let details = self.details;
         let death_count = details.unit_deaths.len();
         let mut kills: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -196,9 +237,8 @@ impl Model {
                 .units
                 .sort_by_key(|u| (std::cmp::Reverse(u.kills.len()), u.net_id));
         }
-        Ok(MatchReplay {
+        Ok(MatchDestructions {
             match_id: self.id,
-            path: path.to_owned(),
             death_count,
             players: players.into_values().collect(),
         })
@@ -248,7 +288,13 @@ fn open_model(path: &Path, id: MatchId) -> Result<(ZipArchive<File>, Manifest, M
 }
 
 fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
-    open_model(path, id)?.2.view(path)
+    let list = open_model(path, id)?.2.destructions(id)?;
+    Ok(MatchReplay {
+        match_id: list.match_id,
+        path: path.to_owned(),
+        death_count: list.death_count,
+        players: list.players,
+    })
 }
 
 pub(crate) fn local_lifetimes(cache: &Path, game: Option<&Path>, id: MatchId) -> UnitLifetimes {
@@ -361,6 +407,21 @@ mod tests {
     use serde_json::json;
     use std::io::Write;
     use zip::{ZipWriter, write::SimpleFileOptions};
+
+    #[test]
+    fn online_metadata_joins_string_ids_and_keeps_unknown_victims() {
+        let raw = json!({"id":91, "summary":{"Participants":[{"Id":"12","Name":"007"}]},
+            "details":{"FightStatistic":{"StartTime":"900"},"UnitInfos":[{"UnitId":"3","Options":["471"]}],
+            "Units":{"7":{"ClientId":"12","InfoIndex":"0","NetId":"7"}},
+            "UnitDeaths":[{"KillerNetId":"7","VictimNetId":"99","Time":"912"}]}});
+        let parse = || serde_json::from_value::<Model>(raw.clone()).expect("meta");
+        assert!(parse().destructions(MatchId(90)).is_err());
+        let list = parse().destructions(MatchId(91)).expect("本场摧毁");
+        assert_eq!(list.death_count, 1);
+        assert_eq!(list.players[0].name.as_deref(), Some("007"));
+        let kill = &list.players[0].units[0].kills[0];
+        assert_eq!((kill.seconds, kill.victim_net_id), (Some(12), Some(99)));
+    }
 
     fn fixture(path: &Path, id: MatchId, version: u32) {
         fixture_with_stream(path, id, version, &[]);

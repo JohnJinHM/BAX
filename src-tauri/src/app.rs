@@ -136,6 +136,7 @@ pub fn run() {
             commands::import_history,
             commands::match_history,
             commands::match_report,
+            commands::match_destructions,
             commands::match_replay,
             commands::has_match_replay,
             commands::import_replay,

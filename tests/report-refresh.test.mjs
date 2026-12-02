@@ -142,11 +142,18 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   let finishDownload;
   let finishOlderLoad;
   const archivedReplay = shallowRef(null);
+  let listLoads = 0;
+  let finishList;
   const report = component('ReportView', { useSnapshot: () => snapshot, archivedReplay, commands: {
     matchReport: async id => {
       loads++;
       if (loads === 2) await new Promise(resolve => { finishOlderLoad = resolve; });
       return { analysis: { matchId: id } };
+    },
+    matchDestructions: async id => {
+      listLoads++;
+      if (listLoads === 3) await new Promise(resolve => { finishList = resolve; });
+      return {matchId:id, players:[], deathCount:2};
     },
     matchReplay: async () => null,
     downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
@@ -157,6 +164,8 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     await flush();
     const state = app._instance.subTree.component.setupState;
     const initialView = state.view;
+    assert.equal(state.destructions.deathCount, 2);
+    assert.equal(state.replay, null);
     state.selectedRange = [60, 600];
     state.expanded = 999;
     row.value = structuredClone({ matchId: 123, report: { state: 'ready' } });
@@ -185,6 +194,9 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     archivedReplay.value = { matchId: 123 };
     await flush();
     assert.equal(state.replay, null);
+    finishList(); await flush();
+    assert.equal(listLoads, 4);
+    assert.equal(state.destructions.matchId, 124);
     assert.equal(loads, 4);
     assert.equal(state.selectedRange, null);
     assert.equal(state.expanded, null);

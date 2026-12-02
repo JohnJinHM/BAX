@@ -284,12 +284,14 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         const { id } = args as { id: number };
         return replayFiles.has(id) || params.has("localReplay") && !!fixtureReport(id);
       }
+      case "match_destructions":
       case "match_replay":
       case "download_replay":
       case "import_replay": {
         const { id } = args as { id: number };
         if (cmd === "match_replay" && !params.has("localReplay")) return replayFiles.get(id) ?? null;
         const roster = fixtureReport(id)?.analysis?.players ?? [];
+        if (!roster.length && cmd === "match_destructions") return null;
         if (!roster.length) throw new Error("官方暂未提供本场回放");
         const replay: MatchReplay = {
           matchId: id, path: `C:\\BAX\\replays\\fight_${id}.replay.zip`, deathCount: 1,
@@ -298,6 +300,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
             kills: i === 0 ? [{ seconds: 95, victimNetId: 302 }] : [],
           }]})),
         };
+        if (cmd === "match_destructions") return { matchId:id, deathCount:replay.deathCount, players:replay.players };
         replayFiles.set(id, replay);
         return replay;
       }

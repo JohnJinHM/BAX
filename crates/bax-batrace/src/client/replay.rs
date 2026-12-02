@@ -22,6 +22,28 @@ struct Availability {
 }
 
 impl BatraceClient {
+    /// 官方的逐单位摧毁列表可独立于回放 ZIP 读取。
+    pub async fn replay_meta<T: serde::de::DeserializeOwned>(
+        &self,
+        id: MatchId,
+    ) -> Result<Option<T>, String> {
+        let api = self.upstream.as_ref().ok_or("未配置摧毁列表数据源")?;
+        match self
+            .fetch_at(
+                "stb",
+                &api.api_url,
+                "replay-meta",
+                &format!("/replay/{id}/meta"),
+                None,
+            )
+            .await
+        {
+            Ok(result) => Ok(Some(result.data)),
+            Err(crate::ApiError::NotFound) => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     async fn check_replay_available(&self, id: MatchId) -> Result<(), String> {
         let api = self.upstream.as_ref().ok_or("未配置游戏回放数据源")?;
         let summary = self

@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { commands, errorText } from "../shared/engine";
+import type { MatchDestructions } from "../shared/bindings/MatchDestructions";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { ReplayPlayer } from "../shared/bindings/ReplayPlayer";
 
@@ -12,6 +13,27 @@ export function useMatchReplay(selected: () => number | null) {
   const busy = ref("");
   const error = ref("");
   let revision = 0;
+  const remote = shallowRef<MatchDestructions | null>(null);
+  const listLoading = ref(false);
+  const listError = ref("");
+  const destructions = computed(() => remote.value ?? replay.value);
+  let listRevision = 0;
+
+  async function loadDestructions() {
+    const id = selected();
+    if (id == null || listLoading.value) return;
+    const request = ++listRevision;
+    listLoading.value = true;
+    listError.value = "";
+    try {
+      const result = await commands.matchDestructions(id);
+      if (request === listRevision && (result == null || result.matchId === id)) remote.value = result;
+    } catch (err) {
+      if (request === listRevision) listError.value = errorText(err);
+    } finally {
+      if (request === listRevision) listLoading.value = false;
+    }
+  }
 
   async function read(action: "local" | "import" | "download") {
     const id = selected();
@@ -35,12 +57,16 @@ export function useMatchReplay(selected: () => number | null) {
 
   watch(selected, () => {
     revision++;
+    listRevision++;
+    remote.value = null;
+    listLoading.value = false;
+    listError.value = "";
     busy.value = "";
     error.value = "";
     replay.value = null;
     void read("local");
   }, { immediate: true, flush: "sync" });
-  onScopeDispose(() => { revision++; });
+  onScopeDispose(() => { revision++; listRevision++; });
 
   async function reveal() {
     if (!replay.value) return;
@@ -52,15 +78,15 @@ export function useMatchReplay(selected: () => number | null) {
     }
   }
 
-  const byPlayer = computed(() => new Map(replay.value?.players.map(p => [p.id, p])));
+  const byPlayer = computed(() => new Map(destructions.value?.players.map(p => [p.id, p])));
   const targets = computed(() => {
     const units = new Map<number, { name: string; owner: string }>();
-    for (const p of replay.value?.players ?? []) {
+    for (const p of destructions.value?.players ?? []) {
       for (const unit of p.units) {
         if (unit.netId != null) units.set(unit.netId, { name: unit.name, owner: replayPlayerName(p) });
       }
     }
     return units;
   });
-  return { replay, busy, error, read, reveal, byPlayer, targets };
+  return { replay, destructions, listError, listLoading, loadDestructions, busy, error, read, reveal, byPlayer, targets };
 }

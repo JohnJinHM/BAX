@@ -445,6 +445,14 @@ pub async fn match_report(
 }
 
 #[tauri::command]
+pub async fn match_destructions(
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<Option<bax_engine::replay::MatchDestructions>, String> {
+    state.engine.match_destructions(id).await
+}
+
+#[tauri::command]
 pub async fn match_replay(
     state: State<'_, AppState>,
     id: MatchId,
