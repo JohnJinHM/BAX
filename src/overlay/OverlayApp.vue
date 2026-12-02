@@ -369,7 +369,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </ul>
       </section>
       </div></div>
-      <p v-if="!current.rosterKnown" class="next" role="status">{{ rosterWaitingText }}</p>
+      <p v-if="!current.rosterKnown && current.connection === 'connected' && current.phase !== 'ended'" class="next" role="status">
+        {{ current.phase === 'waitingRoom' ? '选图 / 选卡中' : '等待名单' }} · #{{ current.matchId }}<template v-if="current.deck"> · {{ current.deck }}</template><br>{{ rosterWaitingText }}
+      </p>
     </template>
     <div v-else class="empty">{{ emptyText }}</div>
 

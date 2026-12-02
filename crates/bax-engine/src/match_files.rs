@@ -1,6 +1,6 @@
 //! 按对局 ID 查找客户端日志。旧档案没有保存来源路径，首次定位时扫描游戏日志目录。
 use bax_core::MatchId;
-use bax_gamelog::{parse::match_id_on_line, tail::list_log_files};
+use bax_gamelog::{LogParser, parse::event_match_id, tail::list_log_files};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
@@ -44,11 +44,13 @@ impl LogIndex {
         }
         let mut reader = BufReader::with_capacity(65536, File::open(path)?);
         let mut line = Vec::new();
+        let mut parser = LogParser::new();
+        let mut parsed = Vec::new();
         let mut matches = BTreeSet::new();
         while reader.read_until(b'\n', &mut line)? != 0 {
-            if let Some(mid) = match_id_on_line(&line) {
-                matches.insert(mid);
-            }
+            let raw = line.strip_suffix(b"\n").unwrap_or(&line);
+            parser.push_line(&String::from_utf8_lossy(raw), &mut parsed);
+            matches.extend(parsed.drain(..).filter_map(|e| event_match_id(&e.event)));
             line.clear();
         }
         let found = matches.contains(&id);

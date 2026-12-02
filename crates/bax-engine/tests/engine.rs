@@ -232,6 +232,98 @@ fn finished_match(id: u64) -> String {
         + &match_ended(id, "19:06:20.100")
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn replay_playback_and_anonymous_lobby_do_not_fetch_or_archive_players() {
+    let fx = Fixture::new().await;
+    fx.serve_profiles().await;
+    let playback = rec(
+        "18:50:00.000",
+        "Log: [NET_ROOM] Network lifecycle | Stage=Game | Action=Entered | ServerIp=unknown | ServerPort=0 | ConnectionIp=unknown | ConnectionPort=0 | RoomType=GameRoom | FightId=8000000 | Status=DeploymentPhase",
+    ) + &rec("18:50:00.010", "Log: GameRoom entered, fight id: 8000000")
+        + &scenario_loaded("18:50:10.000")
+        + &player_list(
+            "18:50:10.010",
+            &[
+                (88, "Guest", "Alpha"),
+                (2147483647, "Replay Spectator", "Spectators"),
+            ],
+        )
+        + &match_ended(8000000, "18:51:00.000");
+    fx.append(
+        &(rec(
+            "18:49:00.000",
+            "Log: BrokenArrow startup info:\nVersion: 1.3.0",
+        ) + &playback),
+    );
+    let engine = fx.start();
+    let snap = wait_for(&engine, "回放补读", |s| s.log.ready).await;
+    assert!(snap.current.is_none() && snap.alert.is_none());
+    fx.append(
+        &(playback.clone()
+            + &waiting_room(9000001, "18:52:05.000")
+            + &early_client(77, "Unused", "18:52:06.000")
+            + &rec("18:52:07.000", "Log: Deck set to: Test Deck")),
+    );
+    let snap = wait_for(&engine, "匿名选卡", |s| {
+        s.current
+            .as_ref()
+            .is_some_and(|m| m.deck.as_deref() == Some("Test Deck"))
+    })
+    .await;
+    assert!(snap.current.as_ref().expect("当前比赛").players.is_empty());
+    assert!(fx.requests().await.is_empty());
+    // 先有场景时钟，后有名单，名单内每个玩家仍只请求一次。
+    fx.append(
+        &(entered(9000001, "GameRoom", "WaitClients", "18:53:01.000")
+            + &scenario_loaded("18:53:33.000")
+            + &player_list("18:53:34.000", &ROSTER)
+            + &player_list("18:53:35.000", &ROSTER)),
+    );
+    let snap = wait_for(&engine, "正式名单与时钟", |s| {
+        ROSTER.iter().all(|(id, _, _)| is_current_profile(s, *id))
+    })
+    .await;
+    assert_eq!(
+        snap.current
+            .as_ref()
+            .expect("比赛")
+            .clock
+            .expect("计时")
+            .start_at,
+        ts("18:54:33.000")
+    );
+    let exit = rec(
+        "19:06:20.100",
+        "Log: [NET_ROOM] Network lifecycle | Stage=Game | Action=Exited | Cause=MatchEnded | RoomType=GameRoom | FightId=9000001 | Status=End",
+    );
+    fx.append(
+        &(exit
+            + &playback
+            + &rec(
+                "19:07:00.000",
+                "Log: [NET_ROOM] WaitingRoom entered, fight id: 9000002",
+            )),
+    );
+    wait_for(&engine, "下一场实战", |s| {
+        s.current
+            .as_ref()
+            .is_some_and(|m| m.match_id == MatchId(9000002))
+    })
+    .await;
+    assert_eq!(
+        fx.requests().await,
+        vec![(101, 1), (102, 1), (201, 1), (ME, 1)]
+    );
+    let history = engine.match_history(10, 0).await.expect("历史");
+    assert!(history.iter().all(|m| m.match_id != MatchId(8000000)));
+    assert!(
+        history
+            .iter()
+            .any(|m| m.match_id == MatchId(9000001) && m.phase == Phase::Ended)
+    );
+    engine.shutdown().await;
+}
+
 async fn wait_for(
     engine: &Engine,
     what: &str,

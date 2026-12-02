@@ -372,7 +372,7 @@ async function exportDiag() {
       <label for="collapse-before">准备剩余秒数</label>
       <div class="row"><input id="collapse-before" type="number" min="0" max="180" :disabled="!appearance.autoExpand" :value="appearance.collapseBeforeBattleSecs" @change="run(() => saveSetting(appearance, 'ui.overlay', { collapseBeforeBattleSecs: Math.max(0, Math.min(180, Number(($event.target as HTMLInputElement).value))) }))" /><span class="hint">默认 60 秒时收起</span></div>
       <label>赛后展示</label>
-      <span class="hint">比赛结束时展开并展示加分，退出房间时收起。选图、选卡、选点时自动展开。</span>
+      <span class="hint">正式名单到达时展开，部署期间至少展示 10 秒，正式开战时收起。比赛结束时展示加分，退出房间时收起。</span>
       <label>动效</label>
       <label class="check"><input type="checkbox" :checked="appearance.animations" @change="run(() => saveSetting(appearance, 'ui.overlay', { animations: ($event.target as HTMLInputElement).checked }))" />展开过渡、均分计数与加分动效</label>
     </div>

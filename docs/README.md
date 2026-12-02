@@ -19,6 +19,7 @@
 | [guides/packaging.md](guides/packaging.md) | Windows 安装包与便携版 | 怎么一键编译打包 |
 | [guides/releases.md](guides/releases.md) | GitHub 签名更新与草稿发布 | 怎么发布可自动更新的版本 |
 | [reference/player-specializations.md](reference/player-specializations.md) | 常用专精试运行口径 | 专精倾向如何计算 |
+| [reference/replay-format.md](reference/replay-format.md) | 录像解包速查 | 如何读 ZIP、击毁明细与单位轨迹 |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 分支、提交、版本与发布约定 | 怎么提交改动 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 变更日志 | 每个版本变了什么 |
 | [../NOTICE.md](../NOTICE.md) | 原型、素材与字体的来源与许可声明 | 复用了谁的代码和素材 |

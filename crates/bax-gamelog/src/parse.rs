@@ -10,6 +10,8 @@
 use bax_core::{ExitCause, LogEvent, MatchId, PlayerId, RoomKind, RoomStatus, RosterEntry, Team};
 
 use crate::time::LogTime;
+mod playback;
+use playback::RoomStream;
 
 /// 带时间的事件。时间取自所在记录的时间戳行。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +40,7 @@ enum Mode {
 pub struct LogParser {
     time: Option<LogTime>,
     mode: Mode,
+    room: RoomStream,
 }
 
 impl Default for LogParser {
@@ -51,13 +54,13 @@ impl LogParser {
         LogParser {
             time: None,
             mode: Mode::Skip,
+            room: RoomStream::Live,
         }
     }
 
     /// 回到初始状态。换文件或文件被截断时调用。
     pub fn reset(&mut self) {
-        self.time = None;
-        self.mode = Mode::Skip;
+        *self = Self::new();
     }
 
     /// 是否有一条多行记录还没收完。
@@ -69,7 +72,7 @@ impl LogParser {
     pub fn push_line(&mut self, line: &str, out: &mut Vec<TimedEvent>) {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if let Some(time) = LogTime::parse_bracketed(line) {
-            self.flush(out);
+            self.finish_record(out);
             self.time = Some(time);
             self.mode = Mode::Header;
             return;
@@ -83,13 +86,13 @@ impl LogParser {
             Mode::PlayerList { players, .. } => match parse_roster_line(line) {
                 Some(RosterLine::Player(entry)) => players.push(entry),
                 // AI 玩家不进名单，但名单还没有结束
-                Some(RosterLine::Ai) => emit(out, at, LogEvent::AiDetected),
+                Some(RosterLine::Ai) => self.room.emit(out, at, LogEvent::AiDetected),
                 // 空行或别的内容：名单到此为止
-                None => self.flush(out),
+                None => self.finish_record(out),
             },
             Mode::StartupInfo => {
                 if let Some(version) = line.strip_prefix("Version: ") {
-                    emit(
+                    self.room.emit(
                         out,
                         at,
                         LogEvent::GameVersion {
@@ -106,11 +109,12 @@ impl LogParser {
 
     /// 发布目前收集到的名单，但保留记录，后续行到达时仍可补齐。
     pub fn publish_pending(&mut self, out: &mut Vec<TimedEvent>) {
-        if let Mode::PlayerList { players, published } = &mut self.mode
+        if matches!(self.room, RoomStream::Live)
+            && let Mode::PlayerList { players, published } = &mut self.mode
             && players.len() > *published
             && let Some(at) = self.time
         {
-            emit(
+            self.room.emit(
                 out,
                 at,
                 LogEvent::PlayerList {
@@ -121,14 +125,19 @@ impl LogParser {
         }
     }
 
-    /// 结束多行记录。遇到记录边界、换文件或离线回放结束时调用。
+    /// 文件末尾可能截在回放观察席行之前，不能用残缺名单确认实战。
     pub fn flush(&mut self, out: &mut Vec<TimedEvent>) {
+        self.publish_pending(out);
+        self.mode = Mode::Skip;
+    }
+
+    fn finish_record(&mut self, out: &mut Vec<TimedEvent>) {
         if let Mode::PlayerList { players, published } =
             std::mem::replace(&mut self.mode, Mode::Skip)
             && players.len() > published
             && let Some(at) = self.time
         {
-            emit(out, at, LogEvent::PlayerList { players });
+            self.room.emit(out, at, LogEvent::PlayerList { players });
         }
     }
 
@@ -144,10 +153,16 @@ impl LogParser {
             };
         }
         if message.starts_with("BrokenArrow startup info:") {
+            self.room = RoomStream::Live;
             return Mode::StartupInfo;
         }
         if let Some(event) = parse_message(message) {
-            emit(out, at, event);
+            if let LogEvent::RoomEntered { room, match_id, .. } = event {
+                self.room.enter(room, match_id, message);
+            } else if event == LogEvent::ReconnectStarted {
+                self.room = RoomStream::Live;
+            }
+            self.room.emit(out, at, event);
         }
         Mode::Skip
     }
@@ -167,17 +182,20 @@ pub fn match_id_on_line(line: &[u8]) -> Option<MatchId> {
     {
         return None;
     }
-    match parse_message(std::str::from_utf8(message).ok()?.trim_end())? {
-        LogEvent::RoomEntered { match_id, .. }
-        | LogEvent::FightInfo { match_id, .. }
-        | LogEvent::MatchEnded { match_id } => Some(match_id),
-        LogEvent::RoomExited { match_id, .. } => match_id,
-        _ => None,
-    }
+    event_match_id(&parse_message(
+        std::str::from_utf8(message).ok()?.trim_end(),
+    )?)
 }
 
-fn emit(out: &mut Vec<TimedEvent>, at: LogTime, event: LogEvent) {
-    out.push(TimedEvent { at, event });
+/// 日志索引使用已通过回放筛选的事件，保留只有 FID 的旧比赛。
+pub fn event_match_id(event: &LogEvent) -> Option<MatchId> {
+    match event {
+        LogEvent::RoomEntered { match_id, .. }
+        | LogEvent::FightInfo { match_id, .. }
+        | LogEvent::MatchEnded { match_id } => Some(*match_id),
+        LogEvent::RoomExited { match_id, .. } => *match_id,
+        _ => None,
+    }
 }
 
 /// 解析单行消息（`Log: ` 之后的部分）。

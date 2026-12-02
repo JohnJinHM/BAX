@@ -6,7 +6,26 @@ const source = await readFile(new URL('../src/shared/overlay-automation.ts', imp
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const { OverlayAutomation } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const settings = { autoExpand: true, collapseBeforeBattleSecs: 60 };
-const match = { matchId: 1, discoveredAt: 0, phase: 'waitingRoom', connection: 'connected', clock: null, endedAt: null };
+const match = { matchId: 1, discoveredAt: 0, phase: 'loading', rosterKnown: true, connection: 'connected', clock: null, endedAt: null };
+
+test('anonymous selection stays collapsed; a late or batched roster opens once before battle', () => {
+  for (const rosterFirst of [true, false]) {
+    const automation = new OverlayAutomation();
+    const waiting = { ...match, phase: 'waitingRoom', rosterKnown: false };
+    assert.equal(automation.update(waiting, settings, 0), false);
+    assert.equal(automation.update({ ...waiting, phase: 'loading' }, settings, 1000), null);
+    const deploy = { ...match, phase: 'deployment', clock: { startAt: 61000 } };
+    if (rosterFirst) assert.equal(automation.update(match, settings, 1000), true);
+    else assert.equal(automation.update({ ...deploy, rosterKnown: false }, settings, 1000), null);
+    assert.equal(automation.update(deploy, settings, 1000), rosterFirst ? null : true);
+    assert.equal(automation.update(deploy, settings, 10999), null);
+    assert.equal(automation.update(deploy, settings, 11000), false);
+    assert.equal(automation.update(deploy, settings, 12000), null);
+    assert.equal(automation.update({ ...waiting, matchId: 2 }, settings, 13000), false);
+    assert.equal(automation.update({ ...deploy, matchId: 2, clock: { startAt: 15000 } }, settings, 14000), true);
+    assert.equal(automation.update({ ...deploy, matchId: 2, clock: { startAt: 15000 } }, settings, 15000), false);
+  }
+});
 
 test('pregame opens once, deployment collapses at sixty seconds, manual expansion survives battle ticks', () => {
   const a = new OverlayAutomation();

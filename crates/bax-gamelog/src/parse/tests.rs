@@ -56,6 +56,75 @@ fn lifecycle_line_gives_room_entry_with_status() {
     );
 }
 
+const VIRTUAL: &str = "Log: [NET_ROOM] Network lifecycle | Stage=Game | Action=Entered | ServerIp=unknown | ServerPort=0 | ConnectionIp=unknown | ConnectionPort=0 | RoomType=GameRoom | FightId=9000001 | Status=DeploymentPhase";
+const REPLAY_SEAT: &str = "ID: 2147483647, Name: Replay Spectator, Team: Spectators";
+
+#[test]
+fn virtual_room_holds_split_roster_until_the_last_seat_and_ignores_seeks() {
+    let mut parser = LogParser::new();
+    let mut out = Vec::new();
+    for line in (record(VIRTUAL)
+        + &record("Log: GameRoom entered, fight id: 9000001")
+        + &record("Log: Scenario controller loaded")
+        + "[2026-11-16 18:53:01.000]\nLog: Player list:\nID: 11, Name: Pilot, Team: Alpha")
+        .lines()
+    {
+        parser.push_line(line, &mut out);
+    }
+    parser.publish_pending(&mut out);
+    assert!(out.is_empty());
+    parser.push_line(REPLAY_SEAT, &mut out);
+    parser.push_line("", &mut out);
+    for line in record("Log: Scenario controller loaded").lines() {
+        parser.push_line(line, &mut out);
+    }
+    assert!(out.is_empty());
+    for line in record("Log: GameRoom entered, fight id: 9000002").lines() {
+        parser.push_line(line, &mut out);
+    }
+    assert!(matches!(
+        out.as_slice(),
+        [TimedEvent {
+            event: LogEvent::RoomEntered {
+                match_id: MatchId(9_000_002),
+                ..
+            },
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn ordinary_spectator_and_incomplete_endpoints_preserve_live_rooms() {
+    let header = "Log: Player list:\nID: 1, Name: Pilot, Team: Alpha\n";
+    for seat in [
+        "ID: 121, Name: Replay Spectator, Team: Spectators",
+        "ID: 2147483647, Name: Viewer, Team: Spectators",
+    ] {
+        let text = record(VIRTUAL)
+            + &record("Log: Scenario controller loaded")
+            + &record(&format!("{header}{seat}"));
+        assert!(matches!(events(&text).as_slice(),
+            [LogEvent::RoomEntered { .. }, LogEvent::ScenarioLoaded, LogEvent::PlayerList { players }] if players.len() == 2));
+    }
+    assert!(
+        events(
+            &(record(VIRTUAL)
+                + "[2026-11-16 18:53:01.000]\nLog: Player list:\nID: 1, Name: Pilot, Team: Alpha")
+        )
+        .is_empty()
+    );
+    for live in [
+        VIRTUAL.replace("ServerPort=0 | ", ""),
+        VIRTUAL.replace("ConnectionPort=0", "ConnectionPort=30216"),
+    ] {
+        assert!(matches!(
+            events(&record(&live)).as_slice(),
+            [LogEvent::RoomEntered { .. }]
+        ));
+    }
+}
+
 #[test]
 fn lifecycle_line_gives_room_exit_with_cause() {
     let line = "Log: [NET_ROOM] Network lifecycle | Stage=Game | Action=Exited | Cause=ConnectionLost | Reason=Connection timed out | ServerIp=192.0.2.10 | ServerPort=30214 | ConnectionIp=192.0.2.10 | ConnectionPort=30214 | Route=Direct | RoomType=GameRoom | FightId=9000001 | Status=InProcess";

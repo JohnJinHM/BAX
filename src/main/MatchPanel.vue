@@ -90,7 +90,7 @@ async function refresh() {
       <template v-else>比赛已结束。BATrace 收录战报后会自动归档，通常要几分钟：<a href="#" @click.prevent="openMatch(current.matchId)">比赛记录</a></template>
     </p>
 
-    <p v-if="!current.rosterKnown" class="hint" role="status">{{ rosterWaitingText }}</p>
+    <p v-if="!current.rosterKnown && current.connection === 'connected' && current.phase !== 'ended'" class="hint" role="status">{{ rosterWaitingText }}</p>
     <div v-for="group in groups" :key="group.key" class="group">
       <h3>{{ group.title }}</h3>
       <div class="roster-table"><table>

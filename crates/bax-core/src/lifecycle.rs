@@ -458,6 +458,9 @@ impl Tracker {
             if room == RoomKind::GameRoom {
                 m.times.game_room_at = Some(at);
                 m.connection = Connection::Connected;
+                if m.phase == Phase::WaitingRoom {
+                    m.phase = Phase::Loading;
+                }
             }
             let ended = m.phase == Phase::Ended;
             self.current = Some(m);
@@ -494,6 +497,9 @@ impl Tracker {
                 let mut changed = false;
                 if m.times.game_room_at.is_none() {
                     m.times.game_room_at = Some(at);
+                    if m.phase == Phase::WaitingRoom {
+                        m.phase = Phase::Loading;
+                    }
                     changed = true;
                 }
                 if m.connection != Connection::Connected {
@@ -593,6 +599,7 @@ impl Tracker {
             && m.phase <= Phase::Loading
             && m.connection == Connection::Connected
             && m.roster.is_empty()
+            && !m.game_version.as_deref().is_some_and(anonymous_opening)
             && !m.early.iter().any(|p| p.id == player)
         {
             m.early.push(EarlyPlayer {
@@ -615,7 +622,10 @@ impl Tracker {
     ) {
         // 单人和遭遇战也会打印这条日志。只有刚进等待室、或正在重连时，它才属于当前比赛
         if let Some(m) = self.current.as_mut()
-            && (m.phase == Phase::WaitingRoom || m.connection == Connection::Reconnecting)
+            && m.connection != Connection::Disconnected
+            && (m.phase == Phase::WaitingRoom
+                || (m.phase == Phase::Loading && m.times.loading_at.is_none())
+                || m.connection == Connection::Reconnecting)
         {
             m.map = Some(map.to_owned());
             m.scenario = scenario.map(str::to_owned);
@@ -655,6 +665,7 @@ impl Tracker {
         // 重连时这条日志早于进入对局房间，而且比赛早已开始，不能用来计时
         if let Some(m) = self.current.as_mut()
             && !m.rejoined
+            && m.connection == Connection::Connected
             && m.phase == Phase::Loading
             && m.times.game_room_at.is_some()
             && m.times.scenario_loaded_at.is_none()
@@ -695,6 +706,17 @@ impl Tracker {
                 });
             }
         }
+    }
+}
+
+fn anonymous_opening(version: &str) -> bool {
+    let mut parts = version.split('.');
+    match (
+        parts.next().and_then(|v| v.parse::<u32>().ok()),
+        parts.next().and_then(|v| v.parse::<u32>().ok()),
+    ) {
+        (Some(major), Some(minor)) => (major, minor) >= (1, 3),
+        _ => false,
     }
 }
 
