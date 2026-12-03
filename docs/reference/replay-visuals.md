@@ -4,7 +4,7 @@
 
 渲染方案见 [ADR-0018](../adr/0018-replay-renderer.md)。本文写回放画面的视觉规则：颜色从哪里来、图层怎么叠、每个兵种长什么样、单位进林地和进楼时怎么表现、各种射弹怎么区分，以及开销的实测值。取值以 [`src/replay/theme.ts`](../../src/replay/theme.ts)、[`src/replay/models.ts`](../../src/replay/models.ts)、[`src/replay/unit-kinds.ts`](../../src/replay/unit-kinds.ts)、[`src/replay/tracks.ts`](../../src/replay/tracks.ts) 与 [`src/replay/projectiles.ts`](../../src/replay/projectiles.ts) 为准，这里只说明用途和依据。
 
-比赛记录页的「对局回放」和独立查看器 [BA-Replay](https://github.com/JohnJinHM/BA-Replay) 都用 [`src/replay/viewer.ts`](../../src/replay/viewer.ts) 的 `ReplayViewer`（[ADR-0019](../adr/0019-replay-in-app-and-ba-replay.md)）。比赛记录里观察者跟随战报的当前视角，不带侧栏；BA-Replay 的观察者称为“视角”。
+比赛记录页的「对局回放」和独立查看器 [BA-Briefing](https://github.com/JohnJinHM/BA-Briefing) 共用 [`ReplayViewer`](../../src/replay/viewer.ts)。比赛记录沿用战报配色，右上角菜单提供回放选项。网页版按 Alpha、Bravo 两队着色，选项位于侧栏。
 
 预览页是 `dev/replay.html`。“遭遇战”“列阵对照”“压力”三个场景用虚构的对局（列阵对照把 11 个兵种和 5 种变体共 16 种模型排成两组，每组本机、队友、对手三行，名称标在组下方，用来在地图上比大小和配色）；“实际对局”读取本机导出的一场真实对局，见[开发指南](../guides/development.md)和[实测记录](../validation/replay-real-match-preview.md)。
 
@@ -287,8 +287,8 @@ Airbase 的结果：
 
 ## 镜头与交互
 
-- 正交镜头，可旋转（左键拖动）、平移（中键、右键或 Shift 拖动）、以光标处为中心缩放（滚轮）。中键按下时阻止浏览器的自动滚动。
-- 预设三种机位：局部（俯角约 47°，视野高约 1.6～1.8 千米；实际对局对准观察者此刻在场单位的中心）、全图（俯角约 58°，框住整张地图）、俯视。
+- 默认使用正交投影。「选项」里可切换透视投影，保持焦点、朝向和焦平面尺度；景深滑条让画面从中央向上下两端逐渐虚化。F1 隐藏或恢复回放界面。
+- 左键拖动旋转，中键、右键或 Shift 拖动平移，滚轮缩放。在单位上向上滚轮将镜头平滑移到该实例并持续跟随，向下滚轮、平移或点右下角的 × 可退出。
 - 悬停和点选在屏幕空间完成：取光标 10 像素内最近的单位，不对模型做射线求交。选中圈和悬停圈是固定屏幕大小的虚线圆。
 - 暂停时只在时间、镜头、选中项或主题变化后画一帧（画面里有林地隐蔽的单位时例外，见[林地闪烁](#林地驻守搭载与残骸)）；播放时随显示器刷新。实际对局可以 0.5～32 倍速播放，时间轴上每次击毁一根细线（被击毁方的颜色），目标区易手一个菱形。
 

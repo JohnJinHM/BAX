@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 比赛记录页里的对局回放：Rust 一侧把本机回放整理成场景（bax-engine replay_scene），这里交给回放查看器播放。
-// 查看器和 three.js 较大，由 ReportView 按需加载。没有侧栏：观察者固定为本场的视角玩家，图层全开。
+// 查看器和 three.js 较大，由 ReportView 按需加载。观察者跟随战报，回放选项放在画面右上角。
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { ReplayViewer, type ViewerPalette } from "../replay/viewer";
@@ -59,7 +59,7 @@ watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); })
   <div class="match-replay">
     <div ref="host" class="viewer" />
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p class="hint">左键拖动旋转，中键或右键拖动平移，滚轮缩放；点选单位查看状态。点一下画面后，空格播放暂停，← → 前后五秒。</p>
+    <p class="hint">左键拖动旋转，中键或右键拖动平移。在单位上向上滚轮可跟随，向下滚轮退出。F1 隐藏或显示回放界面。点一下画面后，空格播放暂停，← → 前后五秒。</p>
   </div>
 </template>
 
@@ -72,4 +72,5 @@ watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); })
   border: 1px solid var(--bax-border);
 }
 .match-replay p { margin: 6px 0 0; }
+.match-replay:has(.rv-ui-hidden) .hint { visibility: hidden; }
 </style>

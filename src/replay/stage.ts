@@ -1,15 +1,21 @@
-// 画布、正交镜头与按需渲染。正交镜头让同类模型在画面各处一样大，地图比例也不随远近变形。
+// 画布、可切换的正交与透视镜头，以及按需渲染。两种投影共享焦点、朝向和焦平面的取景高度。
 // 静止时不渲染：时间、镜头、选择或尺寸变化时才画一帧；播放时随 requestAnimationFrame 连续绘制。
 
-import { Color, OrthographicCamera, Plane, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+import { Box3, Color, OrthographicCamera, PerspectiveCamera, Plane, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 
 import type { Bounds } from "./terrain";
 import type { ReplayTheme } from "./theme";
+import { TiltShift } from "./tilt-shift";
+
+export type Projection = "orthographic" | "perspective";
 
 export interface StageControls {
   onHover?(x: number, y: number): void;
   onLeave?(): void;
   onClick?(x: number, y: number): void;
+  /** 返回 true 表示查看器已接管这次缩放。 */
+  onZoom?(factor: number, x: number, y: number): boolean;
+  onPanStart?(): void;
 }
 
 const DISTANCE = 20000;
@@ -17,7 +23,12 @@ const DISTANCE = 20000;
 export class ReplayStage {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
-  readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, DISTANCE * 3);
+  private ortho = new OrthographicCamera(-1, 1, 1, -1, 1, DISTANCE * 3);
+  private perspective = new PerspectiveCamera(42, 1, 1, DISTANCE * 4);
+  private projection: Projection = "orthographic";
+  private blur = 0;
+  private tiltShift: TiltShift | null = null;
+  get camera() { return this.projection === "perspective" ? this.perspective : this.ortho; }
   readonly focus = new Vector3();
   yaw = -0.36;
   tilt = 0.82;
@@ -59,6 +70,7 @@ export class ReplayStage {
 
   resize() {
     this.renderer.setSize(this.width, this.height, false);
+    this.tiltShift?.resize(this.width, this.height);
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.invalidate();
@@ -66,15 +78,32 @@ export class ReplayStage {
 
   updateCamera() {
     const ratio = this.width / this.height, c = this.camera;
-    c.left = -this.span * ratio / 2; c.right = this.span * ratio / 2;
-    c.top = this.span / 2; c.bottom = -this.span / 2;
+    let distance = DISTANCE;
+    if (c instanceof PerspectiveCamera) {
+      c.aspect = ratio;
+      distance = this.span / (2 * Math.tan(c.fov * Math.PI / 360));
+    } else {
+      c.left = -this.span * ratio / 2; c.right = this.span * ratio / 2;
+      c.top = this.span / 2; c.bottom = -this.span / 2;
+    }
     const ct = Math.cos(this.tilt), st = Math.sin(this.tilt), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
-    c.position.set(this.focus.x + sy * ct * DISTANCE, this.focus.y + st * DISTANCE, this.focus.z + cy * ct * DISTANCE);
+    c.position.set(this.focus.x + sy * ct * distance, this.focus.y + st * distance, this.focus.z + cy * ct * distance);
     // 显式给出上方向：正俯视时 lookAt 也不会退化
     c.up.set(-sy * st, ct, -cy * st);
     c.lookAt(this.focus);
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
+  }
+
+  setProjection(projection: Projection) {
+    this.projection = projection;
+    this.updateCamera();
+    this.invalidate();
+  }
+
+  setDepthOfField(strength: number) {
+    this.blur = Math.max(0, Math.min(1, strength));
+    this.invalidate();
   }
 
   /** 请求画一帧。 */
@@ -100,7 +129,12 @@ export class ReplayStage {
     const start = performance.now();
     this.updateCamera();
     this.onFrame?.(now);
-    this.renderer.render(this.scene, this.camera);
+    if (this.blur > 0) {
+      this.tiltShift ??= new TiltShift(this.renderer, this.scene, this.camera);
+      this.tiltShift.render(this.camera, this.blur, this.width, this.height);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.cpuMs = performance.now() - start;
     this.afterFrame?.();
     if (this.animating) this.invalidate();
@@ -113,11 +147,27 @@ export class ReplayStage {
 
   /** 让整张图落在画面内。 */
   fit(bounds: Bounds, y = 0, margin = 1.06) {
-    this.focus.set((bounds.xmin + bounds.xmax) / 2, y, (bounds.zmin + bounds.zmax) / 2);
-    const dx = bounds.xmax - bounds.xmin, dz = bounds.zmax - bounds.zmin;
-    const sin = Math.abs(Math.sin(this.yaw)), cos = Math.abs(Math.cos(this.yaw));
+    this.fitPoints([new Vector3(bounds.xmin, y, bounds.zmin), new Vector3(bounds.xmax, y, bounds.zmin),
+      new Vector3(bounds.xmin, y, bounds.zmax), new Vector3(bounds.xmax, y, bounds.zmax)], margin);
+  }
+
+  /** 按当前镜头的横纵轴取景，给倾斜地图上的每个目标区轮廓留出边距。 */
+  fitPoints(points: Vector3[], margin = 1.16) {
+    if (!points.length) return;
+    this.updateCamera();
+    const rotation = this.camera.quaternion;
+    const inverse = rotation.clone().invert();
+    const local = points.map(p => p.clone().applyQuaternion(inverse));
+    const center = new Box3().setFromPoints(local).getCenter(new Vector3());
+    this.focus.copy(center).applyQuaternion(rotation);
     const ratio = this.width / this.height;
-    this.span = margin * Math.max((dx * cos + dz * sin) / ratio, (dx * sin + dz * cos) * Math.sin(this.tilt));
+    const slope = this.projection === "perspective" ? Math.tan(this.perspective.fov * Math.PI / 360) : 0;
+    this.span = this.minSpan;
+    for (const p of local) {
+      p.sub(center);
+      const half = Math.max(Math.abs(p.x) / ratio, Math.abs(p.y)) * margin + slope * p.z;
+      this.span = Math.max(this.span, 2 * half);
+    }
     this.invalidate();
   }
 
@@ -132,7 +182,7 @@ export class ReplayStage {
   /** 世界坐标投影到画布像素；在画面外时返回 null。 */
   toScreen(p: Vector3, out = { x: 0, y: 0 }) {
     const v = p.clone().project(this.camera);
-    if (v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1) return null;
+    if (Math.abs(v.z) > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return null;
     out.x = (v.x + 1) * this.width / 2;
     out.y = (1 - v.y) * this.height / 2;
     return out;
@@ -168,7 +218,10 @@ export class ReplayStage {
     el.addEventListener("pointermove", e => {
       const p = local(e);
       if (!drag) { if (e.pointerType !== "touch") handlers.onHover?.(p.x, p.y); return; }
-      if (Math.hypot(p.x - drag.x, p.y - drag.y) > 4) drag.moved = true;
+      if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) > 4) {
+        drag.moved = true;
+        if (drag.pan) handlers.onPanStart?.();
+      }
       if (!drag.moved) return;
       if (drag.pan && drag.anchor) {
         const now = this.groundAt(p.x, p.y);
@@ -189,8 +242,10 @@ export class ReplayStage {
     el.addEventListener("pointerleave", () => handlers.onLeave?.());
     el.addEventListener("wheel", e => {
       e.preventDefault();
+      if (e.deltaY === 0) return;
       const p = local(e);
-      this.zoomAt(Math.exp(Math.min(160, Math.max(-160, e.deltaY)) * 0.0018), p.x, p.y);
+      const factor = Math.exp(Math.min(160, Math.max(-160, e.deltaY)) * 0.0018);
+      if (!handlers.onZoom?.(factor, p.x, p.y)) this.zoomAt(factor, p.x, p.y);
     }, { passive: false });
   }
 
@@ -202,6 +257,7 @@ export class ReplayStage {
   dispose() {
     if (this.pending) cancelAnimationFrame(this.pending);
     this.observer.disconnect();
+    this.tiltShift?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();

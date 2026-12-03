@@ -13,7 +13,7 @@ import { ObjectiveLayer } from "./objectives";
 import { clock, MatchPlayback, type MatchOptions } from "./playback";
 import { ProjectileLayer } from "./projectiles";
 import { prepareScene, sampleTrack, type ReplayScene, type SceneFile } from "./scene";
-import { ReplayStage } from "./stage";
+import { ReplayStage, type Projection } from "./stage";
 import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
 import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
 import { TrailLayer } from "./trails";
@@ -30,6 +30,8 @@ export interface ViewerOptions {
   emptyText?: string;
   /** 为 true 时页面任何地方的空格、方向键都控制播放（独立查看器）；否则只在查看器获得焦点时。 */
   globalKeys?: boolean;
+  /** 网页把选项常驻侧栏；嵌入战报时默认收在画面右上角。 */
+  optionsHost?: HTMLElement;
 }
 
 export interface ViewerPalette {
@@ -51,6 +53,20 @@ export interface UnitCard {
 }
 
 const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
+const CENTER_MS = 700;
+const ZOOM_MS = 200;
+const easeOutRemaining = (elapsed: number, duration: number) => (1 - Math.max(0, Math.min(1, elapsed / duration))) ** 3;
+
+interface UnitFollow {
+  id: number;
+  offset: Vector3;
+  start: number;
+  wheelX: number;
+  wheelY: number;
+  zoomStart: number;
+  fromSpan: number;
+  toSpan: number;
+}
 
 const html = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
   const node = document.createElement(tag);
@@ -85,15 +101,18 @@ export class ReplayViewer {
   private lastTick = 0;
   private caption = "";
   private pointer: { x: number; y: number } | null = null;
+  private follow: UnitFollow | null = null;
   private zoneTags: HTMLSpanElement[] = [];
   private flickerTimer = 0;
   private loadToken = 0;
   private disposers: (() => void)[] = [];
+  private layerInputs = new Map<keyof ViewerLayers, HTMLInputElement>();
   private el: {
     scene: HTMLDivElement; labels: HTMLDivElement; hover: HTMLDivElement; kicker: HTMLParagraphElement; title: HTMLDivElement;
-    note: HTMLSpanElement; views: Record<ViewName, HTMLButtonElement>; legend: HTMLDivElement; caption: HTMLDivElement;
+    note: HTMLSpanElement; legend: HTMLDivElement; caption: HTMLDivElement;
     status: HTMLParagraphElement; empty: HTMLDivElement; play: HTMLButtonElement; clock: HTMLTimeElement; end: HTMLSpanElement;
     speed: HTMLButtonElement; pins: HTMLDivElement; seek: HTMLInputElement;
+    follow: HTMLDivElement; followName: HTMLElement;
   };
 
   constructor(host: HTMLElement, private options: ViewerOptions) {
@@ -117,35 +136,27 @@ export class ReplayViewer {
     title.setAttribute("aria-level", "3");
     const note = html("span");
     titleBox.append(kicker, title, note);
-    const tools = html("div", "rv-tools");
-    const viewBox = html("div", "rv-views");
-    viewBox.setAttribute("role", "group");
-    viewBox.setAttribute("aria-label", "机位");
-    const views = {} as Record<ViewName, HTMLButtonElement>;
-    for (const [id, text] of [["local", "局部"], ["wide", "全图"], ["top", "俯视"]] as const) {
-      const b = html("button", "", text);
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(id === "wide"));
-      b.onclick = () => this.setView(id);
-      views[id] = b;
-      viewBox.append(b);
-    }
-    const uiToggle = html("button", "rv-ui-toggle", "隐藏 UI");
-    uiToggle.type = "button";
-    uiToggle.onclick = () => {
-      const hidden = this.root.classList.toggle("rv-ui-hidden");
-      uiToggle.textContent = hidden ? "显示 UI" : "隐藏 UI";
-      if (hidden) scene.focus({ preventScroll: true });
-      this.stage.invalidate();
-    };
-    tools.append(viewBox, uiToggle);
     const legend = html("div", "rv-legend");
+    const follow = html("div", "rv-follow");
+    follow.hidden = true;
+    const followName = html("strong");
+    followName.setAttribute("role", "status");
+    const stop = html("button", "", "×");
+    stop.type = "button";
+    stop.title = "停止跟随";
+    stop.setAttribute("aria-label", stop.title);
+    stop.onclick = () => { this.stopFollowing(); scene.focus({ preventScroll: true }); };
+    follow.append(html("span", "", "跟随中"), followName, stop);
+    const readouts = html("div", "rv-readouts");
+    readouts.append(legend, follow);
     const caption = html("div", "rv-caption");
     caption.hidden = true;
     const status = html("p", "rv-status");
     status.setAttribute("role", "status");
     const empty = html("div", "rv-empty", options.emptyText ?? "");
-    scene.append(stageHost, labels, titleBox, tools, legend, caption, status, empty);
+    const footer = html("div", "rv-footer");
+    footer.append(status, caption, readouts);
+    scene.append(stageHost, labels, titleBox, footer, empty);
 
     const transport = html("div", "rv-transport");
     const play = html("button", "rv-play", "▶");
@@ -166,9 +177,10 @@ export class ReplayViewer {
     this.root.append(scene, transport);
     host.append(this.root);
 
-    this.el = { scene, labels, hover, kicker, title, note, views, legend, caption, status, empty, play, clock: time, end, speed, pins, seek };
+    this.el = { scene, labels, hover, kicker, title, note, legend, caption, status, empty, play, clock: time, end, speed, pins, seek, follow, followName };
 
     this.stage = new ReplayStage(stageHost, this.theme);
+    this.mountOptions();
     const ratio = this.stage.renderer.getPixelRatio();
     this.units = new UnitLayer(this.stage.scene, this.theme, ratio);
     this.trails = new TrailLayer(this.stage.scene, 60000);
@@ -179,11 +191,11 @@ export class ReplayViewer {
     this.stage.onFrame = now => this.frame(now);
     this.stage.afterFrame = () => this.updateTransport();
     this.stage.attachControls({
+      onZoom: (factor, x, y) => this.zoomOnUnit(factor, x, y),
+      onPanStart: () => this.stopFollowing(),
       onHover: (x, y) => {
         this.pointer = { x, y };
-        const id = this.match ? this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height) : null;
-        if (id !== this.units.hovered) { this.units.hovered = id; this.stage.invalidate(); }
-        else this.placeLabels();
+        this.stage.invalidate();
       },
       onLeave: () => {
         this.pointer = null;
@@ -207,7 +219,8 @@ export class ReplayViewer {
     const keys = (e: KeyboardEvent) => {
       if (!this.match || e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement;
-      if (options.globalKeys ? target.closest("input:not(.rv-seek),select,textarea,button,[contenteditable]") : !this.root.contains(target)) return;
+      if (target.closest("input:not(.rv-seek),select,textarea,[contenteditable]")) return;
+      if (options.globalKeys ? target.closest("button") : !this.root.contains(target)) return;
       if (target.closest("button") && e.code === "Space") return;
       if (e.code === "Space") { e.preventDefault(); this.togglePlay(); }
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); this.seek(this.t + (e.key === "ArrowRight" ? 5 : -5)); }
@@ -215,6 +228,20 @@ export class ReplayViewer {
     const keyTarget: HTMLElement | Window = options.globalKeys ? window : this.root;
     keyTarget.addEventListener("keydown", keys as EventListener);
     this.disposers.push(() => keyTarget.removeEventListener("keydown", keys as EventListener));
+
+    const toggleUi = (e: KeyboardEvent) => {
+      if (e.key !== "F1" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || !this.match || !this.root.getClientRects().length) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const hidden = this.root.classList.toggle("rv-ui-hidden");
+      if (hidden) {
+        this.root.querySelector("details[open]")?.removeAttribute("open");
+        scene.focus({ preventScroll: true });
+      }
+      this.stage.invalidate();
+    };
+    window.addEventListener("keydown", toggleUi);
+    this.disposers.push(() => window.removeEventListener("keydown", toggleUi));
 
     this.applyTheme();
     this.showEmpty();
@@ -274,6 +301,7 @@ export class ReplayViewer {
   /** 卸下对局，回到空白提示。 */
   clear(message = this.options.emptyText ?? "") {
     this.loadToken++;
+    this.stopFollowing();
     this.setPlaying(false);
     this.match = null;
     this.units.selected = this.units.hovered = null;
@@ -288,7 +316,8 @@ export class ReplayViewer {
   private showEmpty() {
     this.el.empty.textContent = this.options.emptyText ?? "";
     this.el.empty.hidden = !this.el.empty.textContent;
-    this.root.classList.remove("rv-loaded");
+    this.root.classList.remove("rv-loaded", "rv-ui-hidden");
+    this.root.querySelector("details[open]")?.removeAttribute("open");
     this.el.kicker.textContent = "";
     this.el.title.textContent = "";
     this.el.note.textContent = "";
@@ -330,7 +359,58 @@ export class ReplayViewer {
 
   setLayer(key: keyof ViewerLayers, on: boolean) {
     this.layers[key] = on;
+    const input = this.layerInputs.get(key);
+    if (input) input.checked = on;
     this.stage.invalidate();
+  }
+
+  private mountOptions() {
+    const panel = html("div", "rv-options");
+    for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦选中单位"]] as const) {
+      const row = html("label");
+      const box = html("input");
+      box.type = "checkbox";
+      box.checked = this.layers[key];
+      box.onchange = () => this.setLayer(key, box.checked);
+      this.layerInputs.set(key, box);
+      row.append(box, label);
+      panel.append(row);
+    }
+    const projection = html("select");
+    projection.append(new Option("正交", "orthographic"), new Option("透视", "perspective"));
+    projection.onchange = () => this.stage.setProjection(projection.value as Projection);
+    const projectionRow = html("label", "rv-option-row", "投影方式");
+    projectionRow.append(projection);
+    const depth = html("input");
+    Object.assign(depth, { type: "range", min: "0", max: "100", step: "1", value: "0" });
+    depth.setAttribute("aria-label", "景深");
+    const amount = html("span", "rv-amount", "0%");
+    depth.oninput = () => {
+      amount.textContent = depth.value + "%";
+      this.stage.setDepthOfField(depth.valueAsNumber / 100);
+    };
+    const depthRow = html("label", "rv-option-row", "景深");
+    depthRow.append(depth, amount);
+    panel.append(projectionRow, depthRow);
+
+    if (this.options.optionsHost) {
+      this.options.optionsHost.append(panel);
+      this.disposers.push(() => panel.remove());
+      return;
+    }
+    const menu = html("details", "rv-menu");
+    const toggle = html("summary");
+    toggle.setAttribute("aria-label", "选项");
+    toggle.title = "选项";
+    panel.prepend(html("strong", "", "选项"));
+    menu.append(toggle, panel);
+    this.el.scene.append(menu);
+    const outside = (e: PointerEvent) => { if (menu.open && !menu.contains(e.target as Node)) menu.open = false; };
+    document.addEventListener("pointerdown", outside);
+    this.disposers.push(() => document.removeEventListener("pointerdown", outside));
+    menu.onkeydown = e => {
+      if (e.key === "Escape" && menu.open) { e.preventDefault(); menu.open = false; toggle.focus(); }
+    };
   }
 
   setTheme(theme: ReplayTheme) {
@@ -372,6 +452,7 @@ export class ReplayViewer {
     this.zones.setTheme(theme);
     this.terrain?.setTheme(theme);
     this.root.style.setProperty("--rv-bg", theme.background);
+    this.updateFollowReadout();
     this.buildLegend();
     this.buildPins();
     this.stage.invalidate();
@@ -461,7 +542,7 @@ export class ReplayViewer {
   }
 
   setView(view: ViewName) {
-    for (const [id, b] of Object.entries(this.el.views)) b.setAttribute("aria-pressed", String(id === view));
+    this.stopFollowing();
     const terrain = this.terrain;
     if (!terrain) return;
     const b = terrain.bounds;
@@ -486,6 +567,77 @@ export class ReplayViewer {
     this.stage.invalidate();
   }
 
+  frameObjectives() {
+    const terrain = this.terrain;
+    if (!terrain || !this.match) return;
+    this.stopFollowing();
+    const points = this.match.scene.zones.flatMap(zone => zone.outline.map(([x, z]) => new Vector3(x, terrain.height(x, z), z)));
+    if (points.length) this.stage.fitPoints(points);
+    else this.setView("wide");
+  }
+
+  private zoomOnUnit(factor: number, x: number, y: number) {
+    if (!this.match || factor >= 1) {
+      this.stopFollowing();
+      return false;
+    }
+    const now = performance.now();
+    let follow = this.follow;
+    // 同一位置连续滚动时，经过指针的其他单位不能抢走镜头。
+    if (!follow || Math.hypot(x - follow.wheelX, y - follow.wheelY) > 4) {
+      const id = this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height);
+      const unit = id === null ? undefined : this.match.scene.byId.get(id);
+      const anchor = unit && this.units.anchor(unit.id);
+      if (unit && anchor && unit.id !== follow?.id && (unit.death === null || this.t < unit.death)) {
+        follow = this.follow = {
+          id: unit.id, offset: this.stage.focus.clone().sub(anchor), start: now, wheelX: x, wheelY: y,
+          zoomStart: now, fromSpan: this.stage.span, toSpan: this.stage.span,
+        };
+        this.updateFollowReadout();
+      }
+    }
+    if (!follow) return false;
+    follow.wheelX = x;
+    follow.wheelY = y;
+    follow.zoomStart = now;
+    follow.fromSpan = this.stage.span;
+    follow.toSpan = Math.max(this.stage.minSpan, Math.min(this.stage.maxSpan, follow.toSpan * factor));
+    this.stage.invalidate();
+    return true;
+  }
+
+  private updateFollowReadout() {
+    const unit = this.follow && this.match?.scene.byId.get(this.follow.id);
+    this.el.follow.hidden = !unit;
+    if (!unit) return;
+    this.el.followName.textContent = `${unit.name} · #${unit.id}`;
+    this.el.followName.title = this.el.followName.textContent;
+    this.el.follow.style.setProperty("--rv-tag", this.styles.get(unit.player)?.color ?? this.theme.players.neutral);
+  }
+
+  private stopFollowing() {
+    if (!this.follow) return;
+    this.follow = null;
+    this.updateFollowReadout();
+    this.stage.invalidate();
+  }
+
+  private centerOnUnit(now: number) {
+    const follow = this.follow;
+    if (!follow) return;
+    const unit = this.match?.scene.byId.get(follow.id);
+    const anchor = this.units.anchor(follow.id);
+    if (!unit || !anchor || (unit.death !== null && this.t >= unit.death)) {
+      this.stopFollowing();
+      return;
+    }
+    // 只衰减初始偏移。收拢后直接跟着本帧模型，即使高速播放也不会落后。
+    const remaining = easeOutRemaining(now - follow.start, CENTER_MS);
+    this.stage.focus.copy(anchor).addScaledVector(follow.offset, remaining);
+    this.stage.updateCamera();
+    if (remaining > 0 || this.stage.span !== follow.toSpan) this.stage.invalidate();
+  }
+
   private frame(now: number) {
     const match = this.match;
     if (this.playing && this.lastTick && match) {
@@ -495,6 +647,11 @@ export class ReplayViewer {
     this.lastTick = this.playing ? now : 0;
     const terrain = this.terrain;
     if (terrain) {
+      const follow = this.follow;
+      if (follow) {
+        const remaining = easeOutRemaining(now - follow.zoomStart, ZOOM_MS);
+        this.stage.span = follow.toSpan + (follow.fromSpan - follow.toSpan) * remaining;
+      }
       const wpp = this.stage.worldPerPixel;
       const theme = this.theme;
       this.units.showPads = this.layers.pads;
@@ -508,6 +665,14 @@ export class ReplayViewer {
       this.trails.end();
       this.projectiles.end();
       this.effects.end();
+      this.centerOnUnit(now);
+      if (this.pointer) {
+        const hovered = this.units.pick(this.stage.camera, this.pointer.x, this.pointer.y, this.stage.width, this.stage.height);
+        if (hovered !== this.units.hovered) {
+          this.units.hovered = hovered;
+          this.stage.invalidate();
+        }
+      }
     }
     this.placeLabels();
     this.keepFlickering();
@@ -552,7 +717,7 @@ export class ReplayViewer {
   /** 固定读数（地图名、机位、图例、字幕）占住的区域：地图标签落在这里时收起，不压在读数上。 */
   private reservedRects() {
     const host = this.el.labels.getBoundingClientRect();
-    return [".rv-title", ".rv-tools", ".rv-legend", ".rv-caption:not([hidden])"].flatMap(sel => {
+    return [".rv-title", ".rv-menu", ".rv-legend", ".rv-follow:not([hidden])", ".rv-caption:not([hidden])"].flatMap(sel => {
       const node = this.root.querySelector(sel);
       if (!node) return [];
       const r = node.getBoundingClientRect();

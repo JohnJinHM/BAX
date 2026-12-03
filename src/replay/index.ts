@@ -22,4 +22,4 @@ export { smoothTrack } from "./tracks";
 export { appendTrail, TrailLayer } from "./trails";
 export { isAirborneType, maxSpeedOf, modelKindOf, UnitType, type UnitVariant } from "./unit-kinds";
 export { UnitLayer, type UnitDraw } from "./unit-layer";
-export { ReplayViewer, type UnitCard, type ViewerLayers, type ViewerOptions, type ViewName } from "./viewer";
+export { ReplayViewer, type UnitCard, type ViewerLayers, type ViewerOptions, type ViewerPalette, type ViewName } from "./viewer";

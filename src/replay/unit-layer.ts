@@ -320,9 +320,14 @@ export class UnitLayer {
     let best: number | null = null, bestD = Infinity;
     for (let i = 0; i < this.drawnIndex; i++) {
       const d = this.drawn[i];
-      v.set(d.x, d.y, d.z).project(camera);
+      v.set(d.x, d.y, d.z).applyMatrix4(camera.matrixWorldInverse);
+      // 正交投影的 w 为 1，透视投影的 w 为到镜头的纵深。
+      const clipW = camera.projectionMatrix.elements[15] + v.z * camera.projectionMatrix.elements[11];
+      if (clipW <= 0) continue;
+      v.applyMatrix4(camera.projectionMatrix);
+      if (Math.abs(v.z) > 1) continue;
       const sx = (v.x + 1) * width / 2, sy = (1 - v.y) * height / 2;
-      const reach = Math.max(slopPx, d.r / this.worldPerPixel);
+      const reach = Math.max(slopPx, d.r * camera.projectionMatrix.elements[5] * height / (2 * clipW));
       const dist = Math.hypot(sx - x, sy - y);
       if (dist < reach && dist < bestD) { bestD = dist; best = d.id; }
     }
