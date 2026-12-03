@@ -32,6 +32,7 @@ function togglePlayer(id: number) {
 }
 const lifeScale = ref(100);
 const lifeHeight = computed(() => Math.round(30 * lifeScale.value / 100));
+const grouping = ref<"team" | "class">("team");
 const team = ref("");
 const selectedPlayers = ref<(string | number)[]>([]);
 const selectedKinds = ref<(string | number)[]>(Object.keys(unitClassNames));
@@ -100,7 +101,8 @@ const filtered = computed(() => entries.value.filter((s) =>
   (includeRefunded.value || !s.refunded)));
 const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart.value, scopeEnd.value)));
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
-const wholeReport = computed(() => start.value === 0 && end.value === fullEnd.value && includeRefunded.value);
+const fullRange = computed(() => start.value === 0 && end.value === fullEnd.value);
+const wholeReport = computed(() => fullRange.value && includeRefunded.value);
 const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
 const fieldRows = computed<ClassBarRow[]>(() => {
   const byPlayer = new Map<number, ClassBarRow["models"]>();
@@ -310,9 +312,14 @@ watch(mode, async next => {
 
       <div class="toolbar">
         <span v-if="mode === 'field'" class="muted">统计时刻</span>
-        <button v-else type="button" @click="setRange(0, fullEnd)">全局</button>
         <button v-if="mode === 'life' || mode === 'players'" type="button" :disabled="!rows.length"
           @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
+        <button v-if="mode !== 'field' && !fullRange" type="button" @click="setRange(0, fullEnd)">全局</button>
+        <div v-if="mode === 'tree'" class="grouping" role="group" aria-label="出兵分布归类">
+          <span>归类</span>
+          <button type="button" :aria-pressed="grouping === 'team'" @click="grouping = 'team'">按队伍</button>
+          <button type="button" :aria-pressed="grouping === 'class'" @click="grouping = 'class'">按单位类型</button>
+        </div>
         <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
         <label v-if="mode === 'life'" class="life-scale">纵向缩放 <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
           <output>{{ lifeScale }}%</output></label>
@@ -324,7 +331,7 @@ watch(mode, async next => {
       </div>
     </div>
     <KeepAlive>
-      <DeploymentTreemap v-if="mode === 'tree'" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
+      <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
     </KeepAlive>
     <template v-if="mode === 'field'">
       <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="个" metric="在场数量" label="各玩家在场单位" />
@@ -332,7 +339,7 @@ watch(mode, async next => {
     </template>
     <template v-if="mode === 'life' || mode === 'players'">
     <div ref="plot" class="plot" :style="{ maxHeight: `${plotHeight}px` }" @scroll="moveSelection()">
-      <SortieTimeRuler v-if="start !== 0 || end !== fullEnd" class="plot-ruler" :start="start" :end="end" />
+      <SortieTimeRuler v-if="!fullRange" class="plot-ruler" :start="start" :end="end" />
         <div :key="mode" ref="selectionSurface" class="plot-content" :class="{ selecting: box }" :tabindex="mode === 'life' ? 0 : undefined" :aria-label="mode === 'life' ? '存续时间单位选择' : undefined" @pointerdown="beginSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="closeSelection(true)" @lostpointercapture="closeSelection(true)" @keydown="escapeSelection">
         <div v-for="row in rows" :key="row.player.id" class="timeline-row">
           <div class="player-heading">
@@ -422,6 +429,9 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .search { flex: 1; min-width: 140px; }.search input { width: 100%; max-width: none; }
 .check { flex-direction: row; align-items: center; min-height: 32px; }
 .toolbar { min-height:32px; margin:12px 0 8px; }.toolbar label { flex-direction: row; align-items: center; margin-left: auto; }
+.grouping { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.grouping span { color:var(--bax-muted); }
+.grouping button[aria-pressed=true] { border-color:var(--bax-accent); background:var(--bax-selected-bg); }
 .time-strip, .plot { scrollbar-gutter:stable; }
 /* Reserve space outside the plot for the range handles, keeping the first and last bins clickable. */
 .time-strip { overflow:hidden; margin-inline:-12px; padding-inline:12px; }

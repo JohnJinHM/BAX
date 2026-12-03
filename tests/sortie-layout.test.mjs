@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/main/sortie-layout.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { clusterEntries, clusterNearby, unitTiles, lifeMinimum, fitMark, packLanes, timeBins, netValue, inRange, presenceAt } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { clusterEntries, clusterNearby, unitTiles, lifeMinimum, fitMark, packLanes, timeBins, netValue, inRange, presenceAt, fieldCounts } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const entry = (key, spawnSecs, unitId = 1, refunded = false) => ({ key, spawnSecs, unitId, refunded, cost: 100 });
 
 test('fielded units enter at spawn, leave at a known exit, and keep uncertain returns separate', () => {
@@ -14,6 +14,16 @@ test('fielded units enter at spawn, leave at a known exit, and keep uncertain re
   assert.equal(presenceAt({...unit,deathSecs:30},30),'absent');
   assert.equal(presenceAt({...unit,refunded:true,refundSecs:30},30),'absent');
   assert.deepEqual([9,10,11].map(t => presenceAt({...unit,refunded:true},t)), ['absent','present','unknown']);
+});
+
+test('field heat samples count surviving units through idle periods, including both endpoints', () => {
+  const units = [
+    entry(0, 0), { ...entry(1, 0), deathSecs: 3 },
+    { ...entry(2, 2, 1, true), refundSecs: 4 }, entry(3, 3, 1, true), entry(4, 6),
+  ];
+  assert.deepEqual(fieldCounts(units, 6, 80), [2, 2, 3, 3, 1, 1, 2]);
+  assert.deepEqual(fieldCounts(units, 6, 3), [2, 3, 2]);
+  assert.deepEqual(fieldCounts([], 0, 80), [0]);
 });
 
 test('same-second repeated types merge even when interleaved; individual entries survive', () => {

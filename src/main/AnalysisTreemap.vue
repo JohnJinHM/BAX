@@ -30,12 +30,15 @@ const layout = computed(() => (props.teamView ? teamColumns : treemap)(weighted.
 }));
 type Box = { x: number; y: number; width: number; height: number };
 const style = (r: Box) => ({ left:r.x+"px", top:r.y+"px", width:r.width+"px", height:r.height+"px" });
-function paint(color: string, index: number) {
+function paint(tile: TreeTile, teamColor: string, index: number) {
+  const color = tile.color ?? teamColor;
   const rgb = parseCssColor(color);
   if (!rgb) return { backgroundColor:color };
   const peak = Math.max(rgb[0],rgb[1],rgb[2]);
-  const shade = [.78,.64,.86,.69][index % 4];
-  const channel = (n: number) => Math.max(0, peak - (peak - n) * 1.65) * shade;
+  // 用明暗区分同队玩家。兵种已有独立色相，保留亮度并提高色度。
+  const shade = tile.color ? Math.min(1.2, 255 / Math.max(1, peak)) : [.78,.64,.86,.69][index % 4];
+  const chroma = tile.color ? Math.min(2.2, peak / Math.max(1, peak - Math.min(rgb[0], rgb[1], rgb[2]))) : 1.65;
+  const channel = (n: number) => Math.max(0, peak - (peak - n) * chroma) * shade;
   const fill = toHex([channel(rgb[0]),channel(rgb[1]),channel(rgb[2]),1]);
   return { backgroundColor:fill, color:onAccent(fill) };
 }
@@ -138,7 +141,7 @@ function animate(el: Element, entering: boolean, done: () => void) {
               <div class="tiles" :style="{top:g.top+'px'}">
                 <button v-for="({item,rect},index) in g.tiles" :key="item.key" type="button" class="tile"
                   :class="{small:rect.width < 108 || rect.height < 70, tiny:rect.width < 56 || rect.height < 42}"
-                  :style="{...style(rect), ...paint(item.color ?? g.item.color,index)}" :data-group="g.item.key" :data-key="item.key"
+                  :style="{...style(rect), ...paint(item, g.item.color, index)}" :data-group="g.item.key" :data-key="item.key"
                   :title="description(g.item,item)" :aria-label="description(g.item,item)" @click="choose(g.item.key,item.key,$event)">
                   <UnitIcon v-if="item.icon && rect.width >= 44 && rect.height >= 58" v-bind="item.icon" />
                   <span class="tile-name">{{ item.label }}</span><b>{{ count(item.value) }} {{ unit }}</b><small v-if="item.share">{{ item.share }}</small>

@@ -2,12 +2,17 @@
 import { computed } from "vue";
 import SortieTimeRuler from "./SortieTimeRuler.vue";
 import { mmss } from "../shared/format";
-import { timeBins, type Entry } from "./sortie-layout";
+import { fieldCounts, timeBins, type Entry } from "./sortie-layout";
 
 const props = defineProps<{ entries: Entry[]; duration: number; start: number; end: number; sliceAt?: number; selected: Set<number> }>();
 const emit = defineEmits<{ slice: [at: number]; range: [start: number, end: number]; select: [entries: Entry[], event: MouseEvent] }>();
-const bins = computed(() => timeBins(props.entries, 0, props.duration, props.duration / 80));
-const peak = computed(() => Math.max(1, ...bins.value.map(bin => bin.entries.length)));
+const samples = 80;
+const sliceMode = computed(() => props.sliceAt != null);
+const bins = computed(() => timeBins(props.entries, 0, props.duration, props.duration / samples));
+const counts = computed(() => sliceMode.value
+  ? fieldCounts(props.entries, props.duration, samples)
+  : bins.value.map(bin => bin.entries.length));
+const peak = computed(() => Math.max(1, ...counts.value));
 const time = (seconds: number) => mmss(seconds * 1000);
 type Edge = "start" | "end";
 let drag: { id: number; edge?: Edge; x: number; start: number; end: number; width: number; moved: boolean } | null = null;
@@ -79,12 +84,12 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 
 <template>
   <div class="navigator">
-    <div class="overview" role="group" aria-label="全场出兵时间条" :title="sliceAt == null ? '单击统计条选择单位，拖动时间条平移，拖动两端调整范围' : '选择在场单位的统计时刻'" @pointerdown="begin" @pointermove="move"
+    <div class="overview" role="group" :aria-label="sliceMode ? '全场在场单位数量' : '全场出兵时间条'" :title="sliceAt == null ? '单击统计条选择单位，拖动时间条平移，拖动两端调整范围' : '柱高表示当前筛选下的在场单位数量，拖动以选择统计时刻'" @pointerdown="begin" @pointermove="move"
       @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click="recenter">
-      <svg :viewBox="`0 0 ${bins.length * 10} 40`" preserveAspectRatio="none" aria-hidden="true">
-        <rect v-for="(bin, i) in bins" :key="i" :x="i * 10" :y="38 - bin.entries.length / peak * 32"
-          width="8" :height="Math.max(1, bin.entries.length / peak * 32)"
-          :fill="bin.entries.length && bin.entries.every(s => selected.has(s.key)) ? 'var(--bax-accent)' : 'var(--bax-muted)'" />
+      <svg :viewBox="`0 0 ${counts.length * 10} 40`" preserveAspectRatio="none" aria-hidden="true">
+        <rect v-for="(count, i) in counts" :key="i" :x="i * 10" :y="38 - count / peak * 32"
+          width="8" :height="Math.max(1, count / peak * 32)"
+          :fill="!sliceMode && count && bins[i].entries.every(s => selected.has(s.key)) ? 'var(--bax-accent)' : 'var(--bax-muted)'" />
       </svg>
       <input v-if="sliceAt != null" class="slice" type="range" aria-label="在场单位统计时刻" :aria-valuetext="time(sliceAt)"
         min="0" :max="duration" step="1" :value="sliceAt" @input="emit('slice', ($event.target as HTMLInputElement).valueAsNumber)" />

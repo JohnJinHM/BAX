@@ -8,8 +8,7 @@ import { deploymentModels, type DeploymentPlayer } from "./deployment-models";
 import AnalysisTreemap from "./AnalysisTreemap.vue";
 import TreemapUnitDetail from "./TreemapUnitDetail.vue";
 
-const props = defineProps<{ players: DeploymentPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
-const grouping = ref<"team" | "class">("team");
+const props = defineProps<{ grouping: "team" | "class"; players: DeploymentPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
 const selectedClass = ref<UnitClass>();
 const selectedTeam = ref<Team | null>();
 const playerId = ref<number>();
@@ -27,7 +26,7 @@ const groups = computed<TreeGroup[]>(() => {
       key,label:u.unitName,value:u.deployedScore,icon:{id:u.unitId,name:u.unitName,kind:u.class,thumbnail:u.thumbnail},
     }))}];
   }
-  if (grouping.value === "class") {
+  if (props.grouping === "class") {
     const kind = selectedClass.value;
     if (kind) {
       return [...new Set([...props.teams, ...props.players.map(p => p.team)])].map(team => ({
@@ -75,10 +74,10 @@ const extra = computed(() => {
 });
 function choose(_group:string, key:string) {
   if (player.value) unitKey.value = key;
-  else if (grouping.value === "class" && !selectedClass.value) selectedClass.value = key as UnitClass;
+  else if (props.grouping === "class" && !selectedClass.value) selectedClass.value = key as UnitClass;
   else {
     playerId.value = Number(key);
-    if (grouping.value === "team") selectedTeam.value = props.players.find(p => p.id === playerId.value)?.team ?? null;
+    if (props.grouping === "team") selectedTeam.value = props.players.find(p => p.id === playerId.value)?.team ?? null;
     unitKey.value = undefined;
   }
 }
@@ -90,7 +89,7 @@ function navigate(depth: number) {
     selectedClass.value = undefined;
   }
 }
-watch(grouping, () => navigate(0), { flush: "sync" });
+watch(() => props.grouping, () => navigate(0), { flush: "sync" });
 // Scope changes can remove the focused player or model while the user is drilled in.
 watch(() => props.players, () => {
   if (!props.players.length || (playerId.value != null && !player.value) ||
@@ -101,11 +100,6 @@ watch(() => props.players, () => {
 </script>
 <template>
   <div class="drill">
-    <div class="grouping" role="group" aria-label="出兵分布归类">
-      <span>归类</span>
-      <button type="button" :aria-pressed="grouping === 'team'" @click="grouping = 'team'">按队伍</button>
-      <button type="button" :aria-pressed="grouping === 'class'" @click="grouping = 'class'">按单位类型</button>
-    </div>
     <AnalysisTreemap :groups="groups" unit="分" label="出兵分数矩形树图" :path="path" :team-view="!player && (grouping === 'team' || !!selectedClass)"
       :view-key="JSON.stringify([grouping,selectedClass,selectedTeam,player?.id,unitKey,path.length])" :detail="!!model" @choose="choose" @navigate="navigate">
       <template #total>{{ count(points) }} 分</template>
@@ -117,8 +111,5 @@ watch(() => props.players, () => {
   </div>
 </template>
 <style scoped>
-.grouping { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; }
-.grouping span { color:var(--bax-muted); }
-.grouping button[aria-pressed=true] { border-color:var(--bax-accent); background:var(--bax-selected-bg); }
 p {font-size:calc(12px * var(--bax-font-scale));color:var(--bax-muted);}
 </style>

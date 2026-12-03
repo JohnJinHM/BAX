@@ -68,12 +68,21 @@ export function netValue(entries: Entry[]) {
   return entries.reduce((total, entry) => total + (entry.refunded ? 0 : entry.cost), 0);
 }
 
-/** 开始时计入，在已知阵亡或回收时刻移出。缺少回收时刻的单位单列。 */
+/** 开始时计入，在已知阵亡或回收时刻移出。回收时刻未知的单位仅在出兵当秒可确认。 */
 export function presenceAt(s: Pick<Sortie, "spawnSecs" | "refunded" | "refundSecs" | "deathSecs">, at: number) {
   if (at < s.spawnSecs) return "absent";
   if (s.refunded && s.refundSecs == null) return at === s.spawnSecs ? "present" : "unknown";
   const exit = s.refunded ? s.refundSecs : s.deathSecs;
   return exit != null && at >= exit ? "absent" : "present";
+}
+
+/** 和时间切片共用在场判定，采样包含开局与结束当秒。 */
+export function fieldCounts(entries: Entry[], duration: number, samples: number) {
+  const length = Math.max(1, Math.min(samples, Math.floor(duration) + 1));
+  return Array.from({ length }, (_, index) => {
+    const at = Math.round(duration * index / Math.max(1, length - 1));
+    return entries.reduce((total, entry) => total + Number(presenceAt(entry, at) === "present"), 0);
+  });
 }
 
 export function timeBins(entries: Entry[], start: number, end: number, step: number) {
