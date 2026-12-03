@@ -3,6 +3,8 @@
 // 侧栏（导入、观察者、图层、单位信息）由调用方自己做，通过 onChange 和 unitCard 取数据。
 
 import "./viewer.css";
+import { ReplayAudio } from "./sound";
+import { soundEvents, type Cue } from "./sound-events";
 
 import { DataTexture, Mesh, RGBAFormat, SRGBColorSpace, Vector3, type Material } from "three";
 
@@ -95,6 +97,9 @@ export class ReplayViewer {
   private map: ReplayMap | null = null;
   private mapIndex: Promise<MapEntry[]> | null = null;
   private match: MatchPlayback | null = null;
+  private audio = new ReplayAudio();
+  private soundSwitch = html("input");
+  private skipAudioTick = false;
   private styles = new Map<number, PlayerStyle>();
   private observerId: number | null = null;
   private t = 0;
@@ -209,12 +214,17 @@ export class ReplayViewer {
       },
       onClick: (x, y) => {
         if (!this.match) return;
-        this.units.selected = this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height);
-        this.stage.invalidate();
-        this.onChange?.();
+        const id = this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height);
+        if (id !== null && id !== this.units.selected && this.soundSwitch.checked) {
+          void this.auditionSound("select");
+        }
+        this.select(id);
       },
     });
     stageHost.addEventListener("pointerdown", () => scene.focus({ preventScroll: true }));
+    const visibilityChanged = () => { this.audio.stop(); this.skipAudioTick = true; };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    this.disposers.push(() => document.removeEventListener("visibilitychange", visibilityChanged));
 
     play.onclick = () => this.togglePlay();
     speed.onclick = () => {
@@ -287,6 +297,8 @@ export class ReplayViewer {
     this.useTerrain(map, scene);
     if (map && !scene.zones.length) scene.zones = matchZones(map.info, scene.control, scene.zoneCount);
     this.match = new MatchPlayback(scene, { units: this.units, trails: this.trails, projectiles: this.projectiles, effects: this.effects, zones: this.zones, terrain: this.terrain! });
+    const position = this.match.position, terrain = this.terrain!;
+    this.audio.setScene(() => soundEvents(scene, position, (x, z) => terrain.height(x, z)));
     this.observerId = scene.players.some(p => p.id === observer) ? observer : scene.players[0]?.id ?? null;
     this.units.selected = null;
     this.units.hovered = null;
@@ -313,6 +325,7 @@ export class ReplayViewer {
     this.stopFollowing();
     this.setPlaying(false);
     this.match = null;
+    this.audio.setScene(null);
     this.units.selected = this.units.hovered = null;
     this.zones.clear();
     this.buildZoneLabels();
@@ -375,6 +388,12 @@ export class ReplayViewer {
 
   private mountOptions() {
     const panel = html("div", "rv-options");
+    const soundRow = html("label");
+    this.soundSwitch.type = "checkbox";
+    this.soundSwitch.checked = true;
+    this.soundSwitch.onchange = () => { void this.setSoundEnabled(this.soundSwitch.checked); };
+    soundRow.append(this.soundSwitch, "回放音效");
+    panel.append(soundRow);
     for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦选中单位"], ["captions", "击毁报幕"]] as const) {
       const row = html("label");
       const box = html("input");
@@ -526,8 +545,30 @@ export class ReplayViewer {
 
   // ---------------------------------------------------------------- 播放
 
+  private audioUnavailable() {
+    this.soundSwitch.checked = false;
+    this.soundSwitch.title = "音效载入失败，重新勾选可重试";
+  }
+
+  async setSoundEnabled(on: boolean) {
+    this.soundSwitch.checked = on;
+    this.soundSwitch.title = "";
+    if (!on) { this.audio.stop(); return false; }
+    try { await this.audio.unlock(); }
+    catch { this.audioUnavailable(); }
+    return this.soundSwitch.checked;
+  }
+
+  async auditionSound(cue: Cue) {
+    if (!this.soundSwitch.checked) return;
+    try { await this.audio.audition(cue); }
+    catch { this.audioUnavailable(); }
+  }
+
   setPlaying(on: boolean) {
     this.playing = on && this.match !== null;
+    if (!this.playing) this.audio.stop();
+    else if (this.soundSwitch.checked) void this.setSoundEnabled(true);
     this.lastTick = 0;
     this.stage.setAnimating(this.playing);
     this.stage.invalidate();
@@ -541,6 +582,7 @@ export class ReplayViewer {
 
   seek(seconds: number) {
     if (!this.match) return;
+    this.audio.stop();
     this.t = Math.min(Math.max(seconds, 0), this.match.scene.duration);
     this.stage.invalidate();
   }
@@ -650,10 +692,15 @@ export class ReplayViewer {
   private frame(now: number) {
     const match = this.match;
     if (this.playing && this.lastTick && match) {
+      const from = this.t;
       this.t += (now - this.lastTick) / 1000 * this.speed;
+      if (this.soundSwitch.checked && !this.skipAudioTick && now - this.lastTick < 900) {
+        this.audio.tick(from, Math.min(this.t, match.scene.duration), this.stage, this.layers.shots, this.layers.bullets, this.selected);
+      }
       if (this.t >= match.scene.duration) { this.t = match.scene.duration; this.setPlaying(false); }
     }
     this.lastTick = this.playing ? now : 0;
+    this.skipAudioTick = false;
     const terrain = this.terrain;
     if (terrain) {
       const follow = this.follow;
@@ -877,6 +924,7 @@ export class ReplayViewer {
 
   dispose() {
     this.closeExport?.();
+    this.audio.dispose();
     this.loadToken++;
     window.clearTimeout(this.flickerTimer);
     for (const d of this.disposers) d();

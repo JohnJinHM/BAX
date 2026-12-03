@@ -84,6 +84,10 @@ SOFTWARE.
 
 “轨道”皮肤的等宽字体 IBM Plex Mono 来自 npm 包 `@fontsource/ibm-plex-mono`（5.3.0），引入 400、500 两个字重，woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 IBM Corp. All rights reserved.`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
 
+## 回放音效
+
+回放音效包 `src/replay-soundbank/combat.ogg` 中的点选、占领、开火、发射、落点、命中与击毁声由《Broken Arrow》的 UI、武器音效采样加工或测音重合成。武器分类依据游戏武器和弹药预设。相关素材权利归原权利人所有，不在 BAX 的 MIT 许可范围内。
+
 ## 回放视频导出
 
 回放视频导出使用 Mediabunny 1.66.5 封装 MP4。该库采用 MPL-2.0。[源码与许可](https://www.npmjs.com/package/mediabunny/v/1.66.5)
