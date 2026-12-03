@@ -348,7 +348,8 @@ export function fixtureReport(id: number): MatchReportView | null {
       c.damage += s.damage;
       if (s.deathSecs != null && !s.refunded) c.lossValue += s.cost;
       comp.set(s.class, c);
-      const r = units.get(s.unitId) ?? {
+      const r: PlayerReport["units"][number] = units.get(s.unitId) ?? {
+        scoredDeployments: [],
         unitId: s.unitId,
         variantKey: s.variantKey, unitName: s.unitName, thumbnail: s.thumbnail,
         class: s.class,
@@ -363,6 +364,7 @@ export function fixtureReport(id: number): MatchReportView | null {
         firstSpawnSecs: s.spawnSecs,
       };
       r.count++;
+      r.scoredDeployments.push({ cost: s.cost, refunded: s.refunded, destructionScore: s.kills * (45 + (s.unitId * 7 + s.spawnSecs) % 52 * 5) });
       r.deployedScore += s.cost;
       if (!s.refunded && s.deathSecs != null) r.lossValue += s.cost;
       r.metrics.supply += s.unitId%31+7;
@@ -388,7 +390,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       oldRating: old,
       newRating: old == null ? null : old + (playerWon ? 9 + Math.round(rand() * 8) : -(8 + Math.round(rand() * 8))),
       deployedValue: deployed,
-      destructionScore: Math.round(deployed * (0.6 + rand() * 0.9)),
+      destructionScore: [...units.values()].reduce((sum, u) => sum + u.scoredDeployments.reduce((n, s) => n + s.destructionScore, 0), 0),
       lossesScore: Math.round(deployed * (0.4 + rand() * 0.5)),
       destruction: Math.floor(10 + rand() * 40),
       losses: Math.floor(8 + rand() * 30),

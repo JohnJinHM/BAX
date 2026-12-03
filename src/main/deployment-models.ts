@@ -4,13 +4,14 @@ import type { ClassShare } from "../shared/bindings/ClassShare";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Sortie } from "../shared/bindings/Sortie";
 
-export type DeploymentPlayer = Pick<PlayerReport, "id" | "name" | "team" | "units" | "composition">;
+type DeploymentUnit = Omit<UnitRow, "scoredDeployments">;
+export type DeploymentPlayer = Pick<PlayerReport, "id" | "name" | "team" | "composition"> & { units: DeploymentUnit[] };
 
 export const modelKey = (id: number | null, name: string) => JSON.stringify([id, name]);
 
 /** Merge equipment variants that have the same resolved model name in the treemap. */
-export function deploymentModels(units: UnitRow[]) {
-  const models = new Map<string, UnitRow>();
+export function deploymentModels(units: DeploymentUnit[]) {
+  const models = new Map<string, DeploymentUnit>();
   for (const unit of units) {
     const key = modelKey(unit.unitId, unit.unitName);
     const row = models.get(key);
@@ -36,7 +37,7 @@ export function scopeDeployments(
   sorties: Sortie[] | null,
   matchesUnit: (unit: Pick<UnitRow, "class" | "unitName">) => boolean,
 ): DeploymentPlayer[] {
-  const timed = new Map<number, UnitRow[]>();
+  const timed = new Map<number, DeploymentUnit[]>();
   for (const s of sorties ?? []) {
     const units = timed.get(s.player) ?? [];
     units.push({

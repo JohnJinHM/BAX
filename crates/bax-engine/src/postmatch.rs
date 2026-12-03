@@ -133,6 +133,7 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                     let end = u.death_time.filter(|&t| t > 0);
                     Some(UnitInput {
                         actual_cost: u.cost,
+                        destruction_score: None,
                         loadout: crate::cooldowns::report_loadout(u.id?, &u.option_ids),
                         metrics: unit_metrics(u),
                         key: key.clone(),
@@ -292,6 +293,7 @@ pub(crate) fn load_view(
                     .filter_map(|values| values.get(&key))
                     .filter(|v| v.unit_id == u.unit_id);
                 u.actual_cost = matches.clone().find_map(|v| v.cost).or(u.actual_cost);
+                u.destruction_score = matches.clone().find_map(|v| v.destruction_score);
                 if !u.refunded {
                     u.death_time = matches.find_map(|v| v.death_time).or(u.death_time);
                 }

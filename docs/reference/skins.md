@@ -12,7 +12,7 @@
 | `--bax-bg-rgb` | 底色的 RGB 三元组；悬浮窗按设置里的不透明度与它组合 |
 | `--bax-surface` | 卡片、导航等面板；可以半透明 |
 | `--bax-surface-2` | 面板上的输入框、按钮、下拉、图表提示框 |
-| `--bax-fg`、`--bax-soft`、`--bax-muted` | 主要文字、出兵分析里的次要文字、说明与标签 |
+| `--bax-fg`、`--bax-soft`、`--bax-muted` | 主要文字、单位分析里的次要文字、说明与标签 |
 | `--bax-faint` | 坐标轴、禁用与最次要的标注，不承担需要阅读的文字 |
 | `--bax-border`、`--bax-divider` | 面板与表格的线、单位明细里更淡的分隔线 |
 | `--bax-accent`、`--bax-on-accent` | 强调色与主按钮上的文字 |

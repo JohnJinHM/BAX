@@ -229,6 +229,7 @@ pub struct LoadoutStats {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UnitInput {
     pub actual_cost: Option<i64>,
+    pub destruction_score: Option<i64>,
     pub loadout: Option<LoadoutStats>,
     pub metrics: UnitMetrics,
     pub option_ids: Vec<i64>,
@@ -379,6 +380,17 @@ pub struct UnitRow {
     /// 净投入价值，扣除回收单位。
     pub value: i64,
     pub first_spawn_secs: Option<i64>,
+    pub scored_deployments: Vec<ScoredDeployment>,
+}
+
+/// 已核对摧毁分的一次出兵，含零分和缺少出生时刻的实例。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ScoredDeployment {
+    pub cost: Option<i64>,
+    pub destruction_score: i64,
+    pub refunded: bool,
 }
 
 /// 一次出兵。
@@ -592,6 +604,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             entry.loss_value += loss;
 
             let row = units.entry(variant_key.clone()).or_insert(UnitRow {
+                scored_deployments: Vec::new(),
                 loss_value: 0,
                 metrics: UnitMetrics::default(),
                 transferred: 0,
@@ -611,6 +624,13 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
                 first_spawn_secs: None,
             });
             row.loss_value += loss;
+            if let Some(destruction_score) = u.destruction_score {
+                row.scored_deployments.push(ScoredDeployment {
+                    cost: u.actual_cost,
+                    destruction_score,
+                    refunded: u.refunded,
+                });
+            }
             row.deployed_score += cost;
             row.metrics += &u.metrics;
             row.transferred += u32::from(transferred_to.is_some());

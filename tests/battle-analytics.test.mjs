@@ -9,6 +9,22 @@ async function moduleFrom(file) {
   return import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 }
 const { treemap, teamColumns } = await moduleFrom('treemap-layout.ts');
+const { unitScatter } = await moduleFrom('unit-scatter.ts');
+
+test('unit scatter counts each deployment in the filtered mean and merges exact overlaps', () => {
+  const sample = (cost, destructionScore, refunded=false) => ({cost, destructionScore, refunded});
+  const player = (id, team, name, count, refunded, scoredDeployments) => ({
+    id, team, units:[{unitName:name, count, refunded, scoredDeployments}],
+  });
+  const players = [player(1,'alpha','A',4,1,[sample(100,0),sample(100,0,true),sample(null,400)]),
+    player(2,'bravo','B',2,0,[sample(100,0),sample(0,200)])];
+  const all = unitScatter(players, () => true, true);
+  assert.deepEqual([all.eligible,all.plotted,all.average], [6,4,50]);
+  assert.deepEqual(all.points.map(p=>[p.cost,p.score,p.count,p.team]), [[0,200,1,'bravo'],[100,0,3,'mixed']]);
+  const filtered = unitScatter(players, unit => unit.unitName === 'A', false);
+  assert.deepEqual([filtered.eligible,filtered.plotted,filtered.average], [3,1,0]);
+  assert.equal(unitScatter(players, () => false, true).average,null);
+});
 const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue } = await moduleFrom('../shared/player-analysis.ts');
 
 test('treemap partitions wide and narrow plots with exact, disjoint tile areas', () => {

@@ -118,12 +118,26 @@ fn transferred_units_count_for_the_player_who_deployed_them() {
     let mut a = player(1, Team::Alpha, vec![unit("10", 1, 5)]);
     a.transferred_out = vec!["11".to_owned()];
     // 11 是 A 出的，转交给了 B，比赛结束时在 B 名下
-    let b = player(2, Team::Alpha, vec![unit("11", 4, 30), unit("12", 2, 70)]);
+    let mut transferred = unit("11", 4, 30);
+    transferred.destruction_score = Some(125);
+    transferred.actual_cost = Some(0);
+    let b = player(2, Team::Alpha, vec![transferred, unit("12", 2, 70)]);
     let analysis = analyze(&input(vec![a, b]), &catalog());
 
     let a = find(&analysis, 1);
     assert_eq!(a.sorties, 2);
     assert_eq!(a.transferred_out, 1);
+    let scores = &a
+        .units
+        .iter()
+        .find(|u| u.unit_id == 4)
+        .unwrap()
+        .scored_deployments;
+    assert_eq!(scores.len(), 1);
+    assert_eq!(
+        (scores[0].cost, scores[0].destruction_score),
+        (Some(0), 125)
+    );
     let b = find(&analysis, 2);
     assert_eq!(b.sorties, 1);
     assert_eq!(b.units.len(), 1);

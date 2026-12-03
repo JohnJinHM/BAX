@@ -9,6 +9,8 @@ import type { Entry } from "./sortie-layout";
 import { keysInBox, selectionBox, selectKeys } from "./sortie-selection";
 import type { Point, SelectionBox, SelectionMark } from "./sortie-selection";
 import SortieTimeRange from "./SortieTimeRange.vue";
+import UnitScoreScatter from "./UnitScoreScatter.vue";
+import { unitScatter } from "./unit-scatter";
 import SortieTimeRuler from "./SortieTimeRuler.vue";
 import { scopeDeployments } from "./deployment-models";
 import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
@@ -19,9 +21,9 @@ import CheckFilter from "./CheckFilter.vue";
 import { useSnapshot, errorText } from "../shared/engine";
 import { useSetting, saveSetting } from "../shared/settings";
 
-const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
+const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; loadingScores: boolean }>();
 const emit = defineEmits<{ range: [start: number, end: number] }>();
-const mode = ref<"tree" | "players" | "life" | "field">("life");
+const mode = ref<"scatter" | "tree" | "players" | "life" | "field">("scatter");
 const explorer = ref<HTMLElement | null>(null);
 const controls = ref<HTMLElement | null>(null);
 const laneId = useId();
@@ -104,6 +106,7 @@ const sliceAt = computed(() => manualSlice.value ?? peakFieldTime(
 ));
 const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart.value, scopeEnd.value)));
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
+const scatter = computed(() => unitScatter(visiblePlayers.value, matchesUnit, includeRefunded.value));
 const fullRange = computed(() => start.value === 0 && end.value === fullEnd.value);
 const wholeReport = computed(() => fullRange.value && includeRefunded.value);
 const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
@@ -283,7 +286,7 @@ watch(fullEnd, (next, previous) => {
 watch(recordEnd, limit => {
   if (manualSlice.value != null) manualSlice.value = Math.min(manualSlice.value, limit);
 });
-watch(() => mode.value === "field" ? [sliceAt.value, sliceAt.value] : [start.value, end.value],
+watch(() => mode.value === "scatter" ? [0, fullEnd.value] : mode.value === "field" ? [sliceAt.value, sliceAt.value] : [start.value, end.value],
   ([from, to]) => emit("range", from, to), { immediate: true });
 watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; }, { flush: "sync" });
 watch(mode, async next => {
@@ -300,11 +303,11 @@ watch(mode, async next => {
 </script>
 
 <template>
-  <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" aria-label="出兵分析">
+  <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" aria-label="单位分析">
     <div ref="controls" class="explorer-controls">
-    <div class="heading"><h3>出兵分析</h3><span v-if="mode !== 'field'" class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
+    <div class="heading"><h3>单位分析</h3><span v-if="mode === 'scatter'" class="muted">全场 · {{ count(scatter.eligible) }} 次出兵</span><span v-else-if="mode !== 'field'" class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
     <div class="modes" role="group" aria-label="分析视图">
-      <button v-for="item in ([['life', '存续时间'], ['players', '出兵批次'], ['field', '在场单位'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
+      <button v-for="item in ([['scatter', '价值与摧毁'], ['life', '存续时间'], ['players', '出兵批次'], ['field', '在场单位'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
     </div>
     <div class="filters">
       <label>队伍<select v-model="team" class="dropdown-trigger"><option value="">双方队伍</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
@@ -315,7 +318,7 @@ watch(mode, async next => {
       <button @click="resetFilters">重置筛选</button>
     </div>
 
-      <div class="toolbar">
+      <div v-if="mode !== 'scatter'" class="toolbar">
         <span v-if="mode === 'field'" class="muted">统计时刻</span>
         <button v-if="mode === 'life' || mode === 'players'" type="button" :disabled="!rows.length"
           @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
@@ -329,12 +332,13 @@ watch(mode, async next => {
         <label v-if="mode === 'life'" class="life-scale">纵向缩放 <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
           <output>{{ lifeScale }}%</output></label>
       </div>
-      <div class="time-strip">
+      <div v-if="mode !== 'scatter'" class="time-strip">
         <SortieTimeRange :entries="filtered" :duration="mode === 'field' ? recordEnd : fullEnd" :start="start" :end="end"
           :slice-at="mode === 'field' ? sliceAt : undefined" :selected="selectedSet"
           @slice="manualSlice = $event" @range="setRange" @select="selectFromTimeBar" />
       </div>
     </div>
+    <UnitScoreScatter v-if="mode === 'scatter'" :data="scatter" :loading="loadingScores" :team-label="teamLabel" :team-color="teamColor" />
     <KeepAlive>
       <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
     </KeepAlive>

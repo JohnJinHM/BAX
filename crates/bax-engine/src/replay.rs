@@ -5,7 +5,7 @@ use bax_core::MatchId;
 pub(crate) use lifetimes::UnitLifetimes;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_with::{DisplayFromStr, PickFirst, serde_as};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -107,6 +107,21 @@ struct FightStatistic {
     #[serde(default)]
     #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
     start_time: Option<i64>,
+    #[serde(default)]
+    #[serde_as(as = "serde_with::DefaultOnError<BTreeMap<DisplayFromStr, _>>")]
+    data: BTreeMap<i64, ScoreTotals>,
+}
+
+#[serde_as]
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "PascalCase")]
+struct ScoreTotals {
+    #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
+    team_id: i64,
+    #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
+    destruction: i64,
+    #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
+    destruction_score: i64,
 }
 
 #[serde_as]
@@ -157,6 +172,7 @@ pub(crate) struct UnitValue {
     pub unit_id: i64,
     pub cost: Option<i64>,
     pub death_time: Option<i64>,
+    pub destruction_score: Option<i64>,
 }
 
 type UnitValues = BTreeMap<i64, UnitValue>;
@@ -180,7 +196,53 @@ pub(crate) fn cached_unit_values(
 }
 
 impl Model {
+    /// Credit enemy casualty prices to individual attackers, then reconcile by controller.
+    fn verified_scores(&self) -> Option<BTreeMap<i64, i64>> {
+        let d = &self.details;
+        let players = &d.fight_statistic.data;
+        let lookup = |id: i64| {
+            let u = d.units.get(&id)?;
+            let owner = u.client_id?;
+            let team = players.get(&owner)?.team_id;
+            (u.net_id.is_none_or(|net| net == id) && matches!(team, 0 | 1))
+                .then_some((u, owner, team))
+        };
+        let mut scores = BTreeMap::<i64, i64>::new();
+        let mut totals = BTreeMap::<i64, (i64, i64)>::new();
+        let mut victims = BTreeSet::new();
+        for death in &d.unit_deaths {
+            let (killer, victim) = (death.killer_net_id?, death.victim_net_id?);
+            if !victims.insert(victim) {
+                return None;
+            }
+            let (_, owner, attacker_team) = lookup(killer)?;
+            let (target, _, victim_team) = lookup(victim)?;
+            if attacker_team == victim_team {
+                continue;
+            }
+            let price = d.unit_infos.get(target.info_index?)?.cost?;
+            let score = scores.entry(killer).or_default();
+            *score = score.checked_add(price)?;
+            let total = totals.entry(owner).or_default();
+            total.0 += 1;
+            total.1 = total.1.checked_add(price)?;
+        }
+        Some(
+            d.units
+                .keys()
+                .filter_map(|&id| {
+                    let (_, owner, _) = lookup(id)?;
+                    let p = players.get(&owner)?;
+                    (totals.get(&owner).copied().unwrap_or_default()
+                        == (p.destruction, p.destruction_score))
+                        .then(|| (id, scores.get(&id).copied().unwrap_or(0)))
+                })
+                .collect(),
+        )
+    }
+
     fn unit_values(&self) -> UnitValues {
+        let scores = self.verified_scores().unwrap_or_default();
         let mut deaths = BTreeMap::new();
         for event in &self.details.unit_deaths {
             if let (Some(id), Some(time)) = (event.victim_net_id, event.time.filter(|t| *t > 0)) {
@@ -204,6 +266,7 @@ impl Model {
                         unit_id: info.unit_id,
                         cost: info.cost,
                         death_time: deaths.get(&id).copied(),
+                        destruction_score: scores.get(&id).copied(),
                     },
                 ))
             })
@@ -496,6 +559,29 @@ mod tests {
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     #[test]
+    fn instance_scores_keep_zeroes_and_only_credit_verified_enemy_casualties() {
+        let mut data = json!({"Id":91,"Details":{"FightStatistic":{"Data":{
+            "1":{"Destruction":"1","DestructionScore":"125"},"2":{"TeamId":1},"3":{}}},
+            "Units":{"10":{"ClientId":"1","InfoIndex":0},"11":{"ClientId":1,"InfoIndex":0},
+                     "20":{"ClientId":2,"InfoIndex":"1"},"30":{"ClientId":3,"InfoIndex":1}},
+            "UnitInfos":[{"UnitId":7,"Cost":"0"},{"UnitId":8,"Cost":125}],
+            "UnitDeaths":[{"KillerNetId":10,"VictimNetId":20},{"KillerNetId":"10","VictimNetId":30}]}});
+        let read = |v| serde_json::from_value::<Model>(v).unwrap().unit_values();
+        let units = read(data.clone());
+        assert_eq!(units[&10].destruction_score, Some(125));
+        assert_eq!(units[&11].destruction_score, Some(0));
+        data["Details"]["FightStatistic"]["Data"]["1"]["DestructionScore"] = json!(250);
+        let units = read(data.clone());
+        assert_eq!(units[&10].destruction_score, None);
+        assert_eq!(units[&20].destruction_score, Some(0));
+        data["Details"]["UnitDeaths"][1]["VictimNetId"] = json!(20);
+        assert!(read(data).values().all(|u| u.destruction_score.is_none()));
+        let old: UnitValue =
+            serde_json::from_value(json!({"unit_id":7,"cost":0,"death_time":null})).unwrap();
+        assert_eq!(old.destruction_score, None);
+    }
+
+    #[test]
     fn online_metadata_joins_string_ids_and_keeps_unknown_victims() {
         let raw = json!({"id":91, "summary":{"Participants":[{"Id":"12","Name":"007"}]},
             "details":{"FightStatistic":{"StartTime":"900"},"UnitInfos":[{"UnitId":"3","Options":["471"]}],
@@ -566,6 +652,7 @@ mod tests {
                 unit_id: 3,
                 cost: Some(135),
                 death_time: None,
+                destruction_score: None,
             },
         );
         let local = report(local);

@@ -250,7 +250,7 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
 const compositionMetrics = {
   value: { name: "出兵价值", hint: "累计每次出兵的单位价格，包含后来回收的单位。" },
   lossValue: { name: "损失价值", hint: "累计已阵亡且未回收单位的价格，按原出兵玩家归属。" },
-  damage: { name: "伤害", hint: "统计所选出兵单位整次存续期间的伤害。" },
+  destructionScore: { name: "摧毁", hint: "按出兵者和兵种累计战报 meta 中击毁敌方单位的价值。" },
   count: { name: "出兵次数", hint: "每次出兵分别计数，重复返场单独计次。" },
 };
 const compositionMetric = ref<keyof typeof compositionMetrics>("value");
@@ -261,6 +261,18 @@ const priceHint = computed(() => {
 const compositionOptions = Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name }));
 const compositionRows = computed<ClassBarRow[]>(() => {
   const metric = compositionMetric.value === "value" ? "deployedScore" : compositionMetric.value;
+  if (metric === "destructionScore") {
+    return players.value.flatMap(p => {
+      const known = p.units.reduce((n, u) => n + u.scoredDeployments.length, 0);
+      if (!known) return [];
+      return [{ id: p.id, name: name(p), team: p.team,
+        note: known < p.sorties ? `已核对 ${known} / ${p.sorties} 次出兵。` : undefined,
+        models: p.units.filter(u => u.scoredDeployments.length).map(u => ({
+          id: u.unitId, name: u.unitName, kind: u.class,
+          value: u.scoredDeployments.reduce((sum, s) => sum + s.destructionScore, 0),
+        })) }];
+    });
+  }
   return players.value.map(p => ({
     id: p.id, name: name(p), team: p.team,
     models: p.units.map(u => ({ id:u.unitId, name:u.unitName, kind:u.class, value:u[metric] })),
@@ -396,7 +408,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
       <EChart v-if="curveOption" :option="curveOption" :height="220" label="双方累计净出兵价值（实线）与损失价值（虚线）" />
 
       <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder"
-        :team-label="teamLabel" :team-color="teamColor" @range="(start, end) => selectedRange = [start, end]" />
+        :team-label="teamLabel" :team-color="teamColor" :loading-scores="listLoading" @range="(start, end) => selectedRange = [start, end]" />
       <PlayerClassBars :rows="compositionRows" :teams="teamOrder" :team-color="teamColor"
         :metric="compositionMetrics[compositionMetric].name" label="兵种构成">
         <template #controls>
@@ -405,7 +417,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
             <option v-for="metric in compositionOptions" :key="metric.value" :value="metric.value">{{ metric.label }}</option>
           </select></label>
         </template>
-        <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}<template v-if="compositionMetric === 'value' || compositionMetric === 'lossValue'">{{ priceHint }}</template></template>
+        <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}<template v-if="compositionMetric === 'destructionScore'">已核对 {{ compositionRows.length }} / {{ players.length }} 名玩家的单位明细。</template><template v-else-if="compositionMetric === 'value' || compositionMetric === 'lossValue'">{{ priceHint }}</template></template>
       </PlayerClassBars>
       <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" />
 
