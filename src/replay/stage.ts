@@ -5,6 +5,7 @@ import { Box3, Color, OrthographicCamera, PerspectiveCamera, Plane, Raycaster, S
 
 import type { Bounds } from "./terrain";
 import type { ReplayTheme } from "./theme";
+import type { VideoSize } from "./video-export";
 import { TiltShift } from "./tilt-shift";
 
 export type Projection = "orthographic" | "perspective";
@@ -43,15 +44,18 @@ export class ReplayStage {
   private pending = 0;
   private animating = false;
   private observer: ResizeObserver;
+  private captureSize: VideoSize | null = null;
+  private readonly displayPixelRatio = Math.min(window.devicePixelRatio, 2);
+  readonly pixelRatio = { value: this.displayPixelRatio };
   private lastFrame = 0;
   private frameMs: number[] = [];
   cpuMs = 0;
 
   constructor(readonly host: HTMLElement, theme: ReplayTheme) {
     this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(new Color(theme.background));
     this.renderer.domElement.style.display = "block";
+    this.renderer.domElement.style.width = this.renderer.domElement.style.height = "100%";
     this.renderer.domElement.style.touchAction = "none";
     host.append(this.renderer.domElement);
     this.observer = new ResizeObserver(() => this.resize());
@@ -59,8 +63,8 @@ export class ReplayStage {
     this.resize();
   }
 
-  get width() { return this.host.clientWidth || 1; }
-  get height() { return this.host.clientHeight || 1; }
+  get width() { return this.captureSize?.width ?? (this.host.clientWidth || 1); }
+  get height() { return this.captureSize?.height ?? (this.host.clientHeight || 1); }
   get worldPerPixel() { return this.span / this.height; }
 
   setTheme(theme: ReplayTheme) {
@@ -69,11 +73,16 @@ export class ReplayStage {
   }
 
   resize() {
-    this.renderer.setSize(this.width, this.height, false);
-    this.tiltShift?.resize(this.width, this.height);
-    this.renderer.domElement.style.width = "100%";
-    this.renderer.domElement.style.height = "100%";
+    if (this.captureSize) return;
+    this.sizeRenderer(this.displayPixelRatio);
     this.invalidate();
+  }
+
+  private sizeRenderer(ratio: number) {
+    this.renderer.setDrawingBufferSize(this.width, this.height, ratio);
+    if (ratio !== this.pixelRatio.value) this.tiltShift?.setPixelRatio(ratio);
+    this.pixelRatio.value = ratio;
+    this.tiltShift?.resize(this.width, this.height);
   }
 
   updateCamera() {
@@ -108,7 +117,7 @@ export class ReplayStage {
 
   /** 请求画一帧。 */
   invalidate() {
-    if (this.pending) return;
+    if (this.pending || this.captureSize) return;
     this.pending = requestAnimationFrame(now => this.frame(now));
   }
 
@@ -129,15 +138,33 @@ export class ReplayStage {
     const start = performance.now();
     this.updateCamera();
     this.onFrame?.(now);
+    this.renderScene();
+    this.cpuMs = performance.now() - start;
+    this.afterFrame?.();
+    if (this.animating) this.invalidate();
+  }
+
+  /** 导出按视频时间戳绘制，锁住取景尺寸，避免交互帧插入。 */
+  beginCapture(view: VideoSize, output: VideoSize) {
+    this.captureSize = view;
+    cancelAnimationFrame(this.pending);
+    this.pending = 0;
+    // 相机与标记保留逻辑视口，仅提高或降低场景的实际渲染密度。
+    this.sizeRenderer(Math.min(output.width / view.width, output.height / view.height));
+  }
+
+  endCapture() {
+    this.captureSize = null;
+    this.resize();
+  }
+
+  renderScene() {
     if (this.blur > 0) {
       this.tiltShift ??= new TiltShift(this.renderer, this.scene, this.camera);
       this.tiltShift.render(this.camera, this.blur, this.width, this.height);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    this.cpuMs = performance.now() - start;
-    this.afterFrame?.();
-    if (this.animating) this.invalidate();
   }
 
   /** 连续绘制时的平均帧间隔（毫秒）。 */

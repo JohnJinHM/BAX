@@ -21,6 +21,7 @@ export class TiltShift {
   }
 
   resize(width: number, height: number) { this.composer.setSize(width, height); }
+  setPixelRatio(ratio: number) { this.composer.setPixelRatio(ratio); }
 
   render(camera: Camera, strength: number, width: number, height: number) {
     this.scenePass.camera = camera;

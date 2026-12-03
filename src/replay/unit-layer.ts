@@ -118,7 +118,7 @@ export class UnitLayer {
   showPads = true;
 
   /** capacity 为每个兵种的初始实例数（不够时翻倍），total 为光斑与高度引线的上限。 */
-  constructor(private scene: Scene, theme: ReplayTheme, private pixelRatio = 1, capacity = 256, total = 4096) {
+  constructor(private scene: Scene, theme: ReplayTheme, private pixelRatio: number | { value: number } = 1, capacity = 256, total = 4096) {
     this.theme = theme;
     this.light = lightUniforms(theme);
     for (const kind of unitModelKinds) this.batch(kind, capacity);

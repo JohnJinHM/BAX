@@ -141,6 +141,8 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   let loads = 0;
   let finishDownload;
   let localReads = 0;
+  let localReplay = null;
+  const revealedPaths = [];
   let finishOlderLoad;
   const archivedReplay = shallowRef(null);
   let listLoads = 0;
@@ -156,7 +158,8 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
       if (listLoads === 3) await new Promise(resolve => { finishList = resolve; });
       return {matchId:id, players:[], deathCount:2, updatedUnitValues:listLoads === 5};
     },
-    matchReplay: async () => { localReads++; return null; },
+    matchReplay: async () => { localReads++; return localReplay; },
+    revealFileLocation: async path => { revealedPaths.push(path); },
     downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
   } }, { './report-chart': { useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
     '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
@@ -213,6 +216,13 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     await state.loadDestructions(); await flush();
     assert.equal(loads, 5, 'newly archived unit prices refresh the report');
     assert.equal(listLoads, 5, 'refreshing prices does not fetch metadata again');
+    await state.revealReplay();
+    assert.equal(state.replayError, '本机未找到本场回放。');
+    assert.deepEqual(revealedPaths, []);
+    localReplay = { matchId: 124, players: [], path: '124.replay.zip' };
+    await state.revealReplay();
+    assert.deepEqual(revealedPaths, ['124.replay.zip']);
+    assert.equal(state.replayOpen, false, 'locating the replay leaves the viewer collapsed');
   } finally { app.unmount(); }
 });
 

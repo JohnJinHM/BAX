@@ -18,6 +18,8 @@ import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
 import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
 import { TrailLayer } from "./trails";
 import { UnitLayer } from "./unit-layer";
+import { openVideoExport, type VideoSize } from "./video-export";
+import { drawKillCaption, type VideoCapture } from "./video-preview";
 
 export interface ViewerOptions {
   /** 地图资源目录（pack_maps.py 的输出），末尾斜杠可有可无。 */
@@ -39,7 +41,7 @@ export interface ViewerPalette {
   stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
 
-export type ViewerLayers = MatchOptions & { pads: boolean };
+export type ViewerLayers = MatchOptions & { pads: boolean; captions: boolean };
 export type ViewName = "local" | "wide" | "top";
 
 export interface UnitCard {
@@ -78,7 +80,7 @@ const html = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", tex
 export class ReplayViewer {
   readonly root: HTMLDivElement;
   readonly stage: ReplayStage;
-  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: false };
+  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: false, captions: true };
   /** 观察者、选中单位或载入的对局变化时调用。 */
   onChange: (() => void) | null = null;
 
@@ -97,6 +99,7 @@ export class ReplayViewer {
   private observerId: number | null = null;
   private t = 0;
   private playing = false;
+  private closeExport: (() => void) | null = null;
   private speed = 4;
   private lastTick = 0;
   private caption = "";
@@ -173,7 +176,10 @@ export class ReplayViewer {
     Object.assign(seek, { type: "range", min: "0", max: "0", step: "0.05", value: "0" });
     seek.setAttribute("aria-label", "比赛时间");
     timeline.append(pins, seek);
-    transport.append(play, time, end, speed, timeline);
+    const exportButton = html("button", "rv-export-open", "导出视频");
+    exportButton.type = "button";
+    exportButton.onclick = () => this.openExport();
+    transport.append(play, time, end, speed, timeline, exportButton);
     this.root.append(scene, transport);
     host.append(this.root);
 
@@ -181,7 +187,7 @@ export class ReplayViewer {
 
     this.stage = new ReplayStage(stageHost, this.theme);
     this.mountOptions();
-    const ratio = this.stage.renderer.getPixelRatio();
+    const ratio = this.stage.pixelRatio;
     this.units = new UnitLayer(this.stage.scene, this.theme, ratio);
     this.trails = new TrailLayer(this.stage.scene, 60000);
     this.projectiles = new ProjectileLayer(this.stage.scene, this.units.light, this.theme);
@@ -217,7 +223,7 @@ export class ReplayViewer {
     };
     seek.oninput = () => this.seek(Number(seek.value));
     const keys = (e: KeyboardEvent) => {
-      if (!this.match || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (this.closeExport || !this.match || e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement;
       if (target.closest("input:not(.rv-seek),select,textarea,[contenteditable]")) return;
       if (options.globalKeys ? target.closest("button") : !this.root.contains(target)) return;
@@ -232,7 +238,7 @@ export class ReplayViewer {
     const toggleUi = (e: KeyboardEvent) => {
       if (e.key !== "F1" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || !this.match || !this.root.getClientRects().length) return;
       e.preventDefault();
-      if (e.repeat) return;
+      if (this.closeExport || e.repeat) return;
       const hidden = this.root.classList.toggle("rv-ui-hidden");
       if (hidden) {
         this.root.querySelector("details[open]")?.removeAttribute("open");
@@ -256,6 +262,7 @@ export class ReplayViewer {
 
   /** 载入一场对局。observer 为观察者的玩家编号，缺省或不在名单里时取第一名玩家。 */
   async load(file: SceneFile, observer: number | null = null) {
+    this.closeExport?.();
     const token = ++this.loadToken;
     this.setPlaying(false);
     this.setStatus("正在载入对局…");
@@ -276,6 +283,7 @@ export class ReplayViewer {
       if (map && map !== this.map) map.terrain.dispose();
       return;
     }
+    this.closeExport?.();
     this.useTerrain(map, scene);
     if (map && !scene.zones.length) scene.zones = matchZones(map.info, scene.control, scene.zoneCount);
     this.match = new MatchPlayback(scene, { units: this.units, trails: this.trails, projectiles: this.projectiles, effects: this.effects, zones: this.zones, terrain: this.terrain! });
@@ -300,6 +308,7 @@ export class ReplayViewer {
 
   /** 卸下对局，回到空白提示。 */
   clear(message = this.options.emptyText ?? "") {
+    this.closeExport?.();
     this.loadToken++;
     this.stopFollowing();
     this.setPlaying(false);
@@ -366,7 +375,7 @@ export class ReplayViewer {
 
   private mountOptions() {
     const panel = html("div", "rv-options");
-    for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦选中单位"]] as const) {
+    for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦选中单位"], ["captions", "击毁报幕"]] as const) {
       const row = html("label");
       const box = html("input");
       box.type = "checkbox";
@@ -652,19 +661,7 @@ export class ReplayViewer {
         const remaining = easeOutRemaining(now - follow.zoomStart, ZOOM_MS);
         this.stage.span = follow.toSpan + (follow.fromSpan - follow.toSpan) * remaining;
       }
-      const wpp = this.stage.worldPerPixel;
-      const theme = this.theme;
-      this.units.showPads = this.layers.pads;
-      this.units.begin(wpp, now / 1000);
-      this.trails.begin(this.stage.camera, theme.trail.corePx / theme.trail.glowPx);
-      this.projectiles.begin(wpp);
-      this.effects.begin(wpp);
-      terrain.frame(wpp);
-      this.caption = match ? match.draw(this.t, wpp, theme, this.layers) : "";
-      this.units.end();
-      this.trails.end();
-      this.projectiles.end();
-      this.effects.end();
+      this.caption = this.drawAt(this.t, now / 1000);
       this.centerOnUnit(now);
       if (this.pointer) {
         const hovered = this.units.pick(this.stage.camera, this.pointer.x, this.pointer.y, this.stage.width, this.stage.height);
@@ -676,6 +673,98 @@ export class ReplayViewer {
     }
     this.placeLabels();
     this.keepFlickering();
+  }
+
+  private drawAt(time: number, animationTime: number) {
+    const wpp = this.stage.worldPerPixel;
+    this.units.showPads = this.layers.pads;
+    this.units.begin(wpp, animationTime);
+    this.trails.begin(this.stage.camera, this.theme.trail.corePx / this.theme.trail.glowPx);
+    this.projectiles.begin(wpp);
+    this.effects.begin(wpp);
+    this.terrain?.frame(wpp);
+    const caption = this.match?.draw(time, wpp, this.theme, this.layers) ?? "";
+    this.units.end();
+    this.trails.end();
+    this.projectiles.end();
+    this.effects.end();
+    return caption;
+  }
+
+  private openExport() {
+    const match = this.match;
+    if (!match || this.closeExport) return;
+    const resume = this.playing;
+    const view = { width: this.stage.width, height: this.stage.height };
+    const canvas = this.stage.renderer.domElement;
+    this.setPlaying(false);
+    this.closeExport = openVideoExport({
+      host: this.root, match: match.scene.match, time: this.t, duration: match.scene.duration,
+      speed: this.speed, speeds: SPEEDS, canvasSize: { width: canvas.width, height: canvas.height },
+      captions: this.layers.captions, capture: size => this.captureVideo(view, size),
+      onClose: () => {
+        this.closeExport = null;
+        if (match === this.match) this.setPlaying(resume);
+      },
+    });
+  }
+
+  private captureVideo(view: VideoSize, size: VideoSize): VideoCapture {
+    const stage = this.stage, focus = stage.focus.clone();
+    const followId = this.follow?.id;
+    const unit = followId === undefined ? undefined : this.match?.scene.byId.get(followId);
+    const hovered = this.units.hovered;
+    const captionStyle = getComputedStyle(this.el.caption);
+    const restore = () => {
+      stage.focus.copy(focus);
+      this.units.hovered = hovered;
+      stage.endCapture();
+    };
+    try {
+      stage.beginCapture(view, size);
+      stage.updateCamera();
+      this.units.hovered = null;
+    } catch (error) {
+      restore();
+      throw error;
+    }
+    const canvas = stage.renderer.domElement;
+    const { width: w, height: h } = view;
+    const scale = stage.pixelRatio.value;
+    const left = (size.width - w * scale) / 2, top = (size.height - h * scale) / 2;
+    return {
+      end: restore,
+      draw: (ctx, time, captions) => {
+        const caption = this.drawAt(time, time);
+        if (unit && (unit.death === null || time < unit.death)) {
+          const anchor = this.units.anchor(unit.id);
+          if (anchor) { stage.focus.copy(anchor); stage.updateCamera(); }
+        }
+        stage.renderScene();
+        ctx.save();
+        ctx.setTransform(scale, 0, 0, scale, left, top);
+        ctx.beginPath();
+        ctx.rect(0, 0, w, h);
+        ctx.clip();
+        ctx.drawImage(canvas, 0, 0, w, h);
+        ctx.shadowColor = "#101720";
+        ctx.shadowBlur = 4;
+        ctx.textAlign = "center";
+        ctx.font = "600 12px sans-serif";
+        for (const z of this.zones.entries()) {
+          const point = stage.toScreen(z.anchor);
+          if (!point) continue;
+          ctx.fillStyle = this.theme.objective[z.owner];
+          ctx.fillText(z.name, point.x, point.y);
+        }
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#f1f4f5";
+        ctx.font = "600 15px sans-serif";
+        ctx.fillText(this.el.title.textContent + "  ·  " + clock(time), 16, 25, w - 32);
+        if (captions && caption) drawKillCaption(ctx, caption, captionStyle, w, h);
+        ctx.restore();
+      },
+    };
   }
 
   /** 林地里的单位暂停时也在闪：静止时按约 15 fps 低频重绘，没有隐蔽单位就不重绘。 */
@@ -755,8 +844,8 @@ export class ReplayViewer {
       }
     }
     const cap = this.el.caption;
-    cap.hidden = !this.caption;
-    cap.textContent = this.caption;
+    cap.hidden = !this.layers.captions || !this.caption;
+    cap.textContent = cap.hidden ? "" : this.caption;
   }
 
   // ---------------------------------------------------------------- 选中单位
@@ -787,6 +876,7 @@ export class ReplayViewer {
   // ---------------------------------------------------------------- 释放
 
   dispose() {
+    this.closeExport?.();
     this.loadToken++;
     window.clearTimeout(this.flickerTimer);
     for (const d of this.disposers) d();

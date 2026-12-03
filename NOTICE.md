@@ -84,6 +84,10 @@ SOFTWARE.
 
 “轨道”皮肤的等宽字体 IBM Plex Mono 来自 npm 包 `@fontsource/ibm-plex-mono`（5.3.0），引入 400、500 两个字重，woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 IBM Corp. All rights reserved.`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
 
+## 回放视频导出
+
+回放视频导出使用 Mediabunny 1.66.5 封装 MP4。该库采用 MPL-2.0。[源码与许可](https://www.npmjs.com/package/mediabunny/v/1.66.5)
+
 ## 回放地图资源
 
 `public/replay-maps/` 由 `tools/replay-maps/` 的脚本从本机游戏安装导出并打包：地图底图（`minimap.jpg`）、地形高度网格与地表分类（`terrain-heights.bin`、`terrain-classes.png`）、目标区轮廓与开局布局（`map.json`），以及全部正式地图的房区建筑和大型地物（Airbase 收在 `terrain.glb`，高度场地图收在 `buildings.glb`）。由地表分类导出的 SVG 沿用相同的素材权利归属。这些内容取自游戏文件，权利归原权利人所有，不属于 BAX 的 MIT 许可范围。

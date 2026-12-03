@@ -73,7 +73,7 @@ export class EffectLayer {
   private matrix = new Matrix4();
   private worldPerPixel = 1;
 
-  constructor(scene: Scene, theme: ReplayTheme, pixelRatio: number, capacity = 1024) {
+  constructor(scene: Scene, theme: ReplayTheme, pixelRatio: number | { value: number }, capacity = 1024) {
     this.pulses = groundQuads(scene, capacity, /* glsl */ `
       uniform vec3 uRing;
       uniform vec3 uCore;
@@ -132,7 +132,7 @@ export class EffectLayer {
     geo.setAttribute("power", this.flashPower);
     geo.setAttribute("size", this.flashSize);
     this.flashes = new Points(geo, new ShaderMaterial({
-      uniforms: { uRatio: { value: pixelRatio }, uColor: { value: new Color(theme.flash) } },
+      uniforms: { uRatio: typeof pixelRatio === "number" ? { value: pixelRatio } : pixelRatio, uColor: { value: new Color(theme.flash) } },
       vertexShader: /* glsl */ `
         attribute float power;
         attribute float size;

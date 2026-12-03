@@ -105,7 +105,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded: boolean, pixelRatio: number, time: { value: number }) {
+export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded: boolean, pixelRatio: number | { value: number }, time: { value: number }) {
   const scale = { value: 1 };
   const cover = { value: theme.unit.cover }, flicker = { value: theme.unit.coverFlicker };
   const muted = { value: new Color(theme.unit.muted) };
@@ -119,7 +119,7 @@ export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded
     transparent: true,
   });
   const body = new ShaderMaterial({
-    uniforms: { ...light, uScale: scale, uGrounded: { value: grounded ? 1 : 0 }, uMuted: muted, uFill: fill, uRim: rim, uScan: scan, uPixelRatio: { value: pixelRatio }, uTime: time, uCover: cover, uCoverFlicker: flicker },
+    uniforms: { ...light, uScale: scale, uGrounded: { value: grounded ? 1 : 0 }, uMuted: muted, uFill: fill, uRim: rim, uScan: scan, uPixelRatio: typeof pixelRatio === "number" ? { value: pixelRatio } : pixelRatio, uTime: time, uCover: cover, uCoverFlicker: flicker },
     vertexShader: unitVertex,
     fragmentShader: unitFragment,
     transparent: true,

@@ -72,12 +72,21 @@ export function useMatchReplay(selected: () => number | null) {
   onScopeDispose(() => { revision++; listRevision++; });
 
   async function reveal() {
-    if (!replay.value) return;
-    const request = revision;
+    const id = selected();
+    if (id == null || busy.value) return;
+    const request = ++revision;
+    busy.value = "正在定位本机回放…";
+    error.value = "";
     try {
-      await commands.revealFileLocation(replay.value.path);
+      const local = replay.value ?? await commands.matchReplay(id);
+      if (request !== revision) return;
+      if (local?.matchId !== id) { error.value = "本机未找到本场回放。"; return; }
+      replay.value = local;
+      await commands.revealFileLocation(local.path);
     } catch (e) {
       if (request === revision) error.value = errorText(e);
+    } finally {
+      if (request === revision) busy.value = "";
     }
   }
 

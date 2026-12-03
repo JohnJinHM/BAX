@@ -404,19 +404,19 @@ function pendingText(row: HistoryRow | null | undefined): string {
         <span v-else-if="listLoading" class="hint" role="status">正在读取摧毁列表…</span>
         <span v-else-if="listError" class="hint" :title="listError">摧毁列表读取失败 <button @click="loadDestructions">重试</button></span>
         <span v-else class="hint">暂无摧毁列表</span>
-        <button type="button" class="replay-toggle" :aria-expanded="replayOpen" :aria-controls="`${replayPrefix}-panel`" @click="toggleReplay">
-          {{ replayOpen ? '收起回放' : '展开回放' }}
-        </button>
-      </div>
-      <div :id="`${replayPrefix}-panel`" :hidden="!replayOpen">
         <div class="replay-actions">
           <button type="button" :disabled="!!replayBusy" @click="readReplay('import')">选择本机回放…</button>
-          <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">下载本场回放</button>
-          <button v-else type="button" :title="replay.path" :disabled="!!replayBusy" @click="revealReplay">打开文件位置</button>
+          <button type="button" :title="replay?.path" :disabled="!!replayBusy" @click="revealReplay">打开文件位置</button>
+          <button type="button" class="replay-toggle" :aria-expanded="replayOpen" :aria-controls="`${replayPrefix}-panel`" @click="toggleReplay">
+            {{ replayOpen ? '收起回放' : '展开回放' }}
+          </button>
         </div>
-        <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
-        <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
-        <p v-else-if="!replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
+      </div>
+      <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
+      <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
+      <div :id="`${replayPrefix}-panel`" :hidden="!replayOpen">
+        <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">下载本场回放</button>
+        <p v-if="!replayBusy && !replayError && !replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
         <MatchReplayView v-if="replayOpen && replay" :key="replay.path" :match-id="replay.matchId" :palette="replayPalette"
           :observer="perspectiveId ?? localId" @roster="replayRoster = $event" />
       </div>
@@ -546,8 +546,8 @@ function pendingText(row: HistoryRow | null | undefined): string {
 .replay-panel { margin-top: 16px; padding: 12px; border: 1px solid var(--bax-border); border-radius: var(--bax-radius-sm); }
 .replay-panel h3, .replay-panel p { margin: 0; }
 .replay-panel p, .replay-extra { margin-top: 6px; }
-.replay-toggle { margin-inline-start: auto; }
-.replay-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.replay-panel > .row { flex-wrap: wrap; }
+.replay-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .replay-player, .replay-extra summary { cursor: pointer; }
 .team-stats .disclose { flex: none; padding: 0; min-width: 24px; min-height: 24px; border: 0; background: transparent; color: var(--bax-accent-text); }
 .replay-player:hover { background: var(--bax-surface); }
