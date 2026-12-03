@@ -229,7 +229,8 @@ function placeScenario() {
   buildZoneLabels();
   el("mapKicker").textContent = isMatch() ? `实际对局 #${match!.scene.match}` : "演示地图";
   if (isMatch()) el("mapName").textContent = match!.scene.mapName;
-  const source = realMap?.info.terrain ? `游戏导出 GLB · ${terrain.buildings} 栋建筑` : "烘焙高度与底图";
+  const ground = realMap?.info.terrain ? "游戏导出 GLB" : "烘焙高度与底图";
+  const source = terrain.buildings ? `${ground} · ${terrain.buildings} 栋建筑` : ground;
   el("mapNote").textContent = isMatch()
     ? `${source} · ${match!.scene.units.length} 个单位 · ${clock(match!.scene.duration)}`
     : real ? `${source} · 对局为虚构` : `程序生成 · 6 × 6 km · ${terrain.buildings} 栋建筑`;

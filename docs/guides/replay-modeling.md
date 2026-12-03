@@ -12,7 +12,7 @@
 | 存放 | 随代码进仓库 | 导出在 `.local/replay-maps/<地图>/<地图>-lowpoly.glb`；`pack_maps.py` 打包成 `public/replay-maps/<地图>/terrain.glb` 入库，属于游戏素材（`NOTICE.md`） |
 | 外观 | 半透明全息体，玩家色 | 不透明的浅灰体块，受光；有人驻守的建筑染成驻守方颜色并描边 |
 | 一个模型对应 | 一个模型种类：兵种（`UnitClass`）或变体（`UnitVariant`） | 地图里的一个建筑或地物模板，按场景里的位置实例化 |
-| 现状 | 11 个兵种加 5 种变体，共 16 个 | 只有 Airbase；全部自动生成，没有手工模型 |
+| 现状 | 11 个兵种加 5 种变体，共 16 个 | 22 张正式地图均由游戏场景自动生成 |
 
 ## 单位模型
 
@@ -59,12 +59,14 @@
 
 ### 现在怎么生成
 
-地图分两步导出，命令见[回放地图资源实测](../validation/replay-map-assets.md#本机复现)：
+地图的原始数据、地形和场景实例分别导出。命令见[回放地图资源实测](../validation/replay-map-assets.md#本机复现)：
 
 1. `export_maps.py` 导出全部地图的二维资料：`map.json`、`minimap.png`、地表分类图。
 2. `export_airbase.py` 导出 Airbase 的三维地形、建筑和大型地物，写出 `airbase-lowpoly.glb` 和统计文件 `3d.json`，约 9 秒。
 
-两步都输出到 `.local/replay-maps/`。`export_terrain.py` 再烘焙地表分类与高度网格，`pack_maps.py` 把结果打包成 `public/replay-maps/`，应用、预览页和 BA-Replay 都读这里。命令见[开发指南](development.md#回放的地图资源与数据表)。
+3. `export_buildings.py` 按场景读取其余正式地图的建筑和大型地物，在每张图的 `buildings.glb` 中按模板打包实例，`buildings.json` 记录模板、实例数和面数。
+
+这些文件都输出到 `.local/replay-maps/`。`export_terrain.py` 再烘焙地表分类与高度网格，`pack_maps.py` 把结果打包成 `public/replay-maps/`，应用、预览页和 BA-Replay 都读这里。命令见[开发指南](development.md#回放的地图资源与数据表)。
 
 每个模板取游戏的几何 LOD；超过 96 个三角面的模板由 [`building_blocks.py`](../../tools/replay-maps/building_blocks.py) 简化成几个体块：大多是一个长方体，复杂的楼两到四个，塔保留自己的高度，圆形的用八棱柱。地物位置库里只挑出高度不低于 10 米、俯视覆盖面积不低于 100 平方米的大型地物（油罐、球罐、炼油塔等），和建筑同样处理。做法、取值、效果和限制见[建筑与大型地物](../reference/replay-visuals.md#建筑与大型地物)。这一步全自动，不需要手工处理。
 
@@ -85,14 +87,6 @@
 2. 看三类问题：并排的楼之间被填平；地标性的塔被压平，或屋顶上的小东西被当成了塔；该有的建筑或大型地物不见了，或不该有的挑上了。
 3. 有问题时先调取值，对整张图重新导出、重新打包（`pack_maps.py`）后再看。体块的取值都在 `building_blocks.py` 的文件头：去掉多窄、多小的部分（`MIN_WIDTH`、`MIN_PART`），分几层（`TIER_ERROR`、`TIER_SHARE`、`MAX_TIERS`），什么算塔（`MIN_TOWER`、`TOWER_RISE`、`TOWER_SHARE`），一层用几个长方体（`FILL`、`MAX_BOXES`、`MIN_SIDE`），面数上限（`BUDGET`）。地物的挑选门槛是 `export_airbase.py` 的 `PROP_MIN_HEIGHT`、`PROP_MIN_COVER`。只有一两个模板不理想时，留给手工模型。
 4. 结果写进[真实对局预览](../validation/replay-real-match-preview.md)的实测记录，三角面总数写进[回放地图资源实测](../validation/replay-map-assets.md)。
-
-### 待实施：其他地图
-
-现在只有 Airbase 有三维建筑，其他地图的回放用高度场，没有建筑。推广到其他地图要做的事：
-
-- `export_airbase.py` 里写死了场景名 `Airbase` 和位置库前缀 `scenecompressor/airbase/buildings/`、`scenecompressor/airbase/decor/`。改成从 `map.json` 的 `sceneName` 推出，输出文件名用地图目录名：`pack_maps.py` 发现 `<目录名>-lowpoly.glb` 就打包成 `terrain.glb`，并在 `index.json` 里标出，查看器随之改用三维地形。
-- 每张图的位置库要通过 `building_placements` 的格式检查；它遇到意外布局会报错，不会静默出错。
-- 每张图导出后按上一节核对，并记下三角面总数。Airbase 有 3,253 个建筑实例、66 个大型地物，约 6.1 万个三角面；城镇图的实例可能更多。总面数明显超过 Airbase 时，先在较弱的显卡上实测，再决定降低 `BUDGET`、`MAX_BOXES` 还是按距离分级。
 
 ### 待实施：手工模型
 
@@ -116,7 +110,9 @@
 
 ### 地图 GLB 的格式
 
-不用导出工具、另行制作地图时，GLB 要满足预览页的读取约定（[`src/replay/terrain.ts`](../../src/replay/terrain.ts) 的 `glbTerrain`）：
+高度场地图的 `buildings.glb` 用 `EXT_mesh_gpu_instancing` 按模板保存场景坐标下的位置、四元数和缩放。
+
+不用导出工具、另行制作整图 GLB 时，GLB 要满足预览页的读取约定（[`src/replay/terrain.ts`](../../src/replay/terrain.ts) 的 `glbTerrain`）：
 
 - 一块地形网格：带 UV 和底图贴图，顶点是 (n + 1) × (n + 1) 的规则方格。
 - 其余网格都是建筑，不带 UV；共用同一份几何的节点按同一个模板实例化。节点名以 `decor_` 开头的是大型地物：照常画出，但不建占地，不参与驻守判定。
@@ -128,6 +124,6 @@
 | 要补什么 | 请提供 |
 |---|---|
 | 新单位或新变体 | 单位名称与单位表编号；它的 `Type`、`Role`、`CategoryType`；希望远看靠什么认出来；侧视、俯视参考图 |
-| 某个建筑看着不对 | 地图名、目标区名或大致位置，最好附预览截图；能认出模板名更好（`3d.json` 里有全部模板） |
+| 某个建筑看着不对 | 地图名、目标区名或大致位置，最好附预览截图；能认出模板名更好（整图见 `3d.json`，高度场地图见 `buildings.json`） |
 | 手工建筑模型 | 按上表要求做好的 GLB，文件名为模板名 |
 | 其他地图的三维建筑 | 地图名；先跑一次二维导出，确认 `.local/replay-maps/<地图>/` 已有 `map.json` |

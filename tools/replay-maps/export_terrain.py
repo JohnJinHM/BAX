@@ -5,7 +5,7 @@ MapSize. Its green channel times 30 is a small terrain class index (the replay r
 woodland to fade units under canopy); its red channel is the terrain height, Y = 1000 * R - 100
 (docs/validation/replay-map-assets.md). Writes per map:
 
-- terrain-classes.png (mode L, row 0 = north edge, same framing as minimap.png) and terrain-classes.json
+- terrain-classes.png (mode L, row 0 = north edge, cropped to the playable map dimensions) and terrain-classes.json
   with the class histogram;
 - terrain-heights.bin and terrain-heights.json: heights every HEIGHT_STEP metres, box-filtered, as
   little-endian int16 decimetres; row 0 is the north edge (scene z = -MapSize.y), column 0 the west edge.
@@ -89,15 +89,9 @@ def run(args):
                 "size": [int(index.shape[1]), int(index.shape[0])],
                 "mapSizeXZ": size_xz,
                 "classes": {str(int(v)): round(int(c) / index.size, 5) for v, c in zip(values, counts)},
-                "note": "Pixel (0, 0) is the north-west corner; framing matches minimap.png.",
+                "sceneToPixel": [index.shape[1] / size_xz[0], 0, index.shape[0] / size_xz[1], index.shape[0]],
+                "note": "Pixel (0, 0) is the north-west map corner. Unlike the square minimap sprite, the bake has no margins.",
             }
-            map_json = dest / "map.json"
-            if map_json.exists():
-                # Same framing as the minimap, rescaled. Scene z is -Unity z, so the row grows with scene z.
-                minimap = json.loads(map_json.read_bytes())
-                (px, _, x0), (_, npx, y0) = minimap["worldXZToPixelRows"]
-                s = index.shape[1] / minimap["imageSize"][0]
-                info["sceneToPixel"] = [px * s, x0 * s, -npx * s, y0 * s]
             (dest / "terrain-classes.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
             done.append(dest.name)
     print("terrain classes and heights", len(done), " ".join(done))

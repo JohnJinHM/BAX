@@ -6,7 +6,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": true
+    "terrain": true,
+    "buildings": true
   },
   {
     "scene": "Airport",
@@ -15,7 +16,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Baltiisk",
@@ -24,7 +26,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Central Village",
@@ -33,7 +36,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Chernyakhovsk",
@@ -42,7 +46,8 @@
       9000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Coal Mountain",
@@ -51,7 +56,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Coast",
@@ -60,7 +66,8 @@
       9000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Dam",
@@ -69,7 +76,8 @@
       9000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Daugavpils",
@@ -78,7 +86,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Frontiers",
@@ -87,7 +96,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Ignalina Powerplant",
@@ -96,7 +106,8 @@
       9000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Jelgava",
@@ -105,7 +116,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Kadaga Military Base",
@@ -114,7 +126,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Kaliningrad",
@@ -123,7 +136,8 @@
       9000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Klaipeda",
@@ -132,7 +146,8 @@
       12000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Narva",
@@ -141,7 +156,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Oil refinery",
@@ -150,7 +166,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Parnu",
@@ -159,7 +176,8 @@
       12000.0,
       6000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "River",
@@ -168,7 +186,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Ruda",
@@ -177,7 +196,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Suwalki",
@@ -186,7 +206,8 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   },
   {
     "scene": "Tallinn Harbour",
@@ -195,6 +216,7 @@
       9000.0,
       9000.0
     ],
-    "terrain": false
+    "terrain": false,
+    "buildings": true
   }
 ]

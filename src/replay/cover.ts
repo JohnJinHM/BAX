@@ -1,7 +1,7 @@
 // 地表分类：游戏为每张地图烘焙的地物类别图（地图导出工具的 terrain-classes.png）。
 // 单位进入林地时变得更透明；地形着色器用同一份分类画出林冠、道路、水面和建成区。
 
-import { DataTexture, LinearFilter, RGBAFormat, UnsignedByteType } from "three";
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, UnsignedShort4444Type } from "three";
 
 /** 分类图里的类别编号（游戏烘焙值 × 30 取整）。 */
 export const TerrainClass = { open: 1, forest: 2, built: 3, water: 4, road: 6, runway: 8 } as const;
@@ -24,24 +24,18 @@ export interface CoverMap {
  */
 export function coverMap(pixels: Uint8Array, width: number, height: number, sceneToPixel: [number, number, number, number]): CoverMap {
   const [a, b, c, d] = sceneToPixel;
-  // 掩膜降到一半分辨率：每个纹素是 2×2 像素里各类别的占比
-  const w = Math.ceil(width / 2), h = Math.ceil(height / 2);
-  const masks = new Uint8Array(w * h * 4);
-  for (let y = 0; y < height; y++) {
-    const row = y * width, out = (y >> 1) * w;
-    for (let x = 0; x < width; x++) {
-      const k = (out + (x >> 1)) * 4;
-      switch (pixels[row + x]) {
-        case TerrainClass.forest: masks[k] += 63; break;
-        case TerrainClass.road: case TerrainClass.runway: masks[k + 1] += 63; break;
-        case TerrainClass.water: masks[k + 2] += 63; break;
-        case TerrainClass.built: masks[k + 3] += 63; break;
-      }
-    }
-  }
-  const texture = new DataTexture(masks, w, h, RGBAFormat, UnsignedByteType);
+  // 每个原生 3 米采样占一个 RGBA4 纹素；远处通过 mipmap 对分类覆盖率取平均。
+  const channels = new Uint16Array(256);
+  channels[TerrainClass.forest] = 0xf000;
+  channels[TerrainClass.road] = channels[TerrainClass.runway] = 0x0f00;
+  channels[TerrainClass.water] = 0x00f0;
+  channels[TerrainClass.built] = 0x000f;
+  const masks = new Uint16Array(pixels.length);
+  for (let i = 0; i < pixels.length; i++) masks[i] = channels[pixels[i]];
+  const texture = new DataTexture(masks, width, height, RGBAFormat, UnsignedShort4444Type);
   texture.magFilter = LinearFilter;
-  texture.minFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
   texture.needsUpdate = true;
   return {
     classAt(x, z) {

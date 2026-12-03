@@ -8,7 +8,7 @@ and writes, per multiplayer map:
   and stored as grayscale (the terrain shader only reads its luminance);
 - terrain-classes.png / .json: the terrain-class bake, unchanged, with only the fields the viewer reads;
 - terrain-heights.bin / .json: the height grid from the terrain bake;
-- terrain.glb: the low-poly 3D export, for maps that have one (Airbase).
+- terrain.glb for a full 3D scene, or buildings.glb from export_buildings.py over the baked heightfield.
 
 Plus index.json listing the maps. Test_map has no colored minimap and is skipped.
 
@@ -64,6 +64,9 @@ def pack(maps, out):
         heights = json.loads((source / "terrain-heights.json").read_bytes())
         classes = json.loads((source / "terrain-classes.json").read_bytes())
         glb = source / f"{slug}-lowpoly.glb"
+        buildings = source / "buildings.glb"
+        if not glb.is_file() and not buildings.is_file():
+            raise FileNotFoundError(f"{data['sceneName']}: run export_buildings.py before packing")
         write_json(dest / "map.json", {
             "scene": data["sceneName"],
             "size": [width, height],
@@ -76,6 +79,7 @@ def pack(maps, out):
             "layouts": layouts(data),
             "heights": {k: heights[k] for k in ("cols", "rows", "step", "origin", "scale")},
             "terrain": "terrain.glb" if glb.exists() else None,
+            **({"buildings": buildings.name} if not glb.exists() else {}),
         })
         minimap(source / "minimap.png", data, dest / "minimap.jpg")
         shutil.copyfile(source / "terrain-classes.png", dest / "terrain-classes.png")
@@ -83,7 +87,10 @@ def pack(maps, out):
         shutil.copyfile(source / "terrain-heights.bin", dest / "terrain-heights.bin")
         if glb.exists():
             shutil.copyfile(glb, dest / "terrain.glb")
-        index.append({"scene": data["sceneName"], "slug": slug, "size": [width, height], "terrain": glb.exists()})
+        else:
+            shutil.copyfile(buildings, dest / buildings.name)
+        index.append({"scene": data["sceneName"], "slug": slug, "size": [width, height], "terrain": glb.exists(),
+                      "buildings": True})
     write_json(out / "index.json", sorted(index, key=lambda m: m["scene"]), indent=2)
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"packed {len(index)} maps into {out}: {total / 1e6:.1f} MB")

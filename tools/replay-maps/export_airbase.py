@@ -176,7 +176,11 @@ def template_mesh(prefab):
     else:
         for level in reversed(lod.m_LODs):
             renderers = [r.renderer.deref().read().m_GameObject.deref().read() for r in level.renderers if r.renderer.m_PathID]
-            if renderers and all("imp" not in r.m_Name.lower() for r in renderers):
+            # Some construction sites call the billboard renderer after the building. Its
+            # TightMesh is a sub-metre XY polygon expanded by the game's impostor shader.
+            if renderers and all("imp" not in r.m_Name.lower()
+                                 and component(r, "MeshFilter").m_Mesh.deref().peek_name() != "TightMesh"
+                                 for r in renderers):
                 break
         else:
             raise ValueError(f"No geometric LOD for {go.m_Name}")
@@ -227,6 +231,72 @@ def building_model(mesh, name):
     return mesh, original, method, info
 
 
+class StructureBanks:
+    """One game's placement banks and prefab geometry, shared across scene exports."""
+
+    def __init__(self, source, archive, managers, scratch):
+        rm = next(o.read() for o in managers.objects.values() if o.type.name == "ResourceManager")
+        self.scenes = {}
+        for key, ptr in rm.m_Container:
+            parts = key.split("/")
+            if len(parts) == 4 and parts[0] == "scenecompressor" and parts[2] in ("buildings", "decor"):
+                self.scenes.setdefault(parts[1], []).append((parts[2], ptr))
+        filenames = {managers.externals[p.m_FileID - 1].path for banks in self.scenes.values() for _, p in banks}
+        self.bank_filename, = filenames
+        self.sources = serialized(archive.extract(self.bank_filename, scratch))
+        self.bundle_path, = (source / "StreamingAssets/aa/PC").glob("mapresources_assets_all_*.bundle")
+        env = UnityPy.load(str(self.bundle_path))
+        bundle = next(o.read() for o in env.objects if o.type.name == "AssetBundle")
+        self.prefabs = {Path(k).stem.lower(): v.asset for k, v in bundle.m_Container if k.endswith(".prefab")}
+        self.decor = {}
+        self.cover = {}
+        self.models = {}
+
+    def decor_mesh(self, name):
+        stem = name.removeprefix("decor_").lower()
+        if "rock" in stem:
+            return None
+        keys = [k for k in (stem, name.lower()) if k in self.prefabs] or [k for k in self.prefabs if k.endswith("_" + stem)]
+        if len(keys) == 1:
+            try:
+                return template_mesh(self.prefabs[keys[0]])
+            except (ValueError, StopIteration):
+                return None
+
+    def for_scene(self, scene_name, skipped):
+        banks = self.scenes[scene_name.lower()]
+        if not any(kind == "buildings" for kind, _ in banks):
+            raise ValueError(f"No building placements for {scene_name}")
+        for kind, ptr in banks:
+            name, poses = building_placements(self.sources.objects[ptr.m_PathID])
+            size = {}
+            if kind == "decor":
+                if name not in self.decor:
+                    self.decor[name] = self.decor_mesh(name)
+                mesh = self.decor[name]
+                scale = np.median(np.abs(poses[:, 7:]), axis=0)
+                if mesh is None or mesh.extents[1] * scale[1] < PROP_MIN_HEIGHT:
+                    skipped.append(name)
+                    continue
+                if name not in self.cover:
+                    self.cover[name] = plan_cover(mesh, np.ones(3))
+                cover = self.cover[name] * scale[0] * scale[2]
+                if cover < PROP_MIN_COVER:
+                    skipped.append(name)
+                    continue
+                size = {"size": (mesh.extents * scale).round(1).tolist(), "planCover": round(cover)}
+            if name not in self.models:
+                mesh = (self.decor[name].copy() if kind == "decor"
+                        else template_mesh(self.prefabs[name.removeprefix("building_").lower()]))
+                self.models[name] = building_model(mesh, name)
+            model, original, method, info = self.models[name]
+            if kind == "buildings" and (model.extents <= 0).any():
+                raise ValueError(f"{scene_name}: flat building template {name}")
+            yield name, poses, model, {"kind": "prop" if kind == "decor" else "building", **size,
+                                       "sourceLodTriangles": original, "triangles": len(model.faces),
+                                       "method": method, **info}
+
+
 def run(game, out):
     source = game / "BrokenArrow_Data"
     archive = PlayerArchive(source / "data.unity3d")
@@ -249,60 +319,19 @@ def run(game, out):
         scene.add_geometry(ground, geom_name="terrain", node_name="Airbase terrain")
         del assets, level
         gc.collect()
-        rm = next(o.read() for o in managers.objects.values() if o.type.name == "ResourceManager")
-        banks = [(k, v) for k, v in rm.m_Container if k.startswith("scenecompressor/airbase/buildings/")]
-        decor = [(k, v) for k, v in rm.m_Container if k.startswith("scenecompressor/airbase/decor/")]
-        bank_filename = managers.externals[banks[0][1].m_FileID-1].path
-        sources = serialized(archive.extract(bank_filename, scratch))
-        bundle_path = next((source / "StreamingAssets/aa/PC").glob("mapresources_assets_all_*.bundle"))
-        env = UnityPy.load(str(bundle_path))
-        bundle = next(o.read() for o in env.objects if o.type.name == "AssetBundle")
-        prefabs = {Path(k).stem.lower(): v.asset for k, v in bundle.m_Container if k.endswith(".prefab")}
-
-        def place(name, mesh, poses, entry):
+        banks = StructureBanks(source, archive, managers, scratch)
+        for name, poses, mesh, entry in banks.for_scene(map_data["sceneName"], skipped):
             scene.geometry[name] = mesh
             for i, pose in enumerate(poses):
                 placement = matrix(pose[:3], pose[3:7], pose[7:])
                 scene.graph.update(frame_to=f"{name}.{i}", matrix=FLIP_Z @ placement @ FLIP_Z, geometry=name)
             models.append({"name": name, "instances": len(poses), **entry})
 
-        for _, ptr in banks + decor:
-            if managers.externals[ptr.m_FileID-1].path != bank_filename:
-                raise ValueError("Unexpected external building bank")
-            name, poses = building_placements(sources.objects[ptr.m_PathID])
-            if name.startswith("decor_"):
-                # Decor templates keep their own prefab names; some carry a category prefix (oil_...).
-                stem = name.removeprefix("decor_").lower()
-                keys = [k for k in (stem, name.lower()) if k in prefabs] or [k for k in prefabs if k.endswith("_" + stem)]
-                if len(keys) != 1 or "rock" in stem:
-                    skipped.append(name)
-                    continue
-                try:
-                    mesh = template_mesh(prefabs[keys[0]])
-                except (ValueError, StopIteration):
-                    skipped.append(name)  # no readable mesh
-                    continue
-                scale = np.median(np.abs(poses[:, 7:]), axis=0)
-                extent = (mesh.bounds[1] - mesh.bounds[0]) * scale
-                if extent[1] < PROP_MIN_HEIGHT:
-                    skipped.append(name)
-                    continue
-                cover = plan_cover(mesh, scale)
-                if cover < PROP_MIN_COVER:
-                    skipped.append(name)
-                    continue
-                kind, size = "prop", {"size": extent.round(1).tolist(), "planCover": round(cover)}
-            else:
-                mesh = template_mesh(prefabs[name.removeprefix("building_").lower()])
-                kind, size = "building", {}
-            mesh, original, method, info = building_model(mesh, name)
-            place(name, mesh, poses, {"kind": kind, **size, "sourceLodTriangles": original, "triangles": len(mesh.faces),
-                                      "method": method, **info})
     glb = out / "airbase-lowpoly.glb"
     glb.write_bytes(scene.export(file_type="glb"))
     count = lambda kind: sum(m["instances"] for m in models if m["kind"] == kind)
     summary = {"unityVersion": archive.unity_version, "level": level_index, "terrainMember": terrain_filename,
-               "buildingBankMember": bank_filename, "prefabBundle": bundle_path.name, "terrain": stats,
+               "buildingBankMember": banks.bank_filename, "prefabBundle": banks.bundle_path.name, "terrain": stats,
                "blocks": {k.lower(): getattr(building_blocks, k) for k in (
                    "MIN_WIDTH", "MIN_PART", "MIN_HOLE", "TIER_ERROR", "TIER_SHARE", "MAX_TIERS", "MIN_TIER", "MIN_TOWER",
                    "TOWER_RISE", "TOWER_SHARE", "MAX_TOWERS", "FILL", "MAX_BOXES", "MIN_SIDE", "SNAP", "BUDGET")},

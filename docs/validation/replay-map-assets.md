@@ -38,6 +38,14 @@
 
 GLB 坐标为 `(Unity X, Unity Y, -Unity Z)`。模型覆盖静态地形与建筑外形，道路和林地通过底图表现。可破坏建筑状态、独立树木、大型地物以外的装饰、桥面碰撞、动态水面和比赛中的单位属于后续场景层。
 
+## 全图房区与地表（2026-12-03）
+
+22 张正式地图共 51,719 个建筑实例、6,470 个大型地物。21 份独立建筑 GLB 合计约 3.67 MB，Airbase 继续使用整图 GLB。两种施工楼跳过远景的平面 `TightMesh`，改由立体 LOD 生成体块。上节的 Airbase 面数为此前的导出记录。
+
+游戏地图配置引用的彩色与灰度小地图均为 1200 × 1200。地表分类每像素 3 米，方图为 3000 × 3000，长方形图为 3000 × 2000 或 4000 × 2000。7 张长方形图按实际地图边界对齐西北角。
+
+逐实例核对了游戏位置表与 GLB 的位置、旋转和缩放。BA-Briefing 与 BAX 的浏览器加载检查覆盖 22 张图，逐图检查了建筑数量、大型地物数量、驻守高亮和分类纹理尺寸。
+
 ## 本机复现
 
 在 BAX 根目录运行。二维导出复用相邻 BA-Units 项目的任务数据读取函数。两个脚本只读取游戏安装，二进制资源保存在本机导出目录。
@@ -49,4 +57,7 @@ $python = '.local/replay-map-env/Scripts/python.exe'
 & $python -m pip install -r tools/replay-maps/requirements.txt
 & $python tools/replay-maps/export_maps.py --game $game --ba-units C:\Projects\BA-Units --out .local/replay-maps
 & $python tools/replay-maps/export_airbase.py --game $game --out .local/replay-maps/airbase
+& $python tools/replay-maps/export_terrain.py --game $game --out .local/replay-maps
+& $python tools/replay-maps/export_buildings.py --game $game --out .local/replay-maps
+& $python tools/replay-maps/pack_maps.py --maps .local/replay-maps --out public/replay-maps
 ```

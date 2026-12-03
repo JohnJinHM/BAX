@@ -1,12 +1,12 @@
 // 地图资源：tools/replay-maps/pack_maps.py 打包的 index.json 与每张图的目录。
-// 有三维导出的地图（Airbase）读低多边形 GLB；其余地图用烘焙高度网格和灰度底图生成高度场。
+// Airbase 整图由 GLB 加载；其余正式地图在烘焙高度场上按游戏坐标绘制建筑与大型地物。
 // 地表分类图两种都读，缺失时照常显示，只是没有林地淡化与地物着色。
 
 import { SRGBColorSpace, TextureLoader } from "three";
 
 import { loadCoverMap } from "./cover";
 import type { LightUniforms } from "./materials";
-import { glbTerrain, heightfieldTerrain, type Bounds, type ReplayTerrain } from "./terrain";
+import { glbTerrain, heightfieldTerrain, loadBuildingTemplates, type Bounds, type ReplayTerrain } from "./terrain";
 import type { ReplayTheme } from "./theme";
 import type { MapObjective } from "./zones";
 
@@ -17,8 +17,10 @@ export interface MapEntry {
   scene: string;
   slug: string;
   size: [number, number];
-  /** 有三维导出（建筑与大型地物）。 */
+  /** 地形和建筑在同一个 GLB 中。 */
   terrain: boolean;
+  /** 地图包含房区模型（整图或独立 GLB）。 */
+  buildings?: boolean;
 }
 
 export interface MapInfo {
@@ -30,6 +32,8 @@ export interface MapInfo {
   layouts: Record<string, number[]>;
   heights: { cols: number; rows: number; step: number; origin: [number, number]; scale: number };
   terrain: string | null;
+  /** 高度场地图独立的建筑与地物实例。 */
+  buildings?: string;
 }
 
 export interface ReplayMap { entry: MapEntry; info: MapInfo; terrain: ReplayTerrain }
@@ -77,15 +81,16 @@ export async function loadReplayMap(base: string, entry: MapEntry, light: LightU
   if (info.terrain) {
     terrain = await glbTerrain(light, theme, await (await fetchOk(dir + info.terrain)).arrayBuffer());
   } else {
-    const [heights, map] = await Promise.all([
+    const [heights, map, templates] = await Promise.all([
       fetchOk(dir + "terrain-heights.bin").then(r => r.arrayBuffer()),
       new TextureLoader().loadAsync(dir + "minimap.jpg"),
+      info.buildings ? fetchOk(dir + info.buildings).then(r => r.arrayBuffer()).then(loadBuildingTemplates) : [],
     ]);
     const grid = new Int16Array(heights);
     if (grid.length !== info.heights.cols * info.heights.rows) throw new Error("高度网格大小与 map.json 不符");
     map.colorSpace = SRGBColorSpace;
     map.anisotropy = 4;
-    terrain = heightfieldTerrain(light, theme, { bounds: info.bounds, segments: SEGMENTS, heightAt: gridSampler(info, grid), map, buildings: [] });
+    terrain = heightfieldTerrain(light, theme, { bounds: info.bounds, segments: SEGMENTS, heightAt: gridSampler(info, grid), map, templates });
   }
   terrain.setCover(await loadCoverMap(dir).catch(() => null));
   return { entry, info, terrain };

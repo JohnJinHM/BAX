@@ -1,5 +1,5 @@
 // 地形与建筑。两种来源共用同一套材质：
-// - 高度场（预览用的虚构地图，或只有二维图的地图）；
+// - 烘焙高度场与独立的建筑模型包，或预览用的虚构地图；
 // - 地图导出工具生成的低多边形 GLB（docs/validation/replay-map-assets.md），坐标为 (Unity X, Unity Y, −Unity Z)。
 // 建筑按模板实例化，同一模板一次绘制；地形是一张网格。
 // 每栋建筑记下占地矩形，用来判断步兵是否驻守在里面；驻守的建筑染上玩家色并描边。
@@ -53,6 +53,27 @@ export interface ReplayTerrain {
 }
 
 export interface BuildingBox { x: number; z: number; w: number; l: number; h: number; yaw: number }
+
+interface BuildingTemplate { geometry: BufferGeometry; matrices: Matrix4[]; enterable: boolean }
+
+/** 每个模板在 GLB 里只有一个节点，位置、旋转和缩放来自游戏的实例表。 */
+export async function loadBuildingTemplates(bytes: ArrayBuffer): Promise<BuildingTemplate[]> {
+  const { scene } = await new GLTFLoader().parseAsync(bytes, "");
+  scene.updateMatrixWorld(true);
+  const templates: BuildingTemplate[] = [];
+  scene.traverse(obj => {
+    if (!(obj instanceof Mesh)) return;
+    if (!(obj instanceof InstancedMesh)) throw new Error(`建筑模型缺少实例数据：${obj.name}`);
+    const matrices: Matrix4[] = [];
+    for (let i = 0; i < obj.count; i++) {
+      const matrix = new Matrix4();
+      obj.getMatrixAt(i, matrix);
+      matrices.push(matrix.premultiply(obj.matrixWorld));
+    }
+    templates.push({ geometry: obj.geometry, matrices, enterable: !obj.name.startsWith("decor_") });
+  });
+  return templates;
+}
 
 /** 规则网格上的双线性高度查询。 */
 function gridHeight(bounds: Bounds, n: number, samples: Float32Array) {
@@ -210,7 +231,9 @@ class BuildingSet {
 
   dispose() {
     for (const b of this.batches) {
+      b.mesh.dispose();
       b.geometry.dispose();
+      b.outline?.dispose();
       b.outline?.geometry.dispose();
     }
     this.outlineMaterial.dispose();
@@ -262,7 +285,8 @@ function finishTerrain(
 export function heightfieldTerrain(
   light: LightUniforms,
   theme: ReplayTheme,
-  opts: { bounds: Bounds; segments: number; heightAt: (x: number, z: number) => number; map: Texture; buildings: BuildingBox[] },
+  opts: { bounds: Bounds; segments: number; heightAt: (x: number, z: number) => number; map: Texture;
+    buildings?: BuildingBox[]; templates?: BuildingTemplate[] },
 ): ReplayTerrain {
   const { bounds, segments: n } = opts;
   const w = bounds.xmax - bounds.xmin, d = bounds.zmax - bounds.zmin;
@@ -285,9 +309,10 @@ export function heightfieldTerrain(
   const set = new BuildingSet(root, houses.material);
   const unit = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const q = new Quaternion(), s = new Vector3(), p = new Vector3(), up = new Vector3(0, 1, 0);
-  if (opts.buildings.length) {
+  if (opts.buildings?.length) {
     set.add(unit, opts.buildings.map(b => new Matrix4().compose(p.set(b.x, height(b.x, b.z) - 0.5, b.z), q.setFromAxisAngle(up, b.yaw), s.set(b.w, b.h, b.l))));
   }
+  for (const t of opts.templates ?? []) set.add(t.geometry, t.matrices, t.enterable);
   return finishTerrain(root, bounds, height, ground, houses, set, theme, triangles(geo), [geo, unit, opts.map]);
 }
 

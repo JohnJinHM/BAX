@@ -112,12 +112,15 @@ $python = '.local/replay-map-env/Scripts/python.exe'   # 依赖见 tools/replay-
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\broken_arrow'
 & $python tools/replay-maps/export_maps.py --game $game --ba-units <BA-Units 目录> --out .local/replay-maps   # 底图、目标区、开局布局
 & $python tools/replay-maps/export_terrain.py --game $game --out .local/replay-maps   # 地表分类与高度网格
-& $python tools/replay-maps/export_airbase.py --game $game --out .local/replay-maps   # Airbase 的三维地形与建筑
+& $python tools/replay-maps/export_airbase.py --game $game --out .local/replay-maps/airbase   # Airbase 的三维地形与建筑
+& $python tools/replay-maps/export_buildings.py --game $game --out .local/replay-maps   # 其余正式地图的建筑和地物
 & $python tools/replay-maps/pack_maps.py                                              # 打包成 public/replay-maps/
 node scripts/import-replay-tables.mjs <BA-Units 的 output 目录>                       # 单位与弹药表
 ```
 
-导出前确认游戏没有在运行。打包结果约 15 MB，进安装包；每张图的内容见[回放场景一致性实测](../validation/replay-scene-parity.md#地图资源包)。
+导出前确认游戏没有在运行。打包结果约 18.2 MB，进安装包；每张图的内容见[回放场景一致性实测](../validation/replay-scene-parity.md#地图资源包)。
+
+单独导出 22 张分层 SVG 时，在 Python 环境安装 `rasterio shapely pillow`，运行 `tools/replay-maps/export_svg.py --maps public/replay-maps --out .local/map-svg`。这些文件用于制图与编辑，回放按每像素 3 米直接采样地表分类。
 
 独立查看器 [BA-Replay](https://github.com/JohnJinHM/BA-Replay) 用同一份渲染器、地图和数据表。改完 `src/replay/`、`public/replay-maps/` 或数据表，并在这里验过之后，到 BA-Replay 里运行 `npm run sync` 同步过去（ADR-0019）。
 
