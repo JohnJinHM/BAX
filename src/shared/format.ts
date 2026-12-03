@@ -67,8 +67,8 @@ export function percent(value: number | null | undefined): string {
 }
 
 export function overlayEncounters(total: number): string {
-  if (total > 99) return "99+";
-  return total > 0 ? `遇${total}` : "";
+  if (total <= 0) return "";
+  return `遇${total > 99 ? "99+" : total}`;
 }
 
 export function ratio(value: number | null | undefined): string {

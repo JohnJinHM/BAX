@@ -906,7 +906,7 @@ header {
 
 .row-body.player {
   display: grid;
-  grid-template-columns: 40px 38px 34px 32px minmax(0, 1fr) 12px;
+  grid-template-columns: 40px 38px 34px 38px minmax(0, 1fr) 12px;
   align-items: center;
   gap: 4px;
   padding: 1px 2px;
@@ -998,7 +998,7 @@ header {
 }
 
 .met {
-  margin-inline: 2px 1px;
+  margin-inline: 1px;
   white-space: nowrap;
   font-size: 11px;
   color: var(--bax-accent-text);
