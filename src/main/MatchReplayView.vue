@@ -3,10 +3,12 @@
 // 查看器和 three.js 较大，由 ReportView 按需加载。没有侧栏：观察者固定为本场的视角玩家，图层全开。
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { ReplayViewer } from "../replay/viewer";
+import { ReplayViewer, type ViewerPalette } from "../replay/viewer";
 import { commands, errorText } from "../shared/engine";
+import type { ScenePlayer } from "../shared/bindings/ScenePlayer";
 
-const props = defineProps<{ matchId: number; observer: number | null }>();
+const props = defineProps<{ matchId: number; observer: number | null; palette: ViewerPalette }>();
+const emit = defineEmits<{ roster: [players: ScenePlayer[]] }>();
 
 const host = ref<HTMLDivElement | null>(null);
 const error = ref("");
@@ -25,6 +27,7 @@ async function load() {
       viewer.clear("本机未找到本场回放。");
       return;
     }
+    emit("roster", scene.players);
     await viewer.load(scene, props.observer);
   } catch (e) {
     if (request !== revision || !viewer) return;
@@ -34,8 +37,13 @@ async function load() {
 }
 
 onMounted(() => {
-  viewer = new ReplayViewer(host.value!, { maps: `${import.meta.env.BASE_URL}replay-maps/` });
-  void load();
+  try {
+    viewer = new ReplayViewer(host.value!, { maps: `${import.meta.env.BASE_URL}replay-maps/`, palette: props.palette });
+    void load();
+  } catch (e) {
+    host.value?.replaceChildren();
+    error.value = errorText(e);
+  }
 });
 onBeforeUnmount(() => {
   revision++;
@@ -43,6 +51,7 @@ onBeforeUnmount(() => {
   viewer = null;
 });
 watch(() => props.matchId, () => void load());
+watch(() => props.palette, palette => viewer?.setPalette(palette));
 watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); });
 </script>
 

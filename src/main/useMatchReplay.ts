@@ -31,7 +31,11 @@ export function useMatchReplay(selected: () => number | null) {
     } catch (err) {
       if (request === listRevision) listError.value = errorText(err);
     } finally {
-      if (request === listRevision) listLoading.value = false;
+      if (request === listRevision) {
+        listLoading.value = false;
+        // Offline scoreboards can use the local destruction list without opening the 3D viewer.
+        if (!remote.value && !replay.value) void read("local");
+      }
     }
   }
 
@@ -64,7 +68,6 @@ export function useMatchReplay(selected: () => number | null) {
     busy.value = "";
     error.value = "";
     replay.value = null;
-    void read("local");
   }, { immediate: true, flush: "sync" });
   onScopeDispose(() => { revision++; listRevision++; });
 

@@ -38,7 +38,7 @@ export class MatchPlayback {
   private kindColors = {} as Record<ProjectileKind, Color>;
   private wreck = new Color();
   private team = new Map<number, string>();
-  private homeTeam: string | null = null;
+  private objectiveAlphaTeam: string | null = null;
   private flights = new Map<number, Flight | null>();
   private garrisons = new Map<number, Color>();
   private noGarrisons = new Map<number, Color>();
@@ -52,12 +52,12 @@ export class MatchPlayback {
     for (const k of projectileKinds) this.kindColors[k] = new Color();
   }
 
-  setStyles(styles: Map<number, PlayerStyle>, theme: ReplayTheme, observer: number) {
+  setStyles(styles: Map<number, PlayerStyle>, theme: ReplayTheme, observer: number | null, absoluteTeamColors = false) {
     this.styles = styles;
     this.colors = new Map([...styles].map(([id, s]) => [id, new Color(s.color)]));
     for (const k of projectileKinds) this.kindColors[k].set(theme.projectile[k]);
     this.wreck.set(theme.unit.wreck);
-    this.homeTeam = this.team.get(observer) ?? null;
+    this.objectiveAlphaTeam = absoluteTeamColors ? "alpha" : observer === null ? null : this.team.get(observer) ?? null;
     this.garrisons.clear();
   }
 
@@ -83,14 +83,14 @@ export class MatchPlayback {
     return this.scene.ammo.get(id)?.kind ?? "missile";
   }
 
-  /** 目标区归属按观察者所在一方换算：我方用 Alpha 色，对方用 Bravo 色。 */
+  /** 战报使用队伍本身的颜色，独立查看器按观察者所在一方换算。 */
   zoneOwner(zone: number, t: number): ZoneOwner {
     let owner: string | null = null;
     for (const c of this.scene.control) {
       if (c.t > t) break;
       if (c.zone === zone) owner = c.owner;
     }
-    return owner === null ? "neutral" : owner === this.homeTeam ? "alpha" : "bravo";
+    return owner === null ? "neutral" : owner === this.objectiveAlphaTeam ? "alpha" : "bravo";
   }
 
   label(id: number) {

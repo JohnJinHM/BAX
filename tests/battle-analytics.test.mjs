@@ -48,6 +48,25 @@ test('report colors follow the complete roster and prioritize the local player a
   assert.equal(reportPlayerSlots(roster,null,null).get(5),'enemy2');
 });
 
+test('replay and report share player slots even with extra players, a different observer or no report', async () => {
+  const { reportPalette, reportPlayerDefaults } = await moduleFrom('../shared/report-player-colors.ts');
+  const roster = [{id:6,team:'alpha'},{id:7,team:'bravo'},{id:12,team:'bravo'}];
+  const scene = [{id:1,team:'bravo'}, ...roster.toReversed()];
+  const teams = {alpha:'#111111',bravo:'#222222'};
+  const custom = {self:'#999999',...reportPlayerDefaults};
+  const palette = reportPalette(roster,7,'alpha',custom,teams);
+  const report = palette.stylesFor(roster), replay = palette.stylesFor(scene);
+  for (const [id,style] of report) assert.deepEqual(replay.get(id),style);
+  assert.equal(replay.get(1).color,custom.ally2);
+  assert.equal(replay.get(7).label,'本机');
+  const standard = reportPalette(roster,7,'alpha',null,teams).stylesFor(scene);
+  assert.deepEqual(standard.get(7),{role:'self',label:'Bravo',color:teams.bravo});
+  const offline = reportPalette([],null,'bravo',custom,teams).stylesFor(scene);
+  assert.equal(offline.get(1).color,custom.ally1);
+  assert.equal(offline.get(6).color,custom.enemy1);
+  assert.ok([...offline.values()].every(p=>p.role!=='self'));
+});
+
 test('log scale includes the origin and draws the return ratio in original point units', () => {
   assert.deepEqual(scoreLogTicks(0),[0,1]);
   assert.deepEqual(scoreLogTicks(495),[0,1,5,10,50,100,500]);

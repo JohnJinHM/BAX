@@ -44,14 +44,14 @@
     linear-gradient(to right, rgb(0 0 0 / 0.32), transparent 260px);
   z-index: 0;
 }
-.rv-labels, .rv-title, .rv-views, .rv-legend, .rv-caption, .rv-status, .rv-empty { z-index: 1; }
+.rv-labels, .rv-title, .rv-tools, .rv-legend, .rv-caption, .rv-status, .rv-empty { z-index: 1; }
 
 .rv-title { position: absolute; left: 24px; top: 20px; pointer-events: none; text-shadow: 0 1px 8px rgb(0 0 0 / 0.7); }
 .rv-title p { font-size: 11px; letter-spacing: 2px; color: var(--rv-soft); }
 .rv-title .rv-map { font-size: 40px; font-weight: 600; letter-spacing: -1.5px; line-height: 1.15; margin: 2px 0 4px; }
 .rv-title span { font-size: 12px; color: var(--rv-soft); letter-spacing: 0.5px; }
 
-.rv-views {
+.rv-tools {
   position: absolute;
   top: 18px;
   right: 18px;
@@ -61,7 +61,10 @@
   border-radius: 4px;
   padding: 2px;
 }
-.rv-views button { background: none; border: 0; padding: 6px 12px; border-radius: 3px; color: var(--rv-soft); }
+.rv-tools button { background: none; border: 0; padding: 6px 12px; border-radius: 3px; color: var(--rv-soft); }
+.rv:not(.rv-loaded) .rv-tools,
+.rv-ui-hidden :is(.rv-title, .rv-views, .rv-legend, .rv-labels, .rv-caption, .rv-status, .rv-transport) { display: none; }
+.rv-ui-hidden .rv-scene::after { display: none; }
 .rv-views button[aria-pressed="true"] { background: rgb(255 255 255 / 0.12); color: var(--rv-fg); }
 .rv:not(.rv-loaded) .rv-views, .rv:not(.rv-loaded) .rv-legend { display: none; }
 
@@ -174,8 +177,8 @@
 @container (max-width: 760px) {
   .rv-title { left: 16px; top: 14px; }
   .rv-title .rv-map { font-size: 26px; letter-spacing: -0.8px; }
-  .rv-views { top: 12px; right: 12px; }
-  .rv-views button { padding: 5px 9px; }
+  .rv-tools { top: 12px; right: 12px; }
+  .rv-tools button { padding: 5px 9px; }
   .rv-legend { left: 12px; bottom: 12px; }
   .rv-legend .rv-shot, .rv-legend .rv-zone { display: none; }
   .rv-caption { bottom: 50px; font-size: 13px; }

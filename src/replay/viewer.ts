@@ -23,12 +23,18 @@ export interface ViewerOptions {
   /** 地图资源目录（pack_maps.py 的输出），末尾斜杠可有可无。 */
   maps: string;
   theme?: ReplayTheme;
+  palette?: ViewerPalette;
   /** 三种身份的称呼，默认本机、队友、对手。 */
   labels?: typeof playerLabels;
   /** 没有载入对局时画面中央的提示。 */
   emptyText?: string;
   /** 为 true 时页面任何地方的空格、方向键都控制播放（独立查看器）；否则只在查看器获得焦点时。 */
   globalKeys?: boolean;
+}
+
+export interface ViewerPalette {
+  teams: Record<"alpha" | "bravo", string>;
+  stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
 
 export type ViewerLayers = MatchOptions & { pads: boolean };
@@ -111,6 +117,7 @@ export class ReplayViewer {
     title.setAttribute("aria-level", "3");
     const note = html("span");
     titleBox.append(kicker, title, note);
+    const tools = html("div", "rv-tools");
     const viewBox = html("div", "rv-views");
     viewBox.setAttribute("role", "group");
     viewBox.setAttribute("aria-label", "机位");
@@ -123,13 +130,22 @@ export class ReplayViewer {
       views[id] = b;
       viewBox.append(b);
     }
+    const uiToggle = html("button", "rv-ui-toggle", "隐藏 UI");
+    uiToggle.type = "button";
+    uiToggle.onclick = () => {
+      const hidden = this.root.classList.toggle("rv-ui-hidden");
+      uiToggle.textContent = hidden ? "显示 UI" : "隐藏 UI";
+      if (hidden) scene.focus({ preventScroll: true });
+      this.stage.invalidate();
+    };
+    tools.append(viewBox, uiToggle);
     const legend = html("div", "rv-legend");
     const caption = html("div", "rv-caption");
     caption.hidden = true;
     const status = html("p", "rv-status");
     status.setAttribute("role", "status");
     const empty = html("div", "rv-empty", options.emptyText ?? "");
-    scene.append(stageHost, labels, titleBox, viewBox, legend, caption, status, empty);
+    scene.append(stageHost, labels, titleBox, tools, legend, caption, status, empty);
 
     const transport = html("div", "rv-transport");
     const play = html("button", "rv-play", "▶");
@@ -318,7 +334,21 @@ export class ReplayViewer {
   }
 
   setTheme(theme: ReplayTheme) {
-    this.theme = theme;
+    this.options.theme = theme;
+    this.applyTheme();
+  }
+
+  setPalette(palette: ViewerPalette) {
+    const previous = this.options.palette;
+    this.options.palette = palette;
+    if (!this.match) return;
+    if (previous?.teams.alpha === palette.teams.alpha && previous.teams.bravo === palette.teams.bravo) {
+      const styles = palette.stylesFor(this.match.scene.players);
+      if (styles.size === this.styles.size && [...styles].every(([id, style]) => {
+        const old = this.styles.get(id);
+        return old?.color === style.color && old.role === style.role && old.label === style.label;
+      })) return;
+    }
     this.applyTheme();
   }
 
@@ -329,10 +359,12 @@ export class ReplayViewer {
   styleOf(id: number) { return this.styles.get(id); }
 
   private applyTheme() {
-    const theme = this.theme;
+    const base = this.options.theme ?? briefingTheme;
+    const palette = this.options.palette;
+    const theme = this.theme = palette ? { ...base, objective: { ...base.objective, ...palette.teams } } : base;
     const players = this.match?.scene.players ?? [];
-    this.styles = assignPlayerStyles(theme, players, this.observerId, this.labels);
-    if (this.observerId !== null) this.match?.setStyles(this.styles, theme, this.observerId);
+    this.styles = palette?.stylesFor(players) ?? assignPlayerStyles(theme, players, this.observerId, this.labels);
+    this.match?.setStyles(this.styles, theme, this.observerId, !!palette);
     this.stage.setTheme(theme);
     this.units.setTheme(theme);
     this.projectiles.setTheme(theme);
@@ -350,18 +382,16 @@ export class ReplayViewer {
     legend.replaceChildren();
     if (!this.match) return;
     const theme = this.theme;
-    for (const role of ["self", "ally", "enemy"] as const) {
-      const group = html("span");
-      let label = "";
-      for (const [id, s] of this.styles) {
-        if (s.role !== role) continue;
-        const dot = html("i");
-        dot.style.background = s.color;
-        dot.title = this.playerName(id);
-        group.append(dot);
-        label = s.label;
-      }
-      if (!label) continue;
+    const groups = new Map<string, HTMLSpanElement>();
+    for (const [id, s] of this.styles) {
+      let group = groups.get(s.label);
+      if (!group) { group = html("span"); groups.set(s.label, group); }
+      const dot = html("i");
+      dot.style.background = s.color;
+      dot.title = this.playerName(id);
+      group.append(dot);
+    }
+    for (const [label, group] of groups) {
       group.append(label);
       legend.append(group);
     }
@@ -380,7 +410,7 @@ export class ReplayViewer {
       box.style.borderColor = theme.objective[owner];
       zone.append(box);
     }
-    zone.append("目标区 中立 / 我方 / 对方");
+    zone.append(this.options.palette ? "目标区 中立 / Alpha / Bravo" : "目标区 中立 / 我方 / 对方");
     legend.append(zone);
   }
 
@@ -522,7 +552,7 @@ export class ReplayViewer {
   /** 固定读数（地图名、机位、图例、字幕）占住的区域：地图标签落在这里时收起，不压在读数上。 */
   private reservedRects() {
     const host = this.el.labels.getBoundingClientRect();
-    return [".rv-title", ".rv-views", ".rv-legend", ".rv-caption:not([hidden])"].flatMap(sel => {
+    return [".rv-title", ".rv-tools", ".rv-legend", ".rv-caption:not([hidden])"].flatMap(sel => {
       const node = this.root.querySelector(sel);
       if (!node) return [];
       const r = node.getBoundingClientRect();
@@ -532,6 +562,7 @@ export class ReplayViewer {
   }
 
   private placeLabels() {
+    if (this.root.classList.contains("rv-ui-hidden")) return;
     const screen = { x: 0, y: 0 };
     const reserved = this.reservedRects();
     this.zones.entries().forEach((z, i) => {

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
 import type { EChartsCoreOption } from "echarts/core";
-import { computed, defineAsyncComponent, ref, useId, watch } from "vue";
+import { computed, defineAsyncComponent, ref, shallowRef, useId, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
 import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
+import type { ScenePlayer } from "../shared/bindings/ScenePlayer";
 import type { Team } from "../shared/bindings/Team";
 import { archivedReplay, commands, errorText, useSnapshot } from "../shared/engine";
 import { colors, axisCommon, tooltipCommon, escapeChartText, useReportPalette } from "./report-chart";
-import { reportPlayerSlots } from "../shared/report-player-colors";
+import { reportPalette } from "../shared/report-player-colors";
 import {
   count,
   mmss,
@@ -54,8 +55,18 @@ const isCancelled = () => props.row?.report.state === "cancelled";
 const { replay, destructions, listLoading, listError, loadDestructions, busy: replayBusy, error: replayError, read: readReplay, reveal: revealReplay, byPlayer: replayPlayers, targets } =
   useMatchReplay(() => isCancelled() ? null : props.id);
 const replayPrefix = useId();
+const replayOpen = ref(false);
+const replayRoster = shallowRef<ScenePlayer[]>([]);
 const replayExpanded = ref(new Set<number>());
-watch(() => props.id, () => replayExpanded.value.clear(), { flush: "sync" });
+watch([() => props.id, isCancelled], () => {
+  replayOpen.value = false;
+  replayRoster.value = [];
+  replayExpanded.value.clear();
+}, { flush: "sync" });
+function toggleReplay() {
+  replayOpen.value = !replayOpen.value;
+  if (replayOpen.value && !replay.value) void readReplay("local");
+}
 function toggleReplayPlayer(id: number) {
   if (!destructions.value) return;
   if (replayExpanded.value.has(id)) replayExpanded.value.delete(id);
@@ -117,13 +128,11 @@ async function requestNow() {
 
 // ------------------------------------------------------------ 队伍与颜色
 
-const selfTeam = computed<Team | null>(() => {
-  const v = view.value;
-  if (!v?.analysis) return null;
-  if (props.perspectiveId != null) return v.analysis.players.find(p => p.id === props.perspectiveId)?.team ?? null;
-  const me = v.analysis.players.find((p) => p.id === v.selfId);
-  return me?.team ?? v.selfTeam ?? null;
-});
+const localId = computed(() => view.value?.selfId ?? snapshot.value?.selfId ?? null);
+function teamOf(id: number | null) {
+  return view.value?.analysis?.players.find(p => p.id === id)?.team ?? replayRoster.value.find(p => p.id === id)?.team ?? null;
+}
+const selfTeam = computed(() => props.perspectiveId != null ? teamOf(props.perspectiveId) : teamOf(localId.value) ?? view.value?.selfTeam ?? null);
 
 /** 本方在前。 */
 const teamOrder = computed<Team[]>(() => (selfTeam.value === "bravo" ? ["bravo", "alpha"] : ["alpha", "bravo"]));
@@ -156,17 +165,11 @@ const scoreboard = computed(() => players.value
   .map(p => ({ ...p, delta: view.value?.mode === "ranked" ? eloDelta(p) : "" }))
   .sort((a, b) => (b.destructionScore ?? -1) - (a.destructionScore ?? -1)));
 
-const playerColors = computed(() => {
-  const slots = customEnabled.value
-    ? reportPlayerSlots(players.value, view.value?.selfId ?? snapshot.value?.selfId ?? null, selfTeam.value)
-    : null;
-  return new Map(players.value.map(p => {
-    const slot = slots?.get(p.id);
-    return [p.id, slot ? palette.value[slot] : teamColor(p.team)];
-  }));
-});
+const replayPalette = computed(() => reportPalette(players.value, localId.value,
+  teamOf(localId.value) ?? selfTeam.value, customEnabled.value ? palette.value : null, { alpha: teamColor("alpha"), bravo: teamColor("bravo") }));
+const playerColors = computed(() => replayPalette.value.stylesFor(players.value));
 function playerColor(id: number): string {
-  return playerColors.value.get(id) ?? colors.value.muted;
+  return playerColors.value.get(id)?.color ?? colors.value.muted;
 }
 
 const extraReplayPlayers = computed(() => {
@@ -401,16 +404,22 @@ function pendingText(row: HistoryRow | null | undefined): string {
         <span v-else-if="listLoading" class="hint" role="status">正在读取摧毁列表…</span>
         <span v-else-if="listError" class="hint" :title="listError">摧毁列表读取失败 <button @click="loadDestructions">重试</button></span>
         <span v-else class="hint">暂无摧毁列表</span>
+        <button type="button" class="replay-toggle" :aria-expanded="replayOpen" :aria-controls="`${replayPrefix}-panel`" @click="toggleReplay">
+          {{ replayOpen ? '收起回放' : '展开回放' }}
+        </button>
+      </div>
+      <div :id="`${replayPrefix}-panel`" :hidden="!replayOpen">
         <div class="replay-actions">
           <button type="button" :disabled="!!replayBusy" @click="readReplay('import')">选择本机回放…</button>
           <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">下载本场回放</button>
           <button v-else type="button" :title="replay.path" :disabled="!!replayBusy" @click="revealReplay">打开文件位置</button>
         </div>
+        <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
+        <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
+        <p v-else-if="!replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
+        <MatchReplayView v-if="replayOpen && replay" :key="replay.path" :match-id="replay.matchId" :palette="replayPalette"
+          :observer="perspectiveId ?? localId" @roster="replayRoster = $event" />
       </div>
-      <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
-      <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
-      <p v-else-if="!replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
-      <MatchReplayView v-if="replay" :key="replay.path" :match-id="replay.matchId" :observer="perspectiveId ?? view?.selfId ?? null" />
       <details v-for="p in extraReplayPlayers" :key="p.id ?? 'unknown'" class="replay-extra">
         <summary>{{ replayPlayerName(p) }} · 单位摧毁明细</summary>
         <ReplayUnitList :units="p.units" :targets="targets" />
@@ -537,7 +546,8 @@ function pendingText(row: HistoryRow | null | undefined): string {
 .replay-panel { margin-top: 16px; padding: 12px; border: 1px solid var(--bax-border); border-radius: var(--bax-radius-sm); }
 .replay-panel h3, .replay-panel p { margin: 0; }
 .replay-panel p, .replay-extra { margin-top: 6px; }
-.replay-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.replay-toggle { margin-inline-start: auto; }
+.replay-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .replay-player, .replay-extra summary { cursor: pointer; }
 .team-stats .disclose { flex: none; padding: 0; min-width: 24px; min-height: 24px; border: 0; background: transparent; color: var(--bax-accent-text); }
 .replay-player:hover { background: var(--bax-surface); }

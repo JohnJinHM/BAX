@@ -140,6 +140,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   const row = ref({ matchId: 123, report: { state: 'ready' } });
   let loads = 0;
   let finishDownload;
+  let localReads = 0;
   let finishOlderLoad;
   const archivedReplay = shallowRef(null);
   let listLoads = 0;
@@ -155,7 +156,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
       if (listLoads === 3) await new Promise(resolve => { finishList = resolve; });
       return {matchId:id, players:[], deathCount:2, updatedUnitValues:listLoads === 5};
     },
-    matchReplay: async () => null,
+    matchReplay: async () => { localReads++; return null; },
     downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
   } }, { './report-chart': { useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
     '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
@@ -166,6 +167,12 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     const state = app._instance.subTree.component.setupState;
     const initialView = state.view;
     assert.equal(state.destructions.deathCount, 2);
+    assert.equal(state.replayOpen, false);
+    assert.equal(localReads, 0);
+    state.toggleReplay();
+    await flush();
+    assert.equal(state.replayOpen, true);
+    assert.equal(localReads, 1);
     assert.equal(state.replay, null);
     state.selectedRange = [60, 600];
     state.expanded = 999;
@@ -197,6 +204,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     assert.equal(state.replay, null);
     finishList(); await flush();
     assert.equal(listLoads, 4);
+    assert.equal(state.replayOpen, false);
     assert.equal(state.destructions.matchId, 124);
     assert.equal(loads, 4);
     assert.equal(state.selectedRange, null);

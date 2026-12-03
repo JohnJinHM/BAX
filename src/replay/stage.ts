@@ -203,6 +203,7 @@ export class ReplayStage {
     if (this.pending) cancelAnimationFrame(this.pending);
     this.observer.disconnect();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
