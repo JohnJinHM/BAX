@@ -4,7 +4,7 @@ import type { MatchAnalysis } from "../shared/bindings/MatchAnalysis";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
 import { count, mmss, unitClassNames } from "../shared/format";
-import { clusterNearby, unitTiles, lifeMinimum, presenceAt, fitMark, inRange, netValue, packLanes } from "./sortie-layout";
+import { clusterNearby, unitTiles, lifeMinimum, presenceAt, peakFieldTime, fitMark, inRange, netValue, packLanes } from "./sortie-layout";
 import type { Entry } from "./sortie-layout";
 import { keysInBox, selectionBox, selectKeys } from "./sortie-selection";
 import type { Point, SelectionBox, SelectionMark } from "./sortie-selection";
@@ -42,7 +42,7 @@ const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ va
 const query = ref("");
 const includeRefunded = ref(true);
 const batch = ref(0);
-const sliceAt = ref(0);
+const manualSlice = ref<number | null>(null);
 const start = ref(0);
 const end = ref(1);
 const selected = ref<number[]>([]);
@@ -99,6 +99,9 @@ const filtered = computed(() => entries.value.filter((s) =>
   (!team.value || owners.value.get(s.player)?.team === team.value) &&
   selectedPlayers.value.includes(s.player) && matchesUnit(s) &&
   (includeRefunded.value || !s.refunded)));
+const sliceAt = computed(() => manualSlice.value ?? peakFieldTime(
+  filtered.value, Math.min(start.value, recordEnd.value), Math.min(end.value, recordEnd.value),
+));
 const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart.value, scopeEnd.value)));
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
 const fullRange = computed(() => start.value === 0 && end.value === fullEnd.value);
@@ -272,19 +275,21 @@ watch(plot, (current, previous) => {
   if (current) observer?.observe(current);
 });
 onBeforeUnmount(() => { observer?.disconnect(); cancelAnimationFrame(resizeFrame); closeSelection(true); });
-watch(() => props.analysis.matchId, () => { start.value = 0; end.value = fullEnd.value; sliceAt.value = 0; selected.value = []; expandedPlayers.value.clear(); resetFilters(); }, { immediate: true });
+watch(() => props.analysis.matchId, () => { start.value = 0; end.value = fullEnd.value; manualSlice.value = null; selected.value = []; expandedPlayers.value.clear(); resetFilters(); }, { immediate: true });
 watch(fullEnd, (next, previous) => {
   if (end.value === previous || end.value > next) end.value = next;
   if (start.value > end.value) start.value = end.value;
 });
-watch(recordEnd, limit => { sliceAt.value = Math.min(sliceAt.value, limit); });
-watch([mode, scopeStart, scopeEnd, sliceAt], () => {
-  if (mode.value === "field") emit("range", sliceAt.value, sliceAt.value);
-  else emit("range", start.value, end.value);
-}, { immediate: true });
+watch(recordEnd, limit => {
+  if (manualSlice.value != null) manualSlice.value = Math.min(manualSlice.value, limit);
+});
+watch(() => mode.value === "field" ? [sliceAt.value, sliceAt.value] : [start.value, end.value],
+  ([from, to]) => emit("range", from, to), { immediate: true });
 watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; }, { flush: "sync" });
 watch(mode, async next => {
-  if (next === "field") sliceAt.value = Math.min(recordEnd.value, end.value, Math.max(start.value, sliceAt.value));
+  if (next === "field" && manualSlice.value != null) {
+    manualSlice.value = Math.min(recordEnd.value, end.value, Math.max(start.value, manualSlice.value));
+  }
   // 在切换内容高度之前，判断工具栏是否已经吸顶。
   const pinned = explorer.value && controls.value &&
     controls.value.getBoundingClientRect().top > explorer.value.getBoundingClientRect().top + 1;
@@ -327,7 +332,7 @@ watch(mode, async next => {
       <div class="time-strip">
         <SortieTimeRange :entries="filtered" :duration="mode === 'field' ? recordEnd : fullEnd" :start="start" :end="end"
           :slice-at="mode === 'field' ? sliceAt : undefined" :selected="selectedSet"
-          @slice="sliceAt = $event" @range="setRange" @select="selectFromTimeBar" />
+          @slice="manualSlice = $event" @range="setRange" @select="selectFromTimeBar" />
       </div>
     </div>
     <KeepAlive>

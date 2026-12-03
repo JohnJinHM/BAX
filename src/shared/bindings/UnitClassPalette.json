@@ -1,46 +1,46 @@
 {
   "recon": {
     "composition": "#c98500",
-    "deployment": "#78530b"
+    "deployment": "#815807"
   },
   "infantry": {
     "composition": "#199e70",
-    "deployment": "#145b43"
+    "deployment": "#126347"
   },
   "tank": {
     "composition": "#3987e5",
-    "deployment": "#244e81"
+    "deployment": "#25548e"
   },
   "ifv": {
     "composition": "#d95926",
-    "deployment": "#753014"
+    "deployment": "#813314"
   },
   "transport": {
     "composition": "#8398ad",
-    "deployment": "#57636e"
+    "deployment": "#5b6875"
   },
   "supply": {
     "composition": "#b3a184",
-    "deployment": "#786e5e"
+    "deployment": "#7e7361"
   },
   "airDefense": {
     "composition": "#0ca30c",
-    "deployment": "#0a5b0a"
+    "deployment": "#076307"
   },
   "artillery": {
     "composition": "#d55181",
-    "deployment": "#732c45"
+    "deployment": "#7f2e4c"
   },
   "helicopter": {
     "composition": "#9085e9",
-    "deployment": "#5b558b"
+    "deployment": "#605a97"
   },
   "jet": {
     "composition": "#e66767",
-    "deployment": "#843f3f"
+    "deployment": "#904343"
   },
   "other": {
     "composition": "#5b636d",
-    "deployment": "#2a2f34"
+    "deployment": "#2f343a"
   }
 }

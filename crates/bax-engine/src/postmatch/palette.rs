@@ -24,9 +24,9 @@ fn composition_color(class: UnitClass) -> [u8; 3] {
 fn deployment_fill(base: [u8; 3]) -> [u8; 3] {
     let [r, g, b] = base.map(f64::from);
     let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    // 大面积色块压暗灰阶，并保留 54% 的色差，让白字和兵种色相都清晰。
+    // 大面积色块压暗灰阶，并保留 61% 的色差，让白字和兵种色相都清晰。
     base.map(|v| {
-        (luma - 52.0 + 0.54 * (f64::from(v) - luma))
+        (luma - 47.0 + 0.61 * (f64::from(v) - luma))
             .clamp(0.0, 255.0)
             .round() as u8
     })

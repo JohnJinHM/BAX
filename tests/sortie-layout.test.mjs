@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/main/sortie-layout.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { clusterEntries, clusterNearby, unitTiles, lifeMinimum, fitMark, packLanes, timeBins, netValue, inRange, presenceAt, fieldValues } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { clusterEntries, clusterNearby, unitTiles, lifeMinimum, fitMark, packLanes, timeBins, netValue, inRange, presenceAt, peakFieldTime, fieldValues } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const entry = (key, spawnSecs, unitId = 1, refunded = false) => ({ key, spawnSecs, unitId, refunded, cost: 100 });
 
 test('fielded units enter at spawn, leave at a known exit, and keep uncertain returns separate', () => {
@@ -24,6 +24,29 @@ test('field heat samples sum the prices of surviving units through idle periods,
   assert.deepEqual(fieldValues(units, 6, 80), [350, 350, 450, 300, 100, 100, 200]);
   assert.deepEqual(fieldValues(units, 6, 3), [350, 300, 200]);
   assert.deepEqual(fieldValues([], 0, 80), [0]);
+});
+
+test('field time starts at the first exact peak by unit count within the selection', () => {
+  const units = [
+    { ...entry(0, 0), cost: 2000, deathSecs: 10 },
+    { ...entry(1, 9), deathSecs: 10 },
+    { ...entry(2, 10), deathSecs: 12 },
+    entry(3, 10), entry(4, 11, 1, true),
+    { ...entry(5, 12), deathSecs: 12 },
+    entry(6, 14), entry(7, 14),
+  ];
+  assert.equal(peakFieldTime(units, 0, 1000), 11); // 11 和 14 秒同为 3 个，分数最高在第 9 秒
+  assert.equal(peakFieldTime(units, 10, 10), 10);
+  assert.equal(peakFieldTime(units, 12, 14), 14);
+  assert.equal(peakFieldTime(units, 20, 50), 20);
+  assert.equal(peakFieldTime([], 5, 10), 5);
+  for (let start = 0; start <= 15; start++) {
+    for (let end = start; end <= 15; end++) {
+      const counts = Array.from({ length: end - start + 1 }, (_, i) =>
+        units.filter(unit => presenceAt(unit, start + i) === 'present').length);
+      assert.equal(peakFieldTime(units, start, end), start + counts.indexOf(Math.max(...counts)));
+    }
+  }
 });
 
 test('same-second repeated types merge even when interleaved; individual entries survive', () => {

@@ -98,10 +98,23 @@ function options(rows: Bar[]): EChartsCoreOption {
         const segment = row?.segments.get(item.seriesId);
         if (!segment) return "";
         const percent = row.total ? Math.round(item.value / row.total * 100) : 0;
+        const player = escapeChartText(row.name);
+        const kind = escapeChartText(item.seriesName);
+        if (segment.details[0]?.unitPrice != null) {
+          const rows = segment.details.map(model => `<tr>
+            <td>${escapeChartText(model.name)}</td>
+            <td>${number.format(model.unitPrice ?? model.value)}</td><td>x${model.count}</td>
+          </tr>`).join("");
+          return `<div class="field-tip">
+            <div class="field-tip-heading"><strong>${player}</strong><span>${kind}</span></div>
+            <div class="field-tip-summary"><span>${escapeChartText(props.metric)}</span>
+              <span><b>${valueText(item.value)}</b> · ${percent}%</span></div>
+            <div class="field-tip-list"><table><tbody>${rows}</tbody></table></div>
+          </div>`;
+        }
         const detail = segment.details.map(model =>
-          "<div>" + escapeChartText(model.name) + "　" + (model.unitPrice == null ? valueText(model.value)
-            : `${number.format(model.unitPrice)} x${model.count}`) + "</div>").join("");
-        return escapeChartText(row.name) + " · " + escapeChartText(item.seriesName) + "<br>"
+          "<div>" + escapeChartText(model.name) + "　" + valueText(model.value) + "</div>").join("");
+        return player + " · " + kind + "<br>"
           + props.metric + "　" + valueText(item.value) + "（" + percent + "%）"
           + '<div style="max-height:36vh;overflow:auto;margin-top:6px">' + detail + "</div>";
       },
@@ -157,6 +170,27 @@ const panels = computed(() => {
 
 <style scoped>
 .class-bars { font-variant-numeric:tabular-nums; }
+/* 悬浮内容由 ECharts 插入图表容器。 */
+.class-bars :deep(.field-tip) {
+  max-width:min(28em, 70vw); white-space:normal; overflow-wrap:anywhere; line-height:1.45;
+  font-variant-numeric:tabular-nums;
+}
+.class-bars :deep(.field-tip-heading), .class-bars :deep(.field-tip-summary) {
+  display:flex; justify-content:space-between; align-items:baseline; gap:1.2em;
+}
+.class-bars :deep(.field-tip-heading span), .class-bars :deep(.field-tip-summary) { color:var(--bax-muted); }
+.class-bars :deep(.field-tip-heading span), .class-bars :deep(.field-tip-summary span) { white-space:nowrap; }
+.class-bars :deep(.field-tip-summary) { margin-top:.25em; }
+.class-bars :deep(.field-tip-summary b) { color:var(--bax-fg); }
+.class-bars :deep(.field-tip-list) {
+  margin-top:.5em; border-top:1px solid var(--bax-border); padding-top:.35em; max-height:36vh; overflow:auto;
+}
+.class-bars :deep(.field-tip-list table) { width:100%; border-collapse:collapse; }
+.class-bars :deep(.field-tip-list td) { padding:.18em 0; vertical-align:baseline; }
+.class-bars :deep(.field-tip-list td:first-child) { padding-right:1.1em; }
+.class-bars :deep(.field-tip-list td + td) { width:1%; text-align:right; white-space:nowrap; }
+.class-bars :deep(.field-tip-list td:last-child) { padding-left:.45em; color:var(--bax-soft); }
+
 .bar-controls, .legend { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .bar-controls { margin-top:16px; font-size:calc(12px * var(--bax-font-scale)); }
 .bar-controls :slotted(h3) { margin:0 auto 0 0; }

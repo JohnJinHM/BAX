@@ -68,12 +68,40 @@ export function netValue(entries: Entry[]) {
   return entries.reduce((total, entry) => total + (entry.refunded ? 0 : entry.cost), 0);
 }
 
+type FieldUnit = Pick<Sortie, "spawnSecs" | "refunded" | "refundSecs" | "deathSecs">;
+
+function confirmedUntil(s: FieldUnit) {
+  return s.refunded ? s.refundSecs ?? s.spawnSecs + 1 : s.deathSecs ?? Infinity;
+}
+
 /** 开始时计入，在已知阵亡或回收时刻移出。回收时刻未知的单位仅在出兵当秒可确认。 */
-export function presenceAt(s: Pick<Sortie, "spawnSecs" | "refunded" | "refundSecs" | "deathSecs">, at: number) {
+export function presenceAt(s: FieldUnit, at: number) {
   if (at < s.spawnSecs) return "absent";
-  if (s.refunded && s.refundSecs == null) return at === s.spawnSecs ? "present" : "unknown";
-  const exit = s.refunded ? s.refundSecs : s.deathSecs;
-  return exit != null && at >= exit ? "absent" : "present";
+  if (s.refunded && s.refundSecs == null && at > s.spawnSecs) return "unknown";
+  return at < confirmedUntil(s) ? "present" : "absent";
+}
+
+/** 按秒合并出兵与离场，取区间内可确认在场数量首次达到最高值的时刻。 */
+export function peakFieldTime(units: FieldUnit[], start: number, end: number): number {
+  const changes = new Map<number, number>();
+  for (const unit of units) {
+    const enter = Math.max(start, unit.spawnSecs);
+    const exit = confirmedUntil(unit);
+    if (enter > end || enter >= exit) continue;
+    changes.set(enter, (changes.get(enter) ?? 0) + 1);
+    if (exit <= end) changes.set(exit, (changes.get(exit) ?? 0) - 1);
+  }
+  let peakAt = start;
+  let peak = 0;
+  let present = 0;
+  for (const [time, delta] of [...changes].sort(([a], [b]) => a - b)) {
+    present += delta;
+    if (present > peak) {
+      peak = present;
+      peakAt = time;
+    }
+  }
+  return peakAt;
 }
 
 /** 和时间切片共用在场判定，采样包含开局与结束当秒。 */
