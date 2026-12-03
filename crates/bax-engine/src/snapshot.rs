@@ -174,6 +174,8 @@ pub struct MatchView {
     pub connecting_names: Vec<String>,
     pub pending_names: std::collections::BTreeMap<String, NameStatus>,
     pub inferred_parties: Vec<Vec<PlayerId>>,
+    // 正式名单前根据本地同队记录及已推测的组队关系归入我方的玩家，不含本人。
+    pub inferred_teammates: Vec<PlayerId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -181,7 +183,6 @@ pub struct MatchView {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum NameStatus {
     Searching,
-    Ambiguous,
     Missing,
     Unavailable,
 }
@@ -209,6 +210,44 @@ pub struct PlayerView {
     /// 用户写的备注。
     pub note: Option<String>,
     pub trace_count: Option<u32>,
+}
+
+pub(crate) fn inferred_teammates(
+    players: &[PlayerView],
+    parties: &[Vec<PlayerId>],
+) -> Vec<PlayerId> {
+    let mut candidates: Vec<_> = players
+        .iter()
+        .filter(|p| {
+            let e = p.encounters;
+            p.is_self || (e.as_teammate >= 3 && e.as_opponent <= e.as_teammate / 3)
+        })
+        .collect();
+    candidates.sort_by_key(|p| {
+        (
+            !p.is_self,
+            std::cmp::Reverse(p.encounters.as_teammate),
+            p.encounters.as_opponent,
+            p.id,
+        )
+    });
+    let mut mine = Vec::new();
+    for player in candidates {
+        let group = parties
+            .iter()
+            .find(|party| party.contains(&player.id))
+            .map_or(std::slice::from_ref(&player.id), Vec::as_slice);
+        // 给本人留一席，已推测在一起的队伍要能整组放入。
+        let teammates: Vec<_> = players
+            .iter()
+            .filter(|p| !p.is_self && group.contains(&p.id) && !mine.contains(&p.id))
+            .map(|p| p.id)
+            .collect();
+        if mine.len() + teammates.len() <= 4 {
+            mine.extend(teammates);
+        }
+    }
+    mine
 }
 
 /// 一名玩家的资料请求进行到哪一步。
@@ -261,5 +300,59 @@ impl TeamSummary {
             average_rating: (!ratings.is_empty())
                 .then(|| ratings.iter().sum::<f64>() / ratings.len() as f64),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn early_teams_use_known_sides_and_keep_existing_parties_together() {
+        let players: Vec<_> = [
+            (0, 0),
+            (3, 1),
+            (0, 0),
+            (99, 40),
+            (2, 0),
+            (10, 1),
+            (0, 0),
+            (0, 0),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (as_teammate, as_opponent))| PlayerView {
+            id: PlayerId(index as u64 + 1),
+            is_self: index == 0,
+            team: None,
+            encounters: EncounterSummary {
+                total: as_teammate + as_opponent,
+                as_teammate,
+                as_opponent,
+                ..Default::default()
+            },
+            name: None,
+            log_name: None,
+            profile: None,
+            profile_fetched_at: None,
+            profile_current: false,
+            fetch: FetchState::Idle,
+            note: None,
+            trace_count: None,
+        })
+        .collect();
+        assert_eq!(
+            inferred_teammates(&players, &[]),
+            [PlayerId(6), PlayerId(2)]
+        );
+        let parties = [
+            vec![PlayerId(1), PlayerId(3)],
+            vec![PlayerId(2), PlayerId(7), PlayerId(8)],
+        ];
+        // 本人和 3 的同组关系先占一席，6 是更常见的队友，剩下的两席放不下三人组。
+        assert_eq!(
+            inferred_teammates(&players, &parties),
+            [PlayerId(3), PlayerId(6)]
+        );
     }
 }

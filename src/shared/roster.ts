@@ -75,11 +75,17 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
   const rows = m.players.map(p => confirmed(p, m.labels));
   const assigned = new Set<number>();
   const groups: RosterGroup[] = [];
+  if (m.inferredTeammates?.length) {
+    const mine = rows.filter(p => p.isSelf || m.inferredTeammates.includes(p.id));
+    mine.forEach(p => assigned.add(p.id));
+    groups.push(group('likely-mine', '推测我方', 'mine', mine));
+  }
+  let partyCount = 0;
   for (const ids of m.inferredParties ?? []) {
     const party = rows.filter(p => ids.includes(p.id) && !assigned.has(p.id));
     if (party.length < 2) continue;
     party.forEach(p => assigned.add(p.id));
-    groups.push(group(`party-${ids.join('-')}`, `推测同队 ${groups.length + 1}`, 'waiting', party));
+    groups.push(group(`party-${ids.join('-')}`, `推测同队 ${++partyCount}`, 'waiting', party));
   }
   const rest = rows.filter(p => !assigned.has(p.id));
   if (rest.length) groups.push(group('waiting', '待分队', 'waiting', rest));

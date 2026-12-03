@@ -35,4 +35,4 @@ players: Array<PlayerView>,
 /**
  * Alpha 与 Bravo 两队的汇总。
  */
-teams: Array<TeamSummary>, connectingNames: Array<string>, pendingNames: { [key in string]: NameStatus }, inferredParties: Array<Array<PlayerId>>, };
+teams: Array<TeamSummary>, connectingNames: Array<string>, pendingNames: { [key in string]: NameStatus }, inferredParties: Array<Array<PlayerId>>, inferredTeammates: Array<PlayerId>, };

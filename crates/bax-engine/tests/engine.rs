@@ -237,16 +237,29 @@ async fn connecting_names_search_once_and_official_roster_replaces_provisional_p
     use bax_engine::NameStatus;
     let fx = Fixture::new().await;
     fx.serve_profiles().await;
+    // 同名的第二个 ID 有三场已知同队记录。
+    for prior in 8_000_001..=8_000_003 {
+        fx.append(
+            &(waiting_room(prior, "17:00:00.000")
+                + &game_room(
+                    prior,
+                    "17:01:00.000",
+                    &[(712, "Echo", "Bravo"), (ME, "Me", "Bravo")],
+                )
+                + &match_ended(prior, "17:20:00.000")),
+        );
+    }
     for (name, hits) in [
         ("Sora & 桜", vec![(707, "Sora & 桜"), (708, "Sora & 桜 2")]),
         ("Echo", vec![(711, "Echo"), (712, "Echo")]),
         ("Moss", vec![(722, "Mossy")]),
+        ("730", vec![(731, "730th"), (730, "Larch")]),
     ] {
         Mock::given(method("GET"))
             .and(path("/api/players/search"))
             .and(query_param("q", name))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "count": hits.len(), "players": hits.iter().map(|(id, n)|
+                "count": 51, "players": hits.iter().map(|(id, n)|
                     serde_json::json!({"id": id, "name": n, "level": 33})).collect::<Vec<_>>()
             })))
             .expect(1)
@@ -259,28 +272,46 @@ async fn connecting_names_search_once_and_official_roster_replaces_provisional_p
     );
     let engine = fx.start();
     wait_for(&engine, "等待客户端", |s| s.log.ready).await;
-    for name in ["Echo", "Sora & 桜", "Moss", "Sora & 桜"] {
+    for name in ["Echo", "Sora & 桜", "Moss", "730", "Sora & 桜"] {
         fx.append(&rec("18:53:05.000", &format!("Log: Client name - {name}")));
     }
     let found = wait_for(&engine, "昵称搜索完成", |s| {
         is_current_profile(s, 707)
+            && is_current_profile(s, 730)
             && s.current.as_ref().is_some_and(|m| {
-                m.pending_names.get("Echo") == Some(&NameStatus::Ambiguous)
+                m.inferred_teammates == [PlayerId(712)]
                     && m.pending_names.get("Moss") == Some(&NameStatus::Missing)
             })
     })
     .await;
     let m = found.current.as_ref().expect("当前对局");
-    assert_eq!(m.players.len(), 1);
-    assert_eq!(m.players[0].team, None);
-    assert_eq!(m.pending_names.len(), 2);
+    assert_eq!(m.players.len(), 3);
+    assert!(m.players.iter().all(|p| p.team.is_none()));
+    assert_eq!(m.pending_names.len(), 1);
+    // 当随后日志明确给出另一同名账号，当场纠正，不必等到正式名单。
+    fx.append(&rec(
+        "18:53:10.000",
+        "Log: Room: (GameRoom|1), Client: (Echo|711)",
+    ));
+    wait_for(&engine, "房间 ID 纠正同名结果", |s| {
+        s.current.as_ref().is_some_and(|m| {
+            m.players.iter().any(|p| p.id == PlayerId(711))
+                && !m.players.iter().any(|p| p.id == PlayerId(712))
+                && m.inferred_teammates.is_empty()
+        })
+    })
+    .await;
     fx.append(&player_list("18:53:34.000", &ROSTER));
     let official = wait_for(&engine, "正式名单取代推测", |s| {
         s.current.as_ref().is_some_and(|m| m.roster_known)
     })
     .await;
     let m = official.current.as_ref().expect("当前对局");
-    assert!(m.pending_names.is_empty() && m.inferred_parties.is_empty());
+    assert!(
+        m.pending_names.is_empty()
+            && m.inferred_parties.is_empty()
+            && m.inferred_teammates.is_empty()
+    );
     assert!(!m.players.iter().any(|p| p.id == PlayerId(707)));
 }
 

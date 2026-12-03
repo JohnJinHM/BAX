@@ -17,7 +17,7 @@ test('log discovery distinguishes retrying, reading an empty folder and waiting 
 
 test('anonymous lobbies wait for the log and specializations come from this match report', () => {
   assert.equal(waitingSummary({ rosterKnown: false, phase: 'loading', connection: 'connected', players: [], pendingNames: {} }), '等待玩家连接');
-  assert.equal(waitingSummary({ rosterKnown: false, phase: 'loading', connection: 'connected', players: [{id: 7}], pendingNames: { Ash: 'ambiguous' } }), '已连接 2 人');
+  assert.equal(waitingSummary({ rosterKnown: false, phase: 'loading', connection: 'connected', players: [{id: 7}], pendingNames: { Ash: 'searching' } }), '已连接 2 人');
   const player = { id: 101, team: 'alpha' };
   assert.equal(showOverlaySpecs({ phase: 'waitingRoom', mode: 'ranked' }), false);
   const match = { matchId: 1, phase: 'ended' };

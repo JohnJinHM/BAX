@@ -72,7 +72,7 @@ const players: PlayerView[] = [
   player(104, "Cedar", "alpha", 1720, { profileCurrent: false, profileFetchedAt: now - 86_400_000 * 3 }),
   player(105, "示例 なまえ", "alpha", 2310),
   player(201, "Dune", "bravo", 2055, {
-    encounters: { total: 41, asTeammate: 38, asOpponent: 3, firstAt: now - 9e9, lastAt: now - 9e5 },
+    encounters: { total: 141, asTeammate: 138, asOpponent: 3, firstAt: now - 9e9, lastAt: now - 9e5 },
     note: "常一起排，喜欢直升机开局",
   }),
   player(202, "Starling", "bravo", 2201, { isSelf: true }),
@@ -165,6 +165,7 @@ export const fixtureSnapshot: Snapshot = {
     connectingNames: [],
     pendingNames: {},
     inferredParties: [],
+    inferredTeammates: [],
     players,
     teams: [average("alpha"), average("bravo")],
   },

@@ -9,7 +9,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, onUpdated, provide, ref, watch } from "vue";
 
 import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
-import { fetchText, mmss, percent, phaseNames, rating } from "../shared/format";
+import { fetchText, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
 import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
 import { useNow } from "../shared/useNow";
@@ -137,12 +137,12 @@ const items = computed(() => {
   }
   return list;
 });
-/** 数据条在这名玩家的资料有了着落时扫出：已有资料，请求失败，或名单已到且不需要请求。 */
+/** 已有相遇记录时可立即显示次数，其余数据随资料到达更新。 */
 function statsReady(p: RosterRow) {
-  return p.profile != null || p.fetch.state === "failed" || (!!current.value?.rosterKnown && p.fetch.state === "idle");
+  return p.encounters.total > 0 || p.profile != null || p.fetch.state === "failed" || (!!current.value?.rosterKnown && p.fetch.state === "idle");
 }
 const pendingLabels: Record<NameStatus, string> = {
-  searching: "查询中", ambiguous: "待核实", missing: "未找到", unavailable: "查询失败",
+  searching: "查询中", missing: "未找到", unavailable: "查询失败",
 };
 
 /**
@@ -499,7 +499,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
                   <AnimatedNumber v-if="deltaFor(item.player.id) != null" class="rating-delta" :class="{ gain: deltaFor(item.player.id)! > 0, loss: deltaFor(item.player.id)! < 0 }" :value="deltaFor(item.player.id)" signed :enabled="appearance.animations" />
                   <span v-else class="lv num">{{ item.player.displayLevel != null ? `Lv${item.player.displayLevel}` : "" }}</span>
                   <span class="wr num">{{ percent(item.player.profile?.ranked?.winRate) }}</span>
-                  <span class="met num">{{ item.player.encounters.total > 0 ? `遇${item.player.encounters.total}` : "" }}</span>
+                  <span class="met num">{{ overlayEncounters(item.player.encounters.total) }}</span>
                 </span>
               </Transition>
             </span>
@@ -998,6 +998,8 @@ header {
 }
 
 .met {
+  margin-inline: 2px 1px;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--bax-accent-text);
 }

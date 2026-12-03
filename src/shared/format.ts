@@ -66,6 +66,11 @@ export function percent(value: number | null | undefined): string {
   return value == null ? "–" : `${Math.round(value * 100)}%`;
 }
 
+export function overlayEncounters(total: number): string {
+  if (total > 99) return "99+";
+  return total > 0 ? `遇${total}` : "";
+}
+
 export function ratio(value: number | null | undefined): string {
   return value == null ? "–" : value.toFixed(2);
 }

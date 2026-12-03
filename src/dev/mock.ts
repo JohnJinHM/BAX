@@ -55,19 +55,22 @@ export function previewRosterSequence(speed = 1) {
   match.matchId = 8999927; match.discoveredAt = Date.now();
   match.phase = "loading"; match.connection = "connected"; match.endedAt = null; match.clock = null;
   match.rosterKnown = false; match.selfTeam = null; match.players = []; match.teams = []; match.labels = {};
-  match.connectingNames = []; match.pendingNames = {}; match.inferredParties = [];
+  match.connectingNames = []; match.pendingNames = {}; match.inferredParties = []; match.inferredTeammates = [];
   fixtureSnapshot.alert = null; fixtureSnapshot.reminders = [];
   publish();
-  // 连入时刻（毫秒）与查询结果。Grove 模拟站点上查不到的昵称，Elm 模拟重名。
-  const arrivals: [number, number, "found" | "missing" | "ambiguous"][] = [
+  // 连入时刻（毫秒）与查询结果。Grove 模拟站点上查不到的昵称。
+  const arrivals: [number, number, "found" | "missing"][] = [
     [400, 101, "found"], [800, 201, "found"], [2100, 104, "found"], [2500, 205, "missing"], [3600, 102, "found"],
-    [3900, 203, "ambiguous"], [4300, 105, "found"], [6000, 204, "found"], [7400, 103, "found"],
+    [3900, 203, "found"], [4300, 105, "found"], [6000, 204, "found"], [7400, 103, "found"],
   ];
   for (const [ms, id, outcome] of arrivals) {
     const name = roster.find(p => p.id === id)!.logName!;
     at(ms, () => { match.connectingNames.push(name); match.pendingNames[name] = "searching"; });
     if (outcome === "found") {
-      at(ms + 450, () => { delete match.pendingNames[name]; replace(blank(id)); });
+      at(ms + 450, () => {
+        delete match.pendingNames[name]; replace(blank(id));
+        if (id === 201) match.inferredTeammates = [id];
+      });
       at(ms + 1100, () => replace(loaded(id)));
     } else {
       at(ms + 500, () => { match.pendingNames[name] = outcome; });
@@ -79,17 +82,16 @@ export function previewRosterSequence(speed = 1) {
   at(listed, () => {
     match.rosterKnown = true; match.selfTeam = "bravo"; match.phase = "deployment";
     match.clock = { startAt: Date.now() + 60_000, source: "logEstimate" };
-    match.connectingNames = []; match.pendingNames = {}; match.inferredParties = []; match.labels = labels;
+    match.connectingNames = []; match.pendingNames = {}; match.inferredParties = []; match.inferredTeammates = []; match.labels = labels;
     match.players = roster.map(p => {
       const known = match.players.find(row => row.id === p.id);
       if (known) return { ...known, team: p.team };
-      // 本机玩家有本地旧资料，名单一到就能显示，随后刷新；其余两人这时才开始请求。
+      // 本机玩家有本地旧资料，名单一到就能显示，随后刷新。
       return p.id === 202 ? { ...loaded(202, true), profileCurrent: false, fetch: { state: "fetching" as const } }
         : { ...blank(p.id), team: p.team };
     });
   });
   at(listed + 500, () => replace(loaded(202, true)));
-  at(listed + 800, () => replace(loaded(203, true)));
   at(listed + 1300, () => replace({ ...blank(205), team: "bravo", fetch: { state: "failed", kind: "notFound", retryAt: null } }));
 }
 
@@ -278,8 +280,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
     m.phase = "loading"; m.clock = null; m.rosterKnown = false; m.selfTeam = null;
     m.players = m.players.filter(p => [101, 104, 201, 202, 204].includes(p.id)).map(p => ({ ...p, team: null }));
     m.connectingNames = [...m.players.map(p => p.name!), "Kestrel", "Echo"];
-    m.pendingNames = { Kestrel: "searching", Echo: "ambiguous" };
+    m.pendingNames = { Kestrel: "searching", Echo: "missing" };
     m.inferredParties = [[201, 202], [101, 104]];
+    m.inferredTeammates = [201];
     m.teams = []; m.labels = {};
     fixtureSnapshot.reminders = [];
   }

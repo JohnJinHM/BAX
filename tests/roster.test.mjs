@@ -41,6 +41,16 @@ const connecting = (extra = {}) => ({ ...match, connection: 'connected', phase: 
 const overlay = m => overlayItems(m, rosterGroups(m));
 const rowKeys = m => overlay(m).filter(i => i.kind === 'player').map(i => i.key);
 
+test('frequent teammates appear before self connects and the official roster can move them', () => {
+  const m = connecting({ inferredTeammates: [11], inferredParties: [], pendingNames: {} });
+  assert.deepEqual(overlay(m).map(i => i.kind === 'head' ? i.group.title : i.name), ['推测我方', 'Ash']);
+  m.players.push({ id: 12, name: 'Birch', logName: 'Birch', team: null, isSelf: true });
+  m.inferredParties = [[11, 12]];
+  assert.deepEqual(rowKeys(m), ['row:ash', 'row:birch']);
+  m.rosterKnown = true; m.selfTeam = 'bravo'; m.players[0].team = 'alpha'; m.players[1].team = 'bravo';
+  assert.deepEqual(overlay(m).map(i => i.kind === 'head' ? i.group.title : i.name), ['我方', 'Birch', '敌方', 'Ash']);
+});
+
 test('the overlay lists identified and name-only connections as rows in connection order', () => {
   const items = overlay(connecting());
   assert.deepEqual(items.map(i => [i.kind, i.kind === 'head' ? i.count : i.name, i.pending ?? null]), [

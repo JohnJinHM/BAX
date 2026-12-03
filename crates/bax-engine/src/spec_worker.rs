@@ -184,6 +184,7 @@ mod tests {
             connecting_names: vec![],
             pending_names: Default::default(),
             inferred_parties: Vec::new(),
+            inferred_teammates: Vec::new(),
             players,
             teams: vec![],
         });

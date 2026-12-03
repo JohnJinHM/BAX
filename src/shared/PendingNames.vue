@@ -4,12 +4,12 @@ import type { NameStatus } from "./bindings/NameStatus";
 
 defineProps<{ match: MatchView }>();
 const labels: Record<NameStatus, string> = {
-  searching: "查询中", ambiguous: "待核实", missing: "未找到", unavailable: "查询失败",
+  searching: "查询中", missing: "未找到", unavailable: "查询失败",
 };
 </script>
 
 <template>
-  <ul v-if="!match.rosterKnown && match.connection === 'connected' && match.phase !== 'ended' && Object.keys(match.pendingNames).length" class="pending-names" aria-label="待确认的昵称">
+  <ul v-if="!match.rosterKnown && match.connection === 'connected' && match.phase !== 'ended' && Object.keys(match.pendingNames).length" class="pending-names" aria-label="查询中的连接昵称">
     <template v-for="name in match.connectingNames" :key="name">
       <li v-if="match.pendingNames[name]"><span>{{ name }}</span><small>{{ labels[match.pendingNames[name]!] }}</small></li>
     </template>

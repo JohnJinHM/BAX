@@ -197,20 +197,43 @@ struct NameAttempt {
     retry_at: Option<Timestamp>,
 }
 
-fn exact_player(name: &str, result: PlayerSearchResponse) -> Result<PlayerSearchHit, NameStatus> {
-    let key = name.trim().to_lowercase();
-    if result.count as usize > result.players.len() {
-        return Err(NameStatus::Ambiguous);
+fn search_hit(
+    query: &str,
+    result: PlayerSearchResponse,
+    encounters: impl Fn(PlayerId) -> u32,
+) -> Option<PlayerSearchHit> {
+    let query = query.trim();
+    let account = query.parse::<u64>().ok();
+    let name = query.to_lowercase();
+    if let Some(id) = account
+        && let Some(hit) = result
+            .players
+            .iter()
+            .find(|p| p.id > 0 && (p.id == id || p.steam_id.as_deref() == Some(query)))
+    {
+        return Some(hit.clone());
     }
-    let mut hits = result
+    let mut exact = result
         .players
         .into_iter()
-        .filter(|p| p.id > 0 && p.name.trim().to_lowercase() == key);
-    let hit = hits.next().ok_or(NameStatus::Missing)?;
-    if hits.any(|p| p.id != hit.id) {
-        return Err(NameStatus::Ambiguous);
+        .filter(|p| p.id > 0 && p.name.trim().to_lowercase() == name)
+        .peekable();
+    let first = exact.next()?;
+    if exact.peek().is_none() {
+        return Some(first);
     }
-    Ok(hit)
+    // 重名时优先以前常遇到的账号，其次比较原始大小写，平手沿用搜索顺序。
+    std::iter::once(first)
+        .chain(exact)
+        .enumerate()
+        .max_by_key(|(index, p)| {
+            (
+                encounters(PlayerId(p.id)),
+                p.name.trim() == query,
+                std::cmp::Reverse(*index),
+            )
+        })
+        .map(|(_, hit)| hit)
 }
 
 pub(crate) struct Session {
@@ -1303,14 +1326,18 @@ impl Session {
 
     fn identified_name(&self, name: &str) -> bool {
         let key = name.trim().to_lowercase();
+        let account = key.parse::<u64>().ok();
         self.slots.iter().any(|s| {
-            [
-                s.log_name.as_deref(),
-                s.profile.as_ref().and_then(|p| p.name.as_deref()),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|v| v.trim().to_lowercase() == key)
+            account == Some(s.id.get())
+                || [
+                    s.log_name.as_deref(),
+                    s.profile.as_ref().and_then(|p| p.name.as_deref()),
+                    s.record.as_ref().and_then(|r| r.name.as_deref()),
+                    s.record.as_ref().and_then(|r| r.steam_id.as_deref()),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|v| v.trim().to_lowercase() == key)
         })
     }
 
@@ -1347,11 +1374,17 @@ impl Session {
             return;
         }
         self.dirty = true;
+        if self.identified_name(&name) {
+            return;
+        }
         let failures = self.name_attempts.get(&name).map_or(0, |a| a.failures);
         let mut retry_at = None;
         let status = match result {
-            Ok(response) => match exact_player(&name, response) {
-                Ok(p) => {
+            Ok(response) => match search_hit(&name, response, |id| {
+                let current = self.tracker.current().map(|m| m.match_id);
+                self.store.encounters(id, current).map_or(0, |e| e.total)
+            }) {
+                Some(p) => {
                     let id = PlayerId(p.id);
                     if let Err(err) =
                         self.store
@@ -1371,7 +1404,7 @@ impl Session {
                     }
                     return;
                 }
-                Err(status) => status,
+                None => NameStatus::Missing,
             },
             Err(ApiError::NotFound) => NameStatus::Missing,
             Err(err) => {
@@ -1400,15 +1433,33 @@ impl Session {
     }
 
     fn add_early_player(&mut self, player: PlayerId, live: bool) {
-        if self.slots.iter().any(|s| s.id == player) {
-            return;
-        }
         let name = self.tracker.current().and_then(|m| {
             m.early
                 .iter()
                 .find(|p| p.id == player)
                 .and_then(|p| p.name.clone())
         });
+        if let Some(ref name) = name
+            && let Some(m) = self.tracker.current()
+        {
+            // 同名搜索只是赛前预览，日志给出另一 ID 时立即纠正。
+            let key = name.trim().to_lowercase();
+            self.slots.retain(|s| {
+                s.id == player
+                    || m.early.iter().any(|p| p.id == s.id)
+                    || s.log_name
+                        .as_ref()
+                        .is_none_or(|n| n.trim().to_lowercase() != key)
+            });
+            self.queue
+                .retain(|id| self.slots.iter().any(|s| s.id == *id));
+        }
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.id == player) {
+            if name.is_some() {
+                slot.log_name = name;
+            }
+            return;
+        }
         let slot = self.load_slot(player, name, None);
         self.slots.push(slot);
         if live {
@@ -1649,7 +1700,7 @@ impl Session {
                             .or_else(|| slot.log_name.clone()),
                         log_name: slot.log_name.clone(),
                         team: slot.team,
-                        is_self: m.self_id == Some(slot.id),
+                        is_self: m.self_id.or(self.self_hint) == Some(slot.id),
                         profile: slot.profile.clone().or_else(|| {
                             let record = slot.record.as_ref()?;
                             Some(ProfileSummary {
@@ -1670,6 +1721,14 @@ impl Session {
                 .into_iter()
                 .map(|team| TeamSummary::of(team, &players))
                 .collect();
+            let inferred_teammates = if m.roster.is_empty()
+                && m.connection == Connection::Connected
+                && m.phase != Phase::Ended
+            {
+                crate::snapshot::inferred_teammates(&players, &self.inferred_parties)
+            } else {
+                Vec::new()
+            };
             MatchView {
                 labels: self.labels.clone(),
                 mode: crate::match_mode::live_mode(
@@ -1706,6 +1765,7 @@ impl Session {
                     })
                     .collect(),
                 inferred_parties: self.inferred_parties.clone(),
+                inferred_teammates,
             }
         });
         Snapshot {
