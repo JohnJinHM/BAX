@@ -20,7 +20,7 @@ import EChart from "./EChart.vue";
 
 const props = defineProps<{
   rows: ClassBarRow[]; teams: Team[]; teamLabel?: (team: Team) => string;
-  teamColor: (team: Team | null) => string; unit?: string; metric: string; label: string;
+  teamColor: (team: Team | null) => string; playerColor: (id: number) => string; unit?: string; metric: string; label: string;
 }>();
 const typeKeys = compositionGroups.map(group => group.key);
 const visible = ref(new Set(typeKeys));
@@ -67,7 +67,6 @@ const maximum = computed(() => Math.max(0, ...bars.value.map(visibleTotal)));
 
 function options(rows: Bar[]): EChartsCoreOption {
   const c = colors.value;
-  const teamStyle = (team: Team | null) => ({ color:props.teamColor(team), padding:[0, 4, 0, 0] });
   const categories = {
     type:"category", inverse:true, data:rows.map(p => String(p.id)), ...axisCommon.value,
     splitLine:{ show:false },
@@ -79,9 +78,9 @@ function options(rows: Bar[]): EChartsCoreOption {
       formatter: (_value: string, i: number) => {
         const row = rows[i];
         const short = row.name.length > 14 ? row.name.slice(0, 13) + "…" : row.name;
-        return "{t" + (row.team ?? "unknown") + "|▍}" + short;
+        return "{p" + row.id + "|▍}" + short;
       },
-      rich:Object.fromEntries(rows.map(p => ["t" + (p.team ?? "unknown"), teamStyle(p.team)])),
+      rich:Object.fromEntries(rows.map(p => ["p" + p.id, { color:props.playerColor(p.id), padding:[0, 4, 0, 0] }])),
     },
   };
   const totalsAxis = {

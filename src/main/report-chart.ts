@@ -1,5 +1,9 @@
 import { computed } from "vue";
 import { appearanceRevision } from "../shared/skin";
+import { normalizeHex } from "../shared/appearance";
+import { reportPlayerDefaults, type PlayerColorSlot } from "../shared/report-player-colors";
+import { useSnapshot } from "../shared/engine";
+import { useSetting } from "../shared/settings";
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -24,6 +28,18 @@ export const colors = computed(() => {
     bravo: cssVar("--bax-bravo"),
   };
 });
+
+export function useReportPalette() {
+  const overrides = useSetting(useSnapshot(), "ui.reportPlayerColors");
+  const palette = computed(() => {
+    const slots = { self: colors.value.friend, ...reportPlayerDefaults };
+    for (const key of Object.keys(slots) as PlayerColorSlot[]) {
+      slots[key] = normalizeHex(overrides.value[key]) ?? slots[key];
+    }
+    return slots;
+  });
+  return { overrides, palette };
+}
 
 export const axisCommon = computed(() => ({
   axisLine: { lineStyle: { color: colors.value.faint } },

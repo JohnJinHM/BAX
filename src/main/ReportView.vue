@@ -9,7 +9,8 @@ import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
 import { archivedReplay, commands, errorText, useSnapshot } from "../shared/engine";
-import { colors, axisCommon, tooltipCommon, escapeChartText } from "./report-chart";
+import { colors, axisCommon, tooltipCommon, escapeChartText, useReportPalette } from "./report-chart";
+import { reportPlayerSlots } from "../shared/report-player-colors";
 import {
   count,
   mmss,
@@ -150,6 +151,13 @@ const players = computed<PlayerReport[]>(() => {
 const scoreboard = computed(() => players.value
   .map(p => ({ ...p, delta: view.value?.mode === "ranked" ? eloDelta(p) : "" }))
   .sort((a, b) => (b.destructionScore ?? -1) - (a.destructionScore ?? -1)));
+
+const { palette } = useReportPalette();
+const playerSlots = computed(() => reportPlayerSlots(players.value, view.value?.selfId ?? snapshot.value?.selfId ?? null, selfTeam.value));
+function playerColor(id: number): string {
+  const slot = playerSlots.value.get(id);
+  return slot ? palette.value[slot] : colors.value.muted;
+}
 
 const extraReplayPlayers = computed(() => {
   const displayed = new Set(players.value.filter(p => p.team === "alpha" || p.team === "bravo").map(p => p.id));
@@ -355,6 +363,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                           :aria-expanded="replayExpanded.has(p.id)" :aria-controls="`${replayPrefix}-${p.id}`" @click.stop="toggleReplayPlayer(p.id)">
                           <span aria-hidden="true">{{ replayExpanded.has(p.id) ? '▾' : '▸' }}</span>
                         </button>
+                        <span class="swatch" :style="{background:playerColor(p.id)}" aria-hidden="true" />
                         <a class="name" href="#" :title="name(p)" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                         <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
                           :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="`ELO 变化 ${p.delta}`">{{ p.delta }}</span>
@@ -407,9 +416,9 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </div>
       <EChart v-if="curveOption" :option="curveOption" :height="220" label="双方累计净出兵价值（实线）与损失价值（虚线）" />
 
-      <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder"
+      <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder" :player-color="playerColor"
         :team-label="teamLabel" :team-color="teamColor" :loading-scores="listLoading" @range="(start, end) => selectedRange = [start, end]" />
-      <PlayerClassBars :rows="compositionRows" :teams="teamOrder" :team-color="teamColor"
+      <PlayerClassBars :rows="compositionRows" :teams="teamOrder" :team-color="teamColor" :player-color="playerColor"
         :metric="compositionMetrics[compositionMetric].name" label="兵种构成">
         <template #controls>
           <h3>兵种构成</h3>
@@ -419,7 +428,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
         </template>
         <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}<template v-if="compositionMetric === 'destructionScore'">已核对 {{ compositionRows.length }} / {{ players.length }} 名玩家的单位明细。</template><template v-else-if="compositionMetric === 'value' || compositionMetric === 'lossValue'">{{ priceHint }}</template></template>
       </PlayerClassBars>
-      <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" />
+      <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" />
 
       <h3>玩家</h3>
       <div class="table-scroll"><table>
@@ -442,7 +451,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
           <template v-for="p in players" :key="p.id">
             <tr class="player" tabindex="0" :aria-expanded="expanded === p.id" :aria-controls="`player-units-${p.id}`" :class="{ self: p.id === (perspectiveId ?? view.selfId), open: expanded === p.id }" @click="expanded = expanded === p.id ? null : p.id" @keydown.enter.self="expanded = expanded === p.id ? null : p.id" @keydown.space.self.prevent="expanded = expanded === p.id ? null : p.id">
               <td class="left">
-                <span class="swatch" :style="{ background: teamColor(p.team) }" />
+                <span class="swatch" :style="{ background: playerColor(p.id) }" />
                 <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                 <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <MaggotRating :rating="maggotRatings[p.id]" />

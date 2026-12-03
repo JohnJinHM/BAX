@@ -21,6 +21,7 @@ import { type DiagSettings, saveSetting, useSetting } from "../shared/settings";
 import { appearanceRevision } from "../shared/skin";
 import { type SkinId, skins } from "../shared/skins";
 import PlayerDisplaySettings from "./PlayerDisplaySettings.vue";
+import ReportColorSettings from "./ReportColorSettings.vue";
 import RadarBaselineSettings from "./RadarBaselineSettings.vue";
 import LogDirectory from "./LogDirectory.vue";
 
@@ -243,6 +244,7 @@ async function exportDiag() {
     </div>
   </section>
   <PlayerDisplaySettings />
+  <ReportColorSettings />
   <section class="card">
     <h2>随游戏启动与退出</h2>
     <label class="row">

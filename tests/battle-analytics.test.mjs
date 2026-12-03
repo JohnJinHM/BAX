@@ -18,15 +18,34 @@ test('unit scatter counts each deployment in the filtered mean and merges exact 
   });
   const players = [player(1,'alpha','A',4,1,[sample(100,0),sample(100,0,true),sample(null,400)]),
     player(2,'bravo','B',2,0,[sample(100,0),sample(0,200)])];
-  const all = unitScatter(players, () => true, true);
+  const all = unitScatter(players, () => true, true, false);
   assert.deepEqual([all.eligible,all.plotted,all.average], [6,4,50]);
   assert.deepEqual([all.totalScore, all.totalCost, all.returnRate], [200, 300, 2/3]);
   assert.deepEqual(all.points.map(p=>[p.cost,p.score,p.count,p.team]), [[0,200,1,'bravo'],[100,0,3,'mixed']]);
-  const filtered = unitScatter(players, unit => unit.unitName === 'A', false);
+  const filtered = unitScatter(players, unit => unit.unitName === 'A', false, false);
   assert.deepEqual([filtered.eligible,filtered.plotted,filtered.average], [3,1,0]);
   assert.equal(filtered.returnRate,0);
-  assert.equal(unitScatter([player(3,'alpha','C',1,0,[sample(0,100)])], () => true, true).returnRate,null);
-  assert.equal(unitScatter(players, () => false, true).average,null);
+  assert.equal(unitScatter([player(3,'alpha','C',1,0,[sample(0,100)])], () => true, true, true).returnRate,null);
+  assert.equal(unitScatter(players, () => false, true, true).average,null);
+  const positive = unitScatter(players, () => true, true, true);
+  assert.deepEqual([positive.plotted,positive.excludedZero,positive.missing,positive.totalCost], [1,3,2,0]);
+  assert.equal([...positive.points[0].units.values()][0].playerId,2);
+  const mixed = player(3,'alpha','C',3,1,[sample(80,0),sample(30,20),sample(50,300,true)]);
+  const paid = unitScatter([mixed], () => true, false, true);
+  assert.deepEqual([paid.plotted,paid.excludedZero,paid.missing,paid.returnRate], [1,1,0,20/30]);
+});
+
+test('report colors follow the complete roster and prioritize the local player across perspectives', async () => {
+  const { reportPlayerSlots } = await moduleFrom('../shared/report-player-colors.ts');
+  const roster = [
+    {id:12,team:'bravo'},{id:9,team:'alpha'},{id:5,team:'bravo'},
+    {id:7,team:'alpha'},{id:4,team:'bravo'},{id:99,team:'spectators'},
+  ];
+  const slots = reportPlayerSlots(roster,5,'alpha');
+  assert.deepEqual([...slots], [[4,'ally1'],[5,'self'],[7,'enemy1'],[9,'enemy2'],[12,'ally2']]);
+  assert.deepEqual(reportPlayerSlots(roster.toReversed(),5,'bravo'),slots);
+  assert.equal(reportPlayerSlots(roster,null,'bravo').get(5),'ally2');
+  assert.equal(reportPlayerSlots(roster,null,null).get(5),'enemy2');
 });
 
 test('log scale includes the origin and draws the return ratio in original point units', () => {

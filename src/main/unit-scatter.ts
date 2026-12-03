@@ -7,7 +7,7 @@ export interface ScorePoint {
   score: number;
   count: number;
   team: Team | "mixed" | null;
-  units: Map<string, { player: string; name: string; count: number }>;
+  units: Map<string, { playerId: number; player: string; name: string; count: number }>;
 }
 
 /** Raw point labels for a log10(1 + value) axis. Always include zero. */
@@ -32,15 +32,17 @@ export function returnLine(slope: number, end: number, logarithmic: boolean): nu
   });
 }
 
-export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) => boolean, includeRefunded: boolean) {
+export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) => boolean, includeRefunded: boolean, excludeZero: boolean) {
   const points = new Map<string, ScorePoint>();
-  let eligible = 0, plotted = 0, totalScore = 0, totalCost = 0;
+  let eligible = 0, plotted = 0, excludedZero = 0, totalScore = 0, totalCost = 0;
   for (const player of players) {
     for (const unit of player.units) {
       if (!matches(unit)) continue;
       eligible += unit.count - (includeRefunded ? 0 : unit.refunded);
       for (const sample of unit.scoredDeployments) {
-        if (sample.cost == null || (!includeRefunded && sample.refunded)) continue;
+        if (!includeRefunded && sample.refunded) continue;
+        if (excludeZero && sample.destructionScore === 0) { excludedZero++; continue; }
+        if (sample.cost == null) continue;
         const { cost, destructionScore: score } = sample;
         const key = cost + "/" + score;
         let point = points.get(key);
@@ -53,7 +55,7 @@ export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) =>
         const model = JSON.stringify([player.id, unit.unitId, unit.unitName]);
         const detail = point.units.get(model);
         if (detail) detail.count++;
-        else point.units.set(model, { player: player.name ?? `ID ${player.id}`, name: unit.unitName, count: 1 });
+        else point.units.set(model, { playerId: player.id, player: player.name ?? `ID ${player.id}`, name: unit.unitName, count: 1 });
         plotted++;
         totalScore += score;
         totalCost += cost;
@@ -61,6 +63,6 @@ export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) =>
     }
   }
   return { points: [...points.values()].sort((a,b) => b.score - a.score || a.cost - b.cost),
-    eligible, plotted, totalScore, totalCost, average: plotted ? totalScore / plotted : null,
+    eligible, plotted, excludedZero, missing: eligible - plotted - excludedZero, totalScore, totalCost, average: plotted ? totalScore / plotted : null,
     returnRate: totalCost > 0 ? totalScore / totalCost : null };
 }

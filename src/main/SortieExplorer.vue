@@ -21,7 +21,7 @@ import CheckFilter from "./CheckFilter.vue";
 import { useSnapshot, errorText } from "../shared/engine";
 import { useSetting, saveSetting } from "../shared/settings";
 
-const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; loadingScores: boolean }>();
+const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; playerColor: (id:number) => string; loadingScores: boolean }>();
 const emit = defineEmits<{ range: [start: number, end: number] }>();
 const mode = ref<"scatter" | "tree" | "players" | "life" | "field">("scatter");
 const explorer = ref<HTMLElement | null>(null);
@@ -39,10 +39,11 @@ const team = ref("");
 const selectedPlayers = ref<(string | number)[]>([]);
 const selectedKinds = ref<(string | number)[]>(Object.keys(unitClassNames));
 const playerOptions = computed(() => props.players.filter(p => !team.value || p.team === team.value)
-  .map(p => ({ value: p.id, label: playerName(p.id), group: p.team ? props.teamLabel(p.team) : "队伍未知" })));
+  .map(p => ({ value: p.id, label: playerName(p.id), color:props.playerColor(p.id), group: p.team ? props.teamLabel(p.team) : "队伍未知" })));
 const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ value, label }));
 const query = ref("");
 const includeRefunded = ref(true);
+const excludeZero = ref(true);
 const batch = ref(0);
 const manualSlice = ref<number | null>(null);
 const start = ref(0);
@@ -106,7 +107,7 @@ const sliceAt = computed(() => manualSlice.value ?? peakFieldTime(
 ));
 const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart.value, scopeEnd.value)));
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
-const scatter = computed(() => unitScatter(visiblePlayers.value, matchesUnit, includeRefunded.value));
+const scatter = computed(() => unitScatter(visiblePlayers.value, matchesUnit, includeRefunded.value, excludeZero.value));
 const fullRange = computed(() => start.value === 0 && end.value === fullEnd.value);
 const wholeReport = computed(() => fullRange.value && includeRefunded.value);
 const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
@@ -175,6 +176,7 @@ function setRange(a: number, b: number) {
   end.value = Math.max(lo, Math.min(fullEnd.value, Math.round(Math.max(a, b))));
 }
 function resetFilters() {
+  excludeZero.value = true;
   team.value = ""; selectedPlayers.value = props.players.map(p => p.id); selectedKinds.value = Object.keys(unitClassNames); query.value = ""; includeRefunded.value = true;
 }
 function select(units: Entry[], event: MouseEvent) { selected.value = selectKeys(selected.value, units.map(s => s.key), event.shiftKey, true); }
@@ -338,12 +340,13 @@ watch(mode, async next => {
           @slice="manualSlice = $event" @range="setRange" @select="selectFromTimeBar" />
       </div>
     </div>
-    <UnitScoreScatter v-if="mode === 'scatter'" :data="scatter" :loading="loadingScores" :team-label="teamLabel" :team-color="teamColor" />
+    <UnitScoreScatter v-if="mode === 'scatter'" v-model:exclude-zero="excludeZero" :data="scatter" :loading="loadingScores" :team-label="teamLabel" :team-color="teamColor"
+      :selected-players="visiblePlayers.length < players.length ? visiblePlayers : null" :player-color="playerColor" />
     <KeepAlive>
-      <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
+      <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" />
     </KeepAlive>
     <template v-if="mode === 'field'">
-      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" metric="在场价值" label="各玩家在场单位" />
+      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" metric="在场价值" label="各玩家在场单位" />
       <p class="muted">按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。</p>
     </template>
     <template v-if="mode === 'life' || mode === 'players'">
@@ -354,14 +357,14 @@ watch(mode, async next => {
           <div class="player-heading">
             <button type="button" class="player-toggle" :aria-expanded="row.expanded" :aria-controls="`${laneId}-${row.player.id}`" @click="togglePlayer(row.player.id)">
               <span class="chevron" aria-hidden="true"></span>
-              <span class="player-name" :style="{ color: teamColor(row.player.team) }">{{ playerName(row.player.id) }}</span>
+              <span class="player-name" :style="{ borderInlineStartColor: playerColor(row.player.id) }">{{ playerName(row.player.id) }}</span>
               <small>{{ count(row.count) }} {{ mode === 'life' ? '条记录' : '次出兵' }}</small>
             </button>
             <button v-if="row.expanded" class="only-player text-button" @click="selectedPlayers = [row.player.id]">只看此玩家</button>
           </div>
           <div v-show="row.expanded" :id="`${laneId}-${row.player.id}`" class="lane" :style="{ height: `${row.height}px` }">
             <i v-for="n in 5" :key="n" class="gridline" :style="{ left: `${(n - 1) * 25}%` }" />
-            <button v-for="mark in row.marks" :key="mark.entries[0].key" :data-key="mark.entries[0].key" class="mark" :class="{ thin:mode === 'life' && !showLifeIcons, batch: mode !== 'life', life: mode === 'life' && unitEnd(mark.entries[0]) != null, selected: mark.entries.some((s) => selectedSet.has(s.key)) }" :style="{ left: `${mark.x}px`, top: `${mark.top}px`, height: `${mark.height}px`, width: `${mark.width}px`, '--team-color': teamColor(row.player.team) }" :title="title(mark.entries)" :aria-label="title(mark.entries)" :aria-pressed="mark.entries.some((s) => selectedSet.has(s.key))" @click="select(mark.entries, $event)">
+            <button v-for="mark in row.marks" :key="mark.entries[0].key" :data-key="mark.entries[0].key" class="mark" :class="{ thin:mode === 'life' && !showLifeIcons, batch: mode !== 'life', life: mode === 'life' && unitEnd(mark.entries[0]) != null, selected: mark.entries.some((s) => selectedSet.has(s.key)) }" :style="{ left: `${mark.x}px`, top: `${mark.top}px`, height: `${mark.height}px`, width: `${mark.width}px`, '--team-color': playerColor(row.player.id) }" :title="title(mark.entries)" :aria-label="title(mark.entries)" :aria-pressed="mark.entries.some((s) => selectedSet.has(s.key))" @click="select(mark.entries, $event)">
               <template v-if="mode === 'life'">
                 <span v-if="showLifeIcons" class="mark-visual" :style="{ width: `${mark.iconWidth}px` }">
                   <UnitIcon unit-only :id="mark.entries[0].unitId" :thumbnail="mark.entries[0].thumbnail" :name="mark.entries[0].unitName" :kind="mark.entries[0].class" />
@@ -467,7 +470,7 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .player-heading { display: flex; align-items: center; gap: 12px; }
 .player-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 0; text-align: left; background: transparent; }
 .player-toggle:focus-visible { outline-offset: -2px; }
-.player-name { overflow-wrap: anywhere; }
+.player-name { overflow-wrap:anywhere; border-inline-start:3px solid; padding-inline-start:5px; }
 .player-toggle small { margin-left: auto; white-space: nowrap; }
 .chevron { width: 6px; height: 6px; flex: none; border: solid var(--bax-soft); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 .player-toggle[aria-expanded="true"] .chevron { transform: rotate(135deg); }

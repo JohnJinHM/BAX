@@ -10,7 +10,7 @@ import TreemapUnitDetail from "./TreemapUnitDetail.vue";
 import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import AnalysisTreemap from "./AnalysisTreemap.vue";
 
-const props = defineProps<{ players: SupplyPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
+const props = defineProps<{ players: SupplyPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; playerColor: (id:number) => string }>();
 const mode = ref<"tree" | "players" | "exchange">("tree");
 const selectedTeam = ref<Team>();
 const selectedClass = ref<UnitClass>();
@@ -37,7 +37,7 @@ const groups = computed<TreeGroup[]>(() => {
       key:modelKey(m.id,m.name),label:m.name,value:m.points,share:percentage(m.points,side.total),
       icon:m.id == null ? undefined : {id:m.id, name:m.name, kind:m.class, thumbnail:m.thumbnail},
     }));
-    return {key:String(p.id),label:p.name,color:side.color,tiles};
+    return {key:String(p.id),label:p.name,color:props.playerColor(p.id),tiles};
   }).filter(g => g.tiles.length);
 });
 const total = computed(() => sides.value.reduce((n,s) => n+s.total,0));
@@ -101,7 +101,7 @@ function navigate(depth:number) {
       <AnalysisTreemap :groups="groups" unit="kg" label="补给消耗矩形树图" :path="path" :team-view="!selectedClass"
         :view-key="JSON.stringify([selectedTeam,selectedClass,ownerId,unitKey])" :detail="!!model" @choose="drill" @navigate="navigate">
         <template #total><template v-if="model">{{ count(model.points) }} kg</template></template>
-        <template #detail><TreemapUnitDetail v-if="owner && model && side" :name="model.name" :color="side.color"
+        <template #detail><TreemapUnitDetail v-if="owner && model && side" :name="model.name" :color="playerColor(owner.id)"
           :icon="model.id == null ? undefined : {id:model.id,name:model.name,kind:model.class,thumbnail:model.thumbnail}"
           :activity="model.activity" :extra="extra"
           :scope="owner.name+' · '+(model.activity ? '仅统计消耗过补给的实例，归于最终持有者' : '战报总量与已归类单位消耗的差额')" /></template>
@@ -110,11 +110,11 @@ function navigate(depth:number) {
       <p v-if="!model">{{ selectedClass ? "按消耗补给的玩家和型号分组。选择型号查看消耗明细。" : "百分比为本队占比。选择兵种查看各玩家和型号的消耗。" }}</p>
     </div>
     <PlayerClassBars v-if="mode === 'players'" :rows="consumptionRows" :teams="teams"
-      :team-label="teamLabel" :team-color="teamColor" unit="kg" metric="补给消耗" label="玩家全场补给消耗对比" />
+      :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" unit="kg" metric="补给消耗" label="玩家全场补给消耗对比" />
     <template v-if="mode === 'exchange'">
       <div class="bar-head"><span>玩家</span><span>← 使用队友补给</span><span>队友使用其补给 →</span></div>
       <div v-for="s in sides" :key="s.team" class="exchange"><h4>{{ s.label }}</h4>
-        <div v-for="p in s.players" :key="p.id" class="bar-row" :style="{'--team':s.color}">
+        <div v-for="p in s.players" :key="p.id" class="bar-row" :style="{'--team':playerColor(p.id)}">
           <span class="player">{{ p.name }}</span>
           <span class="half left"><i :style="{width:(p.fromAllies/(maxExchange || 1)*100)+'%'}" /><b>{{ count(p.fromAllies) }} kg</b></span>
           <span class="half right"><i :style="{width:(p.byAllies/(maxExchange || 1)*100)+'%'}" /><b>{{ count(p.byAllies) }} kg</b></span>

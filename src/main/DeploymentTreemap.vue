@@ -8,7 +8,7 @@ import { deploymentModels, type DeploymentPlayer } from "./deployment-models";
 import AnalysisTreemap from "./AnalysisTreemap.vue";
 import TreemapUnitDetail from "./TreemapUnitDetail.vue";
 
-const props = defineProps<{ grouping: "team" | "class"; players: DeploymentPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string }>();
+const props = defineProps<{ grouping: "team" | "class"; players: DeploymentPlayer[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; playerColor: (id:number) => string }>();
 const selectedClass = ref<UnitClass>();
 const selectedTeam = ref<Team | null>();
 const playerId = ref<number>();
@@ -22,7 +22,7 @@ const teamName = (t: Team | null) => t ? props.teamLabel(t) : "队伍未知";
 const groups = computed<TreeGroup[]>(() => {
   if (player.value) {
     const p = player.value;
-    return [{key:String(p.id),color:props.teamColor(p.team),tiles:[...models.value].map(([key,u]) => ({
+    return [{key:String(p.id),color:props.playerColor(p.id),tiles:[...models.value].map(([key,u]) => ({
       key,label:u.unitName,value:u.deployedScore,icon:{id:u.unitId,name:u.unitName,kind:u.class,thumbnail:u.thumbnail},
     }))}];
   }
@@ -33,7 +33,7 @@ const groups = computed<TreeGroup[]>(() => {
         key: team ?? "unknown", label: teamName(team), color: props.teamColor(team),
         tiles: props.players.filter(p => p.team === team).flatMap(p => {
           const share = p.composition.find(c => c.class === kind);
-          return share ? [{ key: String(p.id), label: playerName(p), value: share.value }] : [];
+          return share ? [{ key: String(p.id), label: playerName(p), color: props.playerColor(p.id), value: share.value }] : [];
         }),
       }));
     }
@@ -49,7 +49,7 @@ const groups = computed<TreeGroup[]>(() => {
   return teams.map(t => ({
     key:t ?? "unknown",label:teamName(t),color:props.teamColor(t),
     tiles:props.players.filter(p => p.team === t).map(p => ({
-      key:String(p.id),label:playerName(p),value:p.units.reduce((n,u) => n+u.deployedScore,0),
+      key:String(p.id),label:playerName(p),color:props.playerColor(p.id),value:p.units.reduce((n,u) => n+u.deployedScore,0),
     })),
   }));
 });
@@ -103,7 +103,7 @@ watch(() => props.players, () => {
     <AnalysisTreemap :groups="groups" unit="分" label="出兵分数矩形树图" :path="path" :team-view="!player && (grouping === 'team' || !!selectedClass)"
       :view-key="JSON.stringify([grouping,selectedClass,selectedTeam,player?.id,unitKey,path.length])" :detail="!!model" @choose="choose" @navigate="navigate">
       <template #total>{{ count(points) }} 分</template>
-      <template #detail><TreemapUnitDetail v-if="player && model" :name="model.unitName" :color="teamColor(player.team)"
+      <template #detail><TreemapUnitDetail v-if="player && model" :name="model.unitName" :color="playerColor(player.id)"
         :icon="{id:model.unitId,name:model.unitName,kind:model.class,thumbnail:model.thumbnail}" :activity="model"
         :scope="playerName(player)+' · '+unitClassNames[model.class]+' · 按原出兵者统计'" :extra="extra" /></template>
     </AnalysisTreemap>

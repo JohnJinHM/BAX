@@ -157,7 +157,8 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     },
     matchReplay: async () => null,
     downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
-  } }, { '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
+  } }, { './report-chart': { useReportPalette: () => ({ palette: ref({}) }) },
+    '../shared/useMaggotRatings': { useMaggotRatings: () => ref({}) }, '../shared/usePlayerValues': { usePlayerValues: () => ref({}) } });
   const app = renderer.createApp({ render: () => h(report, { id: row.value.matchId, row: row.value }) });
   app.mount({});
   try {
