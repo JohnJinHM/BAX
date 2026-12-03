@@ -131,7 +131,7 @@ fn transferred_units_count_for_the_player_who_deployed_them() {
         .units
         .iter()
         .find(|u| u.unit_id == 4)
-        .unwrap()
+        .expect("转交单位的出兵记录")
         .scored_deployments;
     assert_eq!(scores.len(), 1);
     assert_eq!(

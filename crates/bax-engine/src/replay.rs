@@ -566,7 +566,11 @@ mod tests {
                      "20":{"ClientId":2,"InfoIndex":"1"},"30":{"ClientId":3,"InfoIndex":1}},
             "UnitInfos":[{"UnitId":7,"Cost":"0"},{"UnitId":8,"Cost":125}],
             "UnitDeaths":[{"KillerNetId":10,"VictimNetId":20},{"KillerNetId":"10","VictimNetId":30}]}});
-        let read = |v| serde_json::from_value::<Model>(v).unwrap().unit_values();
+        let read = |v| {
+            serde_json::from_value::<Model>(v)
+                .expect("测试回放模型")
+                .unit_values()
+        };
         let units = read(data.clone());
         assert_eq!(units[&10].destruction_score, Some(125));
         assert_eq!(units[&11].destruction_score, Some(0));
@@ -577,7 +581,8 @@ mod tests {
         data["Details"]["UnitDeaths"][1]["VictimNetId"] = json!(20);
         assert!(read(data).values().all(|u| u.destruction_score.is_none()));
         let old: UnitValue =
-            serde_json::from_value(json!({"unit_id":7,"cost":0,"death_time":null})).unwrap();
+            serde_json::from_value(json!({"unit_id":7,"cost":0,"death_time":null}))
+                .expect("旧版单位出兵记录");
         assert_eq!(old.destruction_score, None);
     }
 
