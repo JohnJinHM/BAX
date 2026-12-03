@@ -266,6 +266,13 @@ export class ReplayViewer {
   // ---------------------------------------------------------------- 载入
 
   get scene(): ReplayScene | null { return this.match?.scene ?? null; }
+  /** 为独立地图视图提供地形采样，不暴露渲染器的可变对象。 */
+  surfaceSnapshot() {
+    if (!this.terrain) return null;
+    const { bounds, height } = this.terrain;
+    const base = this.options.maps.replace(/\/?$/, "/");
+    return { bounds: { ...bounds }, height, minimap: this.map ? base + this.map.entry.slug + "/minimap.jpg" : null };
+  }
   get time() { return this.t; }
   get observer() { return this.observerId; }
   get isPlaying() { return this.playing; }

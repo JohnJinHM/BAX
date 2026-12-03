@@ -11,6 +11,8 @@ import { TiltShift } from "./tilt-shift";
 export type Projection = "orthographic" | "perspective";
 
 export interface StageControls {
+  /** 触屏或工具选择了平移模式时接管主键拖动。 */
+  panOnDrag?(): boolean;
   onHover?(x: number, y: number): void;
   onLeave?(): void;
   onClick?(x: number, y: number): void;
@@ -66,6 +68,12 @@ export class ReplayStage {
   get width() { return this.captureSize?.width ?? (this.host.clientWidth || 1); }
   get height() { return this.captureSize?.height ?? (this.host.clientHeight || 1); }
   get worldPerPixel() { return this.span / this.height; }
+
+  /** 独立视图可读取此刻的镜头；焦点使用副本。 */
+  viewSnapshot() {
+    return { focus: this.focus.clone(), yaw: this.yaw, tilt: this.tilt, span: this.span,
+      projection: this.projection, blur: this.blur } as const;
+  }
 
   setTheme(theme: ReplayTheme) {
     this.renderer.setClearColor(new Color(theme.background));
@@ -237,7 +245,7 @@ export class ReplayStage {
     el.addEventListener("auxclick", e => e.preventDefault());
     el.addEventListener("pointerdown", e => {
       const p = local(e);
-      const pan = e.button === 1 || e.button === 2 || e.shiftKey;
+      const pan = e.button === 1 || e.button === 2 || e.shiftKey || !!handlers.panOnDrag?.();
       drag = { x: p.x, y: p.y, px: p.x, py: p.y, moved: false, pan, anchor: pan ? this.groundAt(p.x, p.y) : null };
       el.setPointerCapture(e.pointerId);
       handlers.onLeave?.();
