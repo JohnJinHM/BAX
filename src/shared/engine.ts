@@ -114,9 +114,14 @@ export const commands = {
   calibrate: (elapsedMs: number) => invoke<void>("calibrate", { elapsedMs }),
   setUiSetting: (key: string, value: JsonValue) => invoke<void>("set_ui_setting", { key, value }),
   setOverlayLocked: (locked: boolean) => invoke<void>("set_overlay_locked", { locked }),
+  dismissEnemyAirTimer: (key: string) => invoke<void>("dismiss_enemy_air_timer", { key }),
+  getOverlayCover: () => invoke<{ active: boolean; width: number }>("get_overlay_cover"),
   /** 锁按钮的位置，物理像素，相对窗口左上角；锁定后鼠标在这里时仍可点击。 */
-  setOverlayHotspot: (hotspot: { x: number; y: number; width: number; height: number } | null) =>
-    invoke<void>("set_overlay_hotspot", { hotspot }),
+  setOverlayHotspot: (
+    hotspot: { x: number; y: number; width: number; height: number } | null,
+    /** 锁定后同样要能点的其它区域（空军计时） */
+    extra: { x: number; y: number; width: number; height: number }[] = [],
+  ) => invoke<void>("set_overlay_hotspot", { hotspot, extra }),
   setOverlayVisible: (visible: boolean) => invoke<void>("set_overlay_visible", { visible }),
   /** 按内容调整悬浮窗大小，逻辑像素。开启吸附边缘时外壳保持贴着的边。 */
   fitOverlay: (width: number, height: number, tooltipTop: number | null) => invoke<void>("fit_overlay", { width, height, tooltipTop }),
@@ -129,7 +134,7 @@ export const commands = {
   reportUiError: (kind: string, message: string, stack: string | null) =>
     invoke<void>("report_ui_error", { kind, message, stack }),
   /** 长期库里没有这名玩家时为 null。 */
-  playerFights: (id:number) => invoke<import("./bindings/PlayerFightArchive").PlayerFightArchive>("player_fights",{id}),
+  playerFights: (id: number) => invoke<import("./bindings/PlayerFightArchive").PlayerFightArchive>("player_fights", { id }),
   maggotScores: (ids: number[]) => invoke<Partial<Record<number, number>>>("maggot_scores", { ids }),
   unitPreferences: (ids: number[]) => invoke<Partial<Record<number, import("./bindings/UnitPreference").UnitPreference>>>("unit_preferences", { ids }),
   syncPlayerFights: (id: number, limit: number) => invoke<string>("sync_player_fights", { id, limit }),

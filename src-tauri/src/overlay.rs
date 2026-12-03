@@ -38,6 +38,10 @@ const SNAP_DELAY: Duration = Duration::from_millis(150);
 /// 锁定期间鼠标进入或离开锁按钮。载荷是 `bool`，悬浮窗据此显示按钮的悬停样式：
 /// 窗口恢复穿透后页面收不到鼠标离开的事件，不能靠 CSS 的 `:hover`。
 pub const LOCK_HOVER_EVENT: &str = "bax://overlay-lock-hover";
+/// 顶部原版 HUD 覆盖模式状态与建议宽度（逻辑像素）。不锁死位置、不强撑最小高度，允许自由拖动。
+pub const COVER_EVENT: &str = "bax://overlay-cover";
+/// 标定分辨率（1600p）下覆盖游戏原版顶部计分栏的建议物理宽度。
+const NATIVE_HUD_WIDTH_1600: f64 = 932.0;
 /// 锁定期间检查鼠标位置的间隔。
 const POLL_INTERVAL: Duration = Duration::from_millis(40);
 const WIDTH: f64 = 340.0;
@@ -73,12 +77,24 @@ impl Default for AlertSettings {
 #[serde(rename_all = "camelCase", default)]
 struct Appearance {
     snap_edges: bool,
+    cover_top_hud: bool,
 }
 
 impl Default for Appearance {
     fn default() -> Self {
-        Appearance { snap_edges: true }
+        Appearance {
+            snap_edges: true,
+            cover_top_hud: true,
+        }
     }
+}
+
+/// 通知悬浮窗页面的覆盖模式状态与建议宽度（逻辑像素）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudCover {
+    pub active: bool,
+    pub width: f64,
 }
 
 /// 锁按钮在窗口里的位置，物理像素，相对窗口左上角。由悬浮窗页面报告。
@@ -103,6 +119,8 @@ impl Hotspot {
 struct Pointer {
     locked: bool,
     hotspot: Option<Hotspot>,
+    /// 锁定时同样要能点的其它区域（空军计时的按钮）。
+    extra: Vec<Hotspot>,
     /// 当前是否穿透。锁定时为 `true`，鼠标在锁按钮上时暂时为 `false`。
     passthrough: bool,
     /// 每次锁定加一；旧的轮询线程看到编号变了就退出。
@@ -114,6 +132,10 @@ struct Pointer {
 struct OverlayState {
     settings: Mutex<WindowSettings>,
     tooltip_top: Mutex<Option<f64>>,
+    cover_view: Mutex<HudCover>,
+    /// 用户主动拖动过悬浮窗后不再自动归位到顶部正中，保持完全自由滑动。
+    cover_user_moved: AtomicBool,
+    cover_placed_once: AtomicBool,
     /// 每次移动加一，只在最后一次移动停下后贴边。
     moves: Arc<AtomicU64>,
     pointer: Arc<Mutex<Pointer>>,
@@ -186,6 +208,13 @@ pub fn create(
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::Moved(_) = event {
+            #[cfg(windows)]
+            if crate::win32::mouse_button_down() {
+                handle
+                    .state::<OverlayState>()
+                    .cover_user_moved
+                    .store(true, Ordering::SeqCst);
+            }
             schedule_snap(&handle);
         }
     });
@@ -433,16 +462,18 @@ fn watch_lock_button(app: AppHandle, pointer: Arc<Mutex<Pointer>>, hwnd: isize, 
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(POLL_INTERVAL);
-            let (hotspot, passthrough) = match pointer.lock() {
-                Ok(p) if p.locked && p.generation == generation => (p.hotspot, p.passthrough),
+            let (hotspot, extra, passthrough) = match pointer.lock() {
+                Ok(p) if p.locked && p.generation == generation => {
+                    (p.hotspot, p.extra.clone(), p.passthrough)
+                }
                 _ => return,
             };
-            let over = hotspot.is_some_and(|h| {
-                crate::win32::cursor_in_window(hwnd as *mut std::ffi::c_void)
-                    .is_some_and(|at| h.contains(at))
-            });
+            let at = crate::win32::cursor_in_window(hwnd as *mut std::ffi::c_void);
+            // 悬停样式只属于锁按钮；其它可点区域只影响穿透。
+            let over = hotspot.is_some_and(|h| at.is_some_and(|at| h.contains(at)));
+            let over_extra = extra.iter().any(|h| at.is_some_and(|at| h.contains(at)));
             // 鼠标在按钮上时不穿透
-            let wanted = !over;
+            let wanted = !(over || over_extra);
             if wanted == passthrough {
                 continue;
             }
@@ -464,10 +495,11 @@ fn watch_lock_button(app: AppHandle, pointer: Arc<Mutex<Pointer>>, hwnd: isize, 
     });
 }
 
-/// 悬浮窗页面报告锁按钮的位置；按钮不显示时为 `None`。
-pub fn set_hotspot(app: &AppHandle, hotspot: Option<Hotspot>) {
+/// 悬浮窗页面报告锁按钮的位置（按钮不显示时为 `None`），以及锁定时同样要能点的其它区域。
+pub fn set_hotspot(app: &AppHandle, hotspot: Option<Hotspot>, extra: Vec<Hotspot>) {
     if let Ok(mut p) = app.state::<OverlayState>().pointer.lock() {
         p.hotspot = hotspot;
+        p.extra = extra;
     }
 }
 
@@ -518,6 +550,86 @@ pub fn on_alert(app: &AppHandle, ui: &BTreeMap<String, serde_json::Value>) {
 fn snap_enabled(app: &AppHandle) -> bool {
     let snapshot = app.state::<AppState>().engine.snapshot();
     read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).snap_edges
+}
+
+fn cover_enabled(app: &AppHandle) -> bool {
+    let snapshot = app.state::<AppState>().engine.snapshot();
+    read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).cover_top_hud
+}
+
+pub fn get_cover(app: &AppHandle) -> HudCover {
+    app.try_state::<OverlayState>()
+        .and_then(|s| s.cover_view.lock().ok().map(|v| *v))
+        .unwrap_or_default()
+}
+
+/// 同步顶部原版 HUD 覆盖模式：仅通知匹配宽度；首次进入对局且用户未手动拖动过时，轻轻放到顶部正中一次，之后完全自由拖动。
+pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
+    let Some(overlay) = app.try_state::<OverlayState>() else {
+        return;
+    };
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let active = battle_visible && cover_enabled(app);
+    #[cfg(windows)]
+    let rect = if active {
+        crate::win32::game_client_screen_rect().map(|(gx, gy, gw, gh)| {
+            let scale = f64::from(gh) / 1600.0;
+            let width = ((NATIVE_HUD_WIDTH_1600 * scale).round() as i32).clamp(360, gw);
+            (gx + (gw - width) / 2, gy, width)
+        })
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    let rect: Option<(i32, i32, i32)> = None;
+
+    let dpr = window.scale_factor().unwrap_or(1.0).max(0.5);
+    let next_view = match rect {
+        Some((_, _, width)) => HudCover {
+            active: true,
+            width: (f64::from(width) / dpr).round(),
+        },
+        None => HudCover::default(),
+    };
+
+    let view_changed = overlay
+        .cover_view
+        .lock()
+        .map(|mut v| {
+            let changed = *v != next_view;
+            *v = next_view;
+            changed
+        })
+        .unwrap_or(false);
+
+    if view_changed {
+        let _ = window.emit_to(LABEL, COVER_EVENT, next_view);
+    }
+
+    if let Some((x, y, width)) = rect {
+        if !overlay.cover_user_moved.load(Ordering::SeqCst)
+            && !overlay.cover_placed_once.swap(true, Ordering::SeqCst)
+        {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let Some(window) = handle.get_webview_window(LABEL) else {
+                    return;
+                };
+                let h = window
+                    .outer_size()
+                    .map(|s| s.height as i32)
+                    .unwrap_or(84);
+                #[cfg(windows)]
+                if let Ok(hwnd) = window.hwnd() {
+                    crate::win32::set_bounds(hwnd.0, x, y, width, h);
+                }
+            });
+        }
+    } else {
+        overlay.cover_placed_once.store(false, Ordering::SeqCst);
+    }
 }
 
 /// 窗口的位置大小与它所在显示器的工作区（去掉任务栏），物理像素。

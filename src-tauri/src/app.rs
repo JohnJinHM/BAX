@@ -146,6 +146,9 @@ pub fn run() {
             commands::open_match_report_file,
             commands::reveal_file_location,
             commands::fetch_report,
+            commands::get_air_status,
+            commands::dismiss_enemy_air_timer,
+            commands::get_overlay_cover,
         ])
         .setup(move |app| {
             let data_dir = data_dir.ok_or("无法确定数据目录")?;
@@ -190,6 +193,7 @@ pub fn run() {
             app.manage(placement::WindowMemory::load(&data_dir));
             app.manage(hotkeys::HotkeyState::default());
             app.manage(commands::UiErrorLimiter::default());
+            app.manage(crate::air::AirState::default());
 
             let handle = app.handle();
             crate::updater::start(handle.clone());
@@ -200,6 +204,7 @@ pub fn run() {
             hotkeys::apply(handle, &ui);
             forward_snapshots(handle.clone(), snapshots);
             crate::battle::start(handle.clone());
+            crate::air::start(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!());

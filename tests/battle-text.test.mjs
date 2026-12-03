@@ -26,9 +26,9 @@ test('the conquest note says when a star arrives or is lost', () => {
   assert.equal(conquestNote(side({ conquest: 200, conquestStars: 1, conquestChange: { secs: 1, stars: 0 } })), '0:01 后 −1');
 });
 
-test('the kill note gives the distance to the next star in both directions', () => {
-  assert.equal(killNote(status({ killLead: 850, killNeed: 150, killSpare: 1849 })), '差 150 得星 · 余 1849');
+test('the kill note gives only the distance needed for the next star', () => {
+  assert.equal(killNote(status({ killLead: 850, killNeed: 150, killSpare: 1849 })), '差 150 得星');
   // 对方已有一颗击杀星：追回去是打掉它的星。
-  assert.equal(killNote(status({ killLead: -1100, killNeed: 101, killSpare: 899, enemy: side({ killStars: 1 }) })), '差 101 破星 · 余 899');
-  assert.equal(killNote(status({ killLead: 4000, killNeed: null, killSpare: 1000 })), '余 1000');
+  assert.equal(killNote(status({ killLead: -1100, killNeed: 101, killSpare: 899, enemy: side({ killStars: 1 }) })), '差 101 破星');
+  assert.equal(killNote(status({ killLead: 4000, killNeed: null, killSpare: 1000 })), '');
 });
