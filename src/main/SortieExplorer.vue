@@ -334,7 +334,7 @@ watch(mode, async next => {
       <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
     </KeepAlive>
     <template v-if="mode === 'field'">
-      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="pts" metric="在场价值" label="各玩家在场单位" />
+      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" metric="在场价值" label="各玩家在场单位" />
       <p class="muted">按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。</p>
     </template>
     <template v-if="mode === 'life' || mode === 'players'">

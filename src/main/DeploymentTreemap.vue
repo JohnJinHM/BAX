@@ -39,7 +39,7 @@ const groups = computed<TreeGroup[]>(() => {
     }
     const tiles = compositionGroups.flatMap(group => group.classes.flatMap(kind => {
       const shares = props.players.flatMap(p => p.composition.filter(c => c.class === kind));
-      return shares.length ? [{ key: kind, label: unitClassNames[kind], color: group.color,
+      return shares.length ? [{ key: kind, label: unitClassNames[kind], color: group.deploymentColor,
         value: shares.reduce((sum, c) => sum + c.value, 0) }] : [];
     }));
     return [{ key: "classes", color: props.teamColor(null), tiles }];

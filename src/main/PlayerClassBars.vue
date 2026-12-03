@@ -29,12 +29,13 @@ const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 function valueText(value: number) {
   return number.format(value) + (props.unit ? " " + props.unit : "");
 }
-function toggle(key: string) {
+function toggle(key: UnitClass) {
   if (visible.value.has(key)) visible.value.delete(key);
   else visible.value.add(key);
 }
 function isolate(key: string) {
-  if (typeKeys.includes(key)) visible.value = new Set([key]);
+  const kind = typeKeys.find(type => type === key);
+  if (kind) visible.value = new Set([kind]);
 }
 
 // Derive each segment and its tooltip from the same model records.
@@ -89,24 +90,24 @@ function options(rows: Bar[]): EChartsCoreOption {
   };
   return {
     animation:!reduceMotion.matches, animationDuration:240, animationDurationUpdate:240, animationEasingUpdate:"cubicOut",
-    grid:{ left:130, right:props.unit ? Math.max(60, valueText(maximum.value).length * 8 * c.fontScale + 14) : 24, top:12, bottom:28 },
+    grid:{ left:130, right:props.teamLabel ? Math.max(60, valueText(maximum.value).length * 8 * c.fontScale + 14) : 24, top:12, bottom:28 },
     tooltip:{
       ...tooltipCommon.value, trigger:"item", enterable:true,
-      formatter:(item: { dataIndex:number; seriesId:string; seriesName:string; value:number }) => {
+      formatter:(item: { dataIndex:number; seriesId:UnitClass; seriesName:string; value:number }) => {
         const row = rows[item.dataIndex];
         const segment = row?.segments.get(item.seriesId);
         if (!segment) return "";
         const percent = row.total ? Math.round(item.value / row.total * 100) : 0;
         const detail = segment.details.map(model =>
           "<div>" + escapeChartText(model.name) + "　" + (model.unitPrice == null ? valueText(model.value)
-            : `${number.format(model.unitPrice)}pts x${model.count}`) + "</div>").join("");
+            : `${number.format(model.unitPrice)} x${model.count}`) + "</div>").join("");
         return escapeChartText(row.name) + " · " + escapeChartText(item.seriesName) + "<br>"
           + props.metric + "　" + valueText(item.value) + "（" + percent + "%）"
           + '<div style="max-height:36vh;overflow:auto;margin-top:6px">' + detail + "</div>";
       },
     },
     xAxis:{ type:"value", ...axisCommon.value, max:props.teamLabel ? maximum.value || 1 : undefined },
-    yAxis:props.unit ? [playerAxis, totalsAxis] : [playerAxis],
+    yAxis:props.teamLabel ? [playerAxis, totalsAxis] : [playerAxis],
     series:compositionGroups.map(group => ({
       id:group.key, name:group.name, type:"bar", stack:"value", stackOrder:"seriesAsc",
       color:group.color, barWidth:14, itemStyle:{ borderColor:c.surface, borderWidth:1 }, emphasis:{ focus:"series" },

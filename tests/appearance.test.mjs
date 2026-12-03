@@ -89,6 +89,19 @@ test('button text on a custom accent always reaches 4.5:1', () => {
   }
 });
 
+test('deployment tiles darken each composition color and support light labels', async () => {
+  const palette = JSON.parse(await readFile(new URL('bindings/UnitClassPalette.json', shared), 'utf8'));
+  const white = parseCssColor('#ffffff');
+  for (const [kind, { composition, deployment }] of Object.entries(palette)) {
+    const base = parseCssColor(composition);
+    const fill = parseCssColor(deployment);
+    const ratio = contrastRatio(fill, white);
+    assert.ok(ratio > contrastRatio(base, white), kind);
+    assert.ok(ratio >= 4.5, kind);
+    assert.equal(onAccent(deployment), '#ffffff', kind);
+  }
+});
+
 test('contrast warning composites translucent surfaces over the background', () => {
   const grounds = { bg: '14 17 22', surface: '#161b22', surface2: '#1d232c' };
   assert.ok(worstContrast('#e6e9ee', grounds) > 10);

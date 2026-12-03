@@ -11,8 +11,8 @@ const require = createRequire(import.meta.url);
 const vue = require('vue');
 const format = {};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/shared/format.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { exports: format });
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+}).outputText, { exports: format, require: createRequire(new URL('../src/shared/format.ts', import.meta.url)) });
 const renderer = createRenderer({
   createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {},
 });

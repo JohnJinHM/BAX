@@ -8,6 +8,8 @@ use bax_core::{MatchId, PlayerId, Team, Timestamp};
 use bax_store::{ReportMeta, Store};
 use serde::Serialize;
 
+#[cfg(all(test, feature = "ts"))]
+mod palette;
 mod supply;
 
 /// 参考数据里单位目录的键。
