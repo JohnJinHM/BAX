@@ -271,7 +271,7 @@ const opening = computed(() => {
 const meterVisible = computed(() => (!battle.value || opening.value) && (!expanded.value || oddsShown.value));
 const floatingAlerts = computed(() => battle.value?.alerts ?? []);
 
-// 注释行：对局中排成一行，贴在游戏原版计分栏正下方。宽度由外壳按游戏客户区换算，不强撑最小高度、不锁死位置。
+// 顶部原版 HUD 覆盖模式：宽度由外壳按游戏客户区换算，背景自动 100% 不透明，不强撑最小高度、不锁死位置。
 const cover = ref<{ active: boolean; width: number }>({ active: false, width: 0 });
 const hudCover = computed(() => cover.value.active && appearance.value.coverTopHud && battle.value != null);
 watch(hudCover, async () => { await nextTick(); relayout(); });
@@ -553,8 +553,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
     ref="root"
     class="overlay-root"
     :style="{
-      zoom: appearance.scale,
-      width: (hudCover ? cover.width / appearance.scale : Math.min(appearance.width, workArea.width / appearance.scale)) + 'px',
+      zoom: hudCover ? 1 : appearance.scale,
+      width: (hudCover ? cover.width : Math.min(appearance.width, workArea.width / appearance.scale)) + 'px',
     }"
   >
   <div
@@ -563,11 +563,11 @@ watch(appearance, () => requestAnimationFrame(relayout));
     :class="{ unlocked: !locked, 'hud-cover': hudCover, alerting: activeAlert, 'automatic-motion': automaticMotion, 'no-motion': !appearance.animations }"
     :data-tauri-drag-region="hudCover && !locked ? '' : undefined"
     :style="{
-      '--bax-opacity': appearance.opacity,
-      '--bax-fade-position': `${appearance.fadePosition * 100}%`,
-      '--bax-edge-opacity': appearance.opacity * appearance.fadeEndOpacity,
-      top: tipTop / appearance.scale + 'px',
-      maxHeight: workArea.height / appearance.scale + 'px',
+      '--bax-opacity': hudCover ? 1 : appearance.opacity,
+      '--bax-fade-position': `${hudCover ? 0 : appearance.fadePosition * 100}%`,
+      '--bax-edge-opacity': hudCover ? 1 : appearance.opacity * appearance.fadeEndOpacity,
+      top: tipTop / (hudCover ? 1 : appearance.scale) + 'px',
+      maxHeight: workArea.height / (hudCover ? 1 : appearance.scale) + 'px',
     }"
   >
     <div v-if="hudCover" class="cover-tools">
@@ -841,12 +841,13 @@ watch(appearance, () => requestAnimationFrame(relayout));
   line-height: 1.35;
   position: relative;
 }
-/* 注释行：贴在原版计分栏下面的一条，不透明度跟设置走 */
+/* 顶部原版 HUD 覆盖模式：自动 100% 不透明以完整遮盖原版计分栏 */
 .panel.hud-cover {
   --bax-tools-space: 58px;
   padding: 2px 6px 3px;
-  border-radius: 5px;
-  background: rgb(var(--bax-bg-rgb) / var(--bax-opacity));
+  border-radius: 0 0 5px 5px;
+  border-top: 0;
+  background: rgb(var(--bax-bg-rgb) / 1);
   display: flex;
   flex-direction: column;
   line-height: 1.15;

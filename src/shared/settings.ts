@@ -23,7 +23,7 @@ export interface OverlayAppearance {
   expanded: boolean;
   /** 空军计时最小化成一行摘要 */
   airMinimized: boolean;
-  /** 对局中排成一行注释，贴在游戏原版计分栏正下方 */
+  /** 对局中自动覆盖游戏顶部原版计分栏，背景不透明度自动 100% */
   coverTopHud: boolean;
   autoExpand: boolean;
   collapseBeforeBattleSecs: number;

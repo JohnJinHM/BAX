@@ -98,7 +98,7 @@
       function centerTopIfAuto() {
         if (userDragged) return;
         const w = coverOn ? 622 : 340;
-        applyPos(coverOn ? (window.innerWidth - w) / 2 : 16, coverOn ? 24 : 16);
+        applyPos(coverOn ? (window.innerWidth - w) / 2 : 16, coverOn ? 0 : 16);
       }
       centerTopIfAuto();
       window.addEventListener("resize", () => applyPos(posX, posY));
