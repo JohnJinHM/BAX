@@ -60,11 +60,11 @@ function toggleReplayPlayer(id: number) {
 }
 
 let loadRevision = 0;
-async function load() {
+async function load(refreshDestructions = true) {
   const revision = ++loadRevision;
   if (isCancelled()) { view.value = null; loading.value = false; return; }
   const id = props.id;
-  void loadDestructions();
+  if (refreshDestructions) void loadDestructions();
   loading.value = true;
   failure.value = null;
   try {
@@ -87,6 +87,9 @@ watch(
   },
   { immediate: true },
 );
+watch(destructions, list => {
+  if (list && "updatedUnitValues" in list && list.updatedUnitValues && list.matchId === props.id) void load(false);
+});
 // 归档情况变了（新战报、单位目录更新）就重新读
 watch(archivedReplay, (file) => {
   if (file?.matchId === props.id) void load();
@@ -245,12 +248,16 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
 
 /** 每人的兵种构成。 */
 const compositionMetrics = {
-  value: { name: "出兵价值", hint: "累计所选出兵单位的估算成本。" },
+  value: { name: "出兵价值", hint: "累计每次出兵的单位价格，包含后来回收的单位。" },
+  lossValue: { name: "损失价值", hint: "累计已阵亡且未回收单位的价格，按原出兵玩家归属。" },
   damage: { name: "伤害", hint: "统计所选出兵单位整次存续期间的伤害。" },
-  lossValue: { name: "损失价值", hint: "累计已阵亡且未回收单位的估算成本，按出兵者归属。" },
   count: { name: "出兵次数", hint: "每次出兵分别计数，重复返场单独计次。" },
 };
 const compositionMetric = ref<keyof typeof compositionMetrics>("value");
+const priceHint = computed(() => {
+  const estimated = view.value?.analysis?.estimatedUnitCount ?? 0;
+  return estimated ? `有 ${count(estimated)} 次出兵缺少实际价格，按目录基础价估算。` : "使用回放或战报记录的逐次出兵价格。";
+});
 const compositionOptions = Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name }));
 const compositionRows = computed<ClassBarRow[]>(() => {
   const metric = compositionMetric.value === "value" ? "deployedScore" : compositionMetric.value;
@@ -371,8 +378,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </div>
       <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
       <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
-      <p v-else-if="!replay" class="hint">本机未找到本场回放。</p>
-      <p class="hint">单位回收时间可能不准确。</p>
+      <p v-else-if="!replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
       <details v-for="p in extraReplayPlayers" :key="p.id ?? 'unknown'" class="replay-extra">
         <summary>{{ replayPlayerName(p) }} · 单位摧毁明细</summary>
         <ReplayUnitList :units="p.units" :targets="targets" />
@@ -381,7 +387,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
 
     <template v-if="view?.analysis">
       <h3>累计净出兵与损失价值</h3>
-      <p class="hint">实线为净出兵价值，虚线为阵亡单位的累计估算价值，均按原出兵者归队。</p>
+      <p class="hint">实线为净出兵价值，虚线为阵亡单位的累计价值，均按原出兵者归队。</p>
       <div class="curve-switches" role="group" aria-label="价值曲线">
         <button v-for="key in curveKeys" :key="key.name" type="button" :aria-pressed="!hiddenCurves.includes(key.name)" @click="toggleCurve(key.name)">
           <i aria-hidden="true" :class="{ dashed:key.loss }" :style="{borderColor:teamColor(key.team)}" />{{ key.name }}
@@ -399,7 +405,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
             <option v-for="metric in compositionOptions" :key="metric.value" :value="metric.value">{{ metric.label }}</option>
           </select></label>
         </template>
-        <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}</template>
+        <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}<template v-if="compositionMetric === 'value' || compositionMetric === 'lossValue'">{{ priceHint }}</template></template>
       </PlayerClassBars>
       <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" />
 
@@ -455,7 +461,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                       <th>阵亡</th>
                       <th>击毁</th>
                       <th>伤害</th>
-                      <th>估算价值</th>
+                      <th>净投入价值</th>
                       <th>首次出兵</th>
                     </tr>
                   </thead>
@@ -481,8 +487,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </table></div>
 
       <p class="hint foot">
-        队伍与玩家的合计使用本场战报的原始统计。单位与兵种的价值按单位目录的基础价格估算，
-        并按每人官方的出兵价值等比例缩放，不含改装选项的差别。点玩家一行展开他的单位明细。
+        队伍与玩家的合计使用本场战报的原始统计。{{ priceHint }}点玩家一行展开他的单位明细。
       </p>
       <p v-if="!view.analysis.catalogComplete" class="error">
         {{ view.catalogFetchedAt == null ? "还没有单位目录，" : "有单位不在单位目录里，" }}单位名称和估算价值可能不全。

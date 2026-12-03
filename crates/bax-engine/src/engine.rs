@@ -752,12 +752,12 @@ impl Engine {
     /// 一场比赛的战后分析；还没有战报时为 `None`。
     pub async fn match_report(&self, id: MatchId) -> Result<Option<MatchReportView>, CommandError> {
         let cache = self.store_path.with_file_name("replays");
-        let lifetimes = tokio::task::spawn_blocking(move || {
-            crate::replay::local_lifetimes(&cache, crate::replay::game_dir().as_deref(), id)
+        let replay = tokio::task::spawn_blocking(move || {
+            crate::replay::local_analysis(&cache, crate::replay::game_dir().as_deref(), id)
         })
         .await
         .map_err(|err| CommandError::Rejected(err.to_string()))?;
-        self.read(move |store| postmatch::load_view(store, id, &lifetimes))
+        self.read(move |store| postmatch::load_view(store, id, &replay))
             .await
     }
 
@@ -765,11 +765,13 @@ impl Engine {
         &self,
         id: MatchId,
     ) -> Result<Option<crate::replay::MatchDestructions>, String> {
-        self.client
-            .replay_meta::<crate::replay::Model>(id)
-            .await?
-            .map(|model| model.destructions(id))
-            .transpose()
+        let Some(model) = self.client.replay_meta::<crate::replay::Model>(id).await? else {
+            return Ok(None);
+        };
+        let at = self.clock.now();
+        self.read(move |store| model.archived_destructions(id, store, at).map(Some))
+            .await
+            .map_err(|e| e.to_string())
     }
 
     pub async fn match_replay(

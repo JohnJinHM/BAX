@@ -2,4 +2,4 @@
 import type { MatchId } from "./MatchId";
 import type { ReplayPlayer } from "./ReplayPlayer";
 
-export type MatchDestructions = { matchId: MatchId, deathCount: number, players: Array<ReplayPlayer>, };
+export type MatchDestructions = { updatedUnitValues: boolean, matchId: MatchId, deathCount: number, players: Array<ReplayPlayer>, };

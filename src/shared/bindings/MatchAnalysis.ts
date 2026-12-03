@@ -15,7 +15,7 @@ export type MatchAnalysis = { matchId: MatchId, startTime: Timestamp | null, dur
  */
 minutes: number, 
 /**
- * 是否每个实例都在单位目录里查到了基础价格。为假时单位成本更不可靠，界面要提示。
+ * 是否每个实例都在单位目录里查到了基础价格。缺少目录数据可能影响分类和缺价单位的估算。
  */
 catalogComplete: boolean, 
 /**
@@ -33,4 +33,4 @@ sorties: Array<Sortie>,
 /**
  * 出现过的单位类型 → 名字。
  */
-unitNames: { [key in number]: string }, };
+unitNames: { [key in number]: string }, estimatedUnitCount: number, };

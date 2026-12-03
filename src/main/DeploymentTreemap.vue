@@ -67,8 +67,8 @@ const extra = computed(() => {
   if (!u) return [];
   const time = (s:number|null) => s == null ? "–" : mmss(s*1000);
   return [
-    {label:"累计出兵分（估算）",value:count(u.deployedScore)+" 分"}, {label:"净投入（估算）",value:count(u.value)+" 分"},
-    {label:"回收分数（估算）",value:count(u.deployedScore-u.value)+" 分"}, {label:"转交队友",value:count(u.transferred)},
+    {label:"累计出兵分",value:count(u.deployedScore)+" 分"}, {label:"净投入",value:count(u.value)+" 分"},
+    {label:"回收分数",value:count(u.deployedScore-u.value)+" 分"}, {label:"转交队友",value:count(u.transferred)},
     {label:"首次出兵",value:time(u.firstSpawnSecs)}, {label:"末次出兵",value:time(u.lastSpawnSecs)},
   ];
 });
@@ -107,7 +107,7 @@ watch(() => props.players, () => {
         :icon="{id:model.unitId,name:model.unitName,kind:model.class,thumbnail:model.thumbnail}" :activity="model"
         :scope="playerName(player)+' · '+unitClassNames[model.class]+' · 按原出兵者统计'" :extra="extra" /></template>
     </AnalysisTreemap>
-    <p v-if="!model">面积按所选玩家和时段的估算出兵分数计算。{{ player ? "选择型号查看单位详情。" : grouping === "class" && !selectedClass ? "选择单位类型查看玩家。" : "选择玩家查看单位型号。" }}</p>
+    <p v-if="!model">面积按所选玩家和时段的出兵分数计算。{{ player ? "选择型号查看单位详情。" : grouping === "class" && !selectedClass ? "选择单位类型查看玩家。" : "选择玩家查看单位型号。" }}</p>
   </div>
 </template>
 <style scoped>

@@ -153,7 +153,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     matchDestructions: async id => {
       listLoads++;
       if (listLoads === 3) await new Promise(resolve => { finishList = resolve; });
-      return {matchId:id, players:[], deathCount:2};
+      return {matchId:id, players:[], deathCount:2, updatedUnitValues:listLoads === 5};
     },
     matchReplay: async () => null,
     downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
@@ -201,6 +201,9 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     assert.equal(state.selectedRange, null);
     assert.equal(state.expanded, null);
     assert.equal(state.view.analysis.matchId, 124);
+    await state.loadDestructions(); await flush();
+    assert.equal(loads, 5, 'newly archived unit prices refresh the report');
+    assert.equal(listLoads, 5, 'refreshing prices does not fetch metadata again');
   } finally { app.unmount(); }
 });
 

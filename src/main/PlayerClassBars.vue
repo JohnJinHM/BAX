@@ -6,7 +6,7 @@ export interface ClassBarRow {
   id: number;
   name: string;
   team: Team | null;
-  models: { id: number | null; name: string; kind: UnitClass; value: number }[];
+  models: { id: number | null; name: string; kind: UnitClass; value: number; unitPrice?: number }[];
   note?: string;
 }
 </script>
@@ -15,7 +15,6 @@ export interface ClassBarRow {
 import { computed, ref } from "vue";
 import type { EChartsCoreOption } from "echarts/core";
 import { compositionGroups } from "../shared/format";
-import { modelKey } from "./deployment-models";
 import { colors, axisCommon, tooltipCommon, escapeChartText } from "./report-chart";
 import EChart from "./EChart.vue";
 
@@ -41,14 +40,14 @@ function isolate(key: string) {
 // Derive each segment and its tooltip from the same model records.
 function summarize(row: ClassBarRow) {
   const segments = new Map(compositionGroups.map(group => {
-    const models = new Map<string, { name: string; value: number }>();
+    const models = new Map<string, { name: string; value: number; unitPrice?: number; count: number }>();
     let value = 0;
     for (const model of row.models) {
       if (!group.classes.includes(model.kind)) continue;
-      const key = modelKey(model.id, model.name);
+      const key = JSON.stringify([model.id, model.name, model.unitPrice]);
       const entry = models.get(key);
-      if (entry) entry.value += model.value;
-      else models.set(key, { name:model.name, value:model.value });
+      if (entry) { entry.value += model.value; entry.count++; }
+      else models.set(key, { name:model.name, value:model.value, unitPrice:model.unitPrice, count:1 });
       value += model.value;
     }
     return [group.key, { value, details:[...models.values()].sort((a, b) => b.value - a.value) }] as const;
@@ -99,7 +98,8 @@ function options(rows: Bar[]): EChartsCoreOption {
         if (!segment) return "";
         const percent = row.total ? Math.round(item.value / row.total * 100) : 0;
         const detail = segment.details.map(model =>
-          "<div>" + escapeChartText(model.name) + "　" + valueText(model.value) + "</div>").join("");
+          "<div>" + escapeChartText(model.name) + "　" + (model.unitPrice == null ? valueText(model.value)
+            : `${number.format(model.unitPrice)}pts x${model.count}`) + "</div>").join("");
         return escapeChartText(row.name) + " · " + escapeChartText(item.seriesName) + "<br>"
           + props.metric + "　" + valueText(item.value) + "（" + percent + "%）"
           + '<div style="max-height:36vh;overflow:auto;margin-top:6px">' + detail + "</div>";

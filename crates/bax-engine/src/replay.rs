@@ -26,6 +26,7 @@ pub struct MatchReplay {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct MatchDestructions {
+    pub updated_unit_values: bool,
     pub match_id: MatchId,
     pub death_count: usize,
     pub players: Vec<ReplayPlayer>,
@@ -127,6 +128,8 @@ struct Instance {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct UnitInfo {
+    #[serde(default, deserialize_with = "bax_batrace::model::optional_unit_cost")]
+    cost: Option<i64>,
     #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
     unit_id: i64,
     #[serde(default)]
@@ -149,7 +152,90 @@ struct Death {
     victim_net_id: Option<i64>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct UnitValue {
+    pub unit_id: i64,
+    pub cost: Option<i64>,
+    pub death_time: Option<i64>,
+}
+
+type UnitValues = BTreeMap<i64, UnitValue>;
+
+#[derive(Default)]
+pub(crate) struct ReplayAnalysis {
+    pub lifetimes: UnitLifetimes,
+    pub units: UnitValues,
+}
+
+pub(crate) fn cached_unit_values(
+    store: &bax_store::Store,
+    id: MatchId,
+) -> Result<UnitValues, String> {
+    let raw = store
+        .reference(&format!("replay-unit-values/{id}"))
+        .map_err(|e| e.to_string())?;
+    Ok(raw
+        .and_then(|v| serde_json::from_str(&v.raw).ok())
+        .unwrap_or_default())
+}
+
 impl Model {
+    fn unit_values(&self) -> UnitValues {
+        let mut deaths = BTreeMap::new();
+        for event in &self.details.unit_deaths {
+            if let (Some(id), Some(time)) = (event.victim_net_id, event.time.filter(|t| *t > 0)) {
+                deaths
+                    .entry(id)
+                    .and_modify(|t: &mut i64| *t = (*t).min(time))
+                    .or_insert(time);
+            }
+        }
+        self.details
+            .units
+            .iter()
+            .filter_map(|(&id, unit)| {
+                if unit.net_id.is_some_and(|inner| inner != id) {
+                    return None;
+                }
+                let info = self.details.unit_infos.get(unit.info_index?)?;
+                Some((
+                    id,
+                    UnitValue {
+                        unit_id: info.unit_id,
+                        cost: info.cost,
+                        death_time: deaths.get(&id).copied(),
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    pub(crate) fn archived_destructions(
+        self,
+        id: MatchId,
+        store: &mut bax_store::Store,
+        at: bax_core::Timestamp,
+    ) -> Result<MatchDestructions, String> {
+        let units = self.unit_values();
+        let mut list = self.destructions(id)?;
+        if !units.is_empty() {
+            let key = format!("replay-unit-values/{id}");
+            let raw = serde_json::to_string(&units).map_err(|e| e.to_string())?;
+            let update = store.reference(&key).and_then(|saved| {
+                if saved.is_some_and(|saved| saved.raw == raw) {
+                    return Ok(false);
+                }
+                store.set_reference(&key, &raw, at)?;
+                Ok(true)
+            });
+            match update {
+                Ok(updated) => list.updated_unit_values = updated,
+                Err(err) => tracing::warn!(%id, %err, "回放单位价格未能缓存"),
+            }
+        }
+        Ok(list)
+    }
+
     pub(crate) fn destructions(self, expected: MatchId) -> Result<MatchDestructions, String> {
         if self.id != expected {
             return Err(format!(
@@ -238,6 +324,7 @@ impl Model {
                 .sort_by_key(|u| (std::cmp::Reverse(u.kills.len()), u.net_id));
         }
         Ok(MatchDestructions {
+            updated_unit_values: false,
             match_id: self.id,
             death_count,
             players: players.into_values().collect(),
@@ -297,18 +384,18 @@ fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
     })
 }
 
-pub(crate) fn local_lifetimes(cache: &Path, game: Option<&Path>, id: MatchId) -> UnitLifetimes {
-    match local_with(cache, game, id, |path, id| {
+pub(crate) fn local_analysis(cache: &Path, game: Option<&Path>, id: MatchId) -> ReplayAnalysis {
+    let mut units = UnitValues::new();
+    let result = local_with(cache, game, id, |path, id| {
         let (mut archive, manifest, model) = open_model(path, id)?;
+        units = model.unit_values();
         let stream = manifest.stream_path.ok_or("回放缺少事件流")?;
         let bytes = member_bytes(&mut archive, &stream, MAX_ARCHIVE_BYTES)?;
         lifetimes::decode(&bytes, &model.details).map_err(|e| format!("回放事件流无法解析：{e}"))
-    }) {
-        Ok(result) => result.unwrap_or_default(),
-        Err(_) => {
-            tracing::debug!(match_id = %id, "无法从回放补全回收时间");
-            UnitLifetimes::default()
-        }
+    });
+    ReplayAnalysis {
+        units,
+        lifetimes: result.ok().flatten().unwrap_or_default(),
     }
 }
 
@@ -335,7 +422,7 @@ fn local_with<T>(
     cache: &Path,
     game: Option<&Path>,
     id: MatchId,
-    read: impl Fn(&Path, MatchId) -> Result<T, String>,
+    mut read: impl FnMut(&Path, MatchId) -> Result<T, String>,
 ) -> Result<Option<T>, String> {
     let name = filename(id);
     let mut error = None;
@@ -423,6 +510,69 @@ mod tests {
         assert_eq!((kill.seconds, kill.victim_net_id), (Some(12), Some(99)));
     }
 
+    #[test]
+    fn report_prefers_replay_prices_and_deaths_and_reuses_remote_metadata_offline() {
+        use bax_core::Timestamp;
+        use bax_store::{ReportMeta, Store};
+        let id = MatchId(91);
+        let now = Timestamp::from_secs(10);
+        let mut store = Store::open_in_memory().expect("测试数据库");
+        let report = json!({"matchInfo":{"Type":1,"StartTime":100,"Data":{"1":{"TeamId":0,"UnitData":{
+            "7":{"Id":3,"Cost":80,"SpawnTime":100},
+            "8":{"Id":3,"Cost":80,"SpawnTime":101,"WasRefunded":true},
+            "9":{"Id":3,"Cost":80,"SpawnTime":102},
+            "10":{"Id":3,"Cost":80,"SpawnTime":103}
+        }}}}});
+        store
+            .save_report(id, &report.to_string(), ReportMeta::default(), now)
+            .expect("保存战报");
+        let meta = json!({"Id":91,"Details":{"FightStatistic":{"StartTime":100},
+            "Units":{"7":{"InfoIndex":0},"8":{"InfoIndex":1},"9":{"InfoIndex":2},"10":{"InfoIndex":3}},
+            "UnitInfos":[{"UnitId":3,"Cost":"125"},{"UnitId":3,"Cost":120},{"UnitId":3,"Cost":0},{"UnitId":4,"Cost":999}],
+            "UnitDeaths":[{"Time":110,"VictimNetId":7},{"Time":112,"VictimNetId":8}]}});
+        let parse = || serde_json::from_value::<Model>(meta.clone()).expect("回放元数据");
+        assert!(
+            parse()
+                .archived_destructions(MatchId(92), &mut store, now)
+                .is_err()
+        );
+        assert!(
+            parse()
+                .archived_destructions(id, &mut store, now)
+                .expect("首次写入")
+                .updated_unit_values
+        );
+        assert!(
+            !parse()
+                .archived_destructions(id, &mut store, now)
+                .expect("重复读取")
+                .updated_unit_values
+        );
+        let report = |local| {
+            crate::postmatch::load_view(&store, id, &local)
+                .expect("读取战报")
+                .expect("已归档的战报")
+                .analysis
+                .expect("自定义比赛的统计")
+        };
+        let cached = report(ReplayAnalysis::default());
+        assert_eq!(cached.estimated_unit_count, 0);
+        let row = &cached.players[0].composition[0];
+        assert_eq!((row.value, row.loss_value), (325, 125));
+        let mut local = ReplayAnalysis::default();
+        local.units.insert(
+            7,
+            UnitValue {
+                unit_id: 3,
+                cost: Some(135),
+                death_time: None,
+            },
+        );
+        let local = report(local);
+        let row = &local.players[0].composition[0];
+        assert_eq!((row.value, row.loss_value), (335, 135));
+    }
+
     fn fixture(path: &Path, id: MatchId, version: u32) {
         fixture_with_stream(path, id, version, &[]);
     }
@@ -470,7 +620,7 @@ mod tests {
         let id = MatchId(42);
         let file = dir.path().join(filename(id));
         fixture_with_stream(&file, id, 1, &stream);
-        let times = local_lifetimes(dir.path(), None, id);
+        let times = local_analysis(dir.path(), None, id).lifetimes;
         assert_eq!(times.duration("20", 3), Some(2));
         assert_eq!(times.duration("21", 3), None);
         assert_eq!(times.duration("20", 4), None);
@@ -481,14 +631,18 @@ mod tests {
         ] {
             fixture_with_stream(&file, id, 1, &invalid);
             assert_eq!(
-                local_lifetimes(dir.path(), None, id).duration("20", 3),
+                local_analysis(dir.path(), None, id)
+                    .lifetimes
+                    .duration("20", 3),
                 None
             );
             assert_eq!(decode(&file, id).expect("摧毁明细仍然可读").death_count, 3);
         }
         fixture_with_stream(&file, MatchId(43), 1, &stream);
         assert_eq!(
-            local_lifetimes(dir.path(), None, id).duration("20", 3),
+            local_analysis(dir.path(), None, id)
+                .lifetimes
+                .duration("20", 3),
             None
         );
     }

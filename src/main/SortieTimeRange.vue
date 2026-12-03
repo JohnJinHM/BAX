@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import SortieTimeRuler from "./SortieTimeRuler.vue";
 import { mmss } from "../shared/format";
-import { fieldCounts, timeBins, type Entry } from "./sortie-layout";
+import { fieldValues, timeBins, type Entry } from "./sortie-layout";
 
 const props = defineProps<{ entries: Entry[]; duration: number; start: number; end: number; sliceAt?: number; selected: Set<number> }>();
 const emit = defineEmits<{ slice: [at: number]; range: [start: number, end: number]; select: [entries: Entry[], event: MouseEvent] }>();
@@ -10,7 +10,7 @@ const samples = 80;
 const sliceMode = computed(() => props.sliceAt != null);
 const bins = computed(() => timeBins(props.entries, 0, props.duration, props.duration / samples));
 const counts = computed(() => sliceMode.value
-  ? fieldCounts(props.entries, props.duration, samples)
+  ? fieldValues(props.entries, props.duration, samples)
   : bins.value.map(bin => bin.entries.length));
 const peak = computed(() => Math.max(1, ...counts.value));
 const time = (seconds: number) => mmss(seconds * 1000);
@@ -84,7 +84,7 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 
 <template>
   <div class="navigator">
-    <div class="overview" role="group" :aria-label="sliceMode ? '全场在场单位数量' : '全场出兵时间条'" :title="sliceAt == null ? '单击统计条选择单位，拖动时间条平移，拖动两端调整范围' : '柱高表示当前筛选下的在场单位数量，拖动以选择统计时刻'" @pointerdown="begin" @pointermove="move"
+    <div class="overview" role="group" :aria-label="sliceMode ? '全场在场单位分数' : '全场出兵时间条'" :title="sliceAt == null ? '单击统计条选择单位，拖动时间条平移，拖动两端调整范围' : '柱高表示当前筛选下的在场单位总分，拖动以选择统计时刻'" @pointerdown="begin" @pointermove="move"
       @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click="recenter">
       <svg :viewBox="`0 0 ${counts.length * 10} 40`" preserveAspectRatio="none" aria-hidden="true">
         <rect v-for="(count, i) in counts" :key="i" :x="i * 10" :y="38 - count / peak * 32"

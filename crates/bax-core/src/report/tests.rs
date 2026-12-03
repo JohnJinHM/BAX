@@ -183,6 +183,28 @@ fn implausible_scale_falls_back_to_base_prices() {
 }
 
 #[test]
+fn recorded_prices_are_never_rescaled_and_only_missing_prices_use_the_residual() {
+    let mut tank = unit("1", 1, 1);
+    tank.actual_cost = Some(150);
+    tank.death_time = Some(START + 90);
+    let mut free = unit("2", 4, 2);
+    free.actual_cost = Some(0);
+    let mut returned = unit("3", 3, 3);
+    returned.actual_cost = Some(325);
+    returned.refunded = true;
+    let mut p = player(1, Team::Alpha, vec![tank, free, returned, unit("4", 2, 4)]);
+    p.spawned_score = Some(675);
+    p.refunded_score = Some(325);
+    let result = analyze(&input(vec![p]), &catalog());
+    assert_eq!(result.estimated_unit_count, 1);
+    let prices: Vec<_> = result.sorties.iter().map(|s| s.cost).collect();
+    assert_eq!(prices, [150, 0, 325, 200]);
+    let rows = &result.players[0].composition;
+    assert_eq!(rows.iter().map(|r| r.value).sum::<i64>(), 675);
+    assert_eq!(rows.iter().map(|r| r.loss_value).sum::<i64>(), 150);
+}
+
+#[test]
 fn class_damage_and_losses_follow_unit_records_and_original_spawner() {
     let mut dead = unit("dead", 1, 10);
     dead.death_time = Some(START + 90);

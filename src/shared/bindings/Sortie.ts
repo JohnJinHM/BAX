@@ -17,7 +17,7 @@ player: PlayerId, unitId: number, class: UnitClass,
  */
 spawnSecs: number, deathSecs: number | null, 
 /**
- * 估算成本。
+ * 本次出兵的价格。缺少实例价格时使用估算。
  */
 cost: number, refunded: boolean, airdropped: boolean, 
 /**

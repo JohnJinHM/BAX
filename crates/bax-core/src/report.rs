@@ -11,9 +11,8 @@
 //! - **时间。** `SpawnTime`、`DeathTime` 是 Unix 秒，相对开局的时间要减去战报的开始时间。
 //! - **回收。** `WasRefunded` 是单位被回收（飞机返航、开局卖掉等），官方全额退款。
 //!   每条记录都算一次出兵（飞机就是一个架次），但回收的不计入花费。
-//! - **单位成本是估算。** 目录只有基础价格，不含改装选项。每名玩家的实例按基础价格加总后，
-//!   等比例缩放到他官方的“出兵价值 − 回收价值”，这样玩家与队伍的总数和官方一致，
-//!   单个单位仍然是估算。
+//! - **单位成本。** 优先使用回放元数据或战报中的实例价格。缺价的单位按目录基础价估算，
+//!   以出兵者的官方净投入扣除已知净投入后的余额校准。
 //! - **无效值。** 接口用 -1 表示缺失的伤害，按缺失处理。
 
 use std::collections::{BTreeMap, HashMap};
@@ -229,6 +228,7 @@ pub struct LoadoutStats {
 /// 一个单位实例。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UnitInput {
+    pub actual_cost: Option<i64>,
     pub loadout: Option<LoadoutStats>,
     pub metrics: UnitMetrics,
     pub option_ids: Vec<i64>,
@@ -263,7 +263,7 @@ pub struct MatchAnalysis {
     pub bravo_points: Option<i64>,
     /// 时间线的分钟数，至少为 1。
     pub minutes: u32,
-    /// 是否每个实例都在单位目录里查到了基础价格。为假时单位成本更不可靠，界面要提示。
+    /// 是否每个实例都在单位目录里查到了基础价格。缺少目录数据可能影响分类和缺价单位的估算。
     pub catalog_complete: bool,
     /// Alpha 在前。
     pub teams: Vec<TeamReport>,
@@ -273,9 +273,11 @@ pub struct MatchAnalysis {
     pub sorties: Vec<Sortie>,
     /// 出现过的单位类型 → 名字。
     pub unit_names: BTreeMap<i64, String>,
+    // 缺少实际价格、使用估算的单位实例数。
+    pub estimated_unit_count: usize,
 }
 
-/// 一支队伍的合计，都是官方数据的加总，只有 `value_by_minute` 是估算。
+/// 一支队伍的合计，按分钟的价值来自单位记录，其余指标来自官方汇总。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -293,7 +295,7 @@ pub struct TeamReport {
     pub losses: i64,
     pub objectives: i64,
     pub supply_consumed: i64,
-    /// 每分钟出兵价值（估算，总数与官方一致）。
+    /// 按分钟汇总的净出兵价值。
     pub value_by_minute: Vec<i64>,
 }
 
@@ -330,11 +332,11 @@ pub struct PlayerReport {
     pub transferred_out: u32,
     /// 最后一次出兵距开局的秒数。
     pub last_spawn_secs: Option<i64>,
-    /// 每分钟出兵价值（估算）。
+    /// 按分钟汇总的净出兵价值。
     pub value_by_minute: Vec<i64>,
     /// 按兵种，价值从高到低，只列出现过的。
     pub composition: Vec<ClassShare>,
-    /// 按单位类型，估算价值从高到低。
+    /// 按单位类型，出兵价值从高到低。
     pub units: Vec<UnitRow>,
 }
 
@@ -345,11 +347,11 @@ pub struct PlayerReport {
 pub struct ClassShare {
     pub class: UnitClass,
     pub count: u32,
-    /// 累计出兵估算价值，包含后来回收的单位。
+    /// 累计出兵价值，包含后来回收的单位。
     pub value: i64,
     /// 单位记录的有效伤害合计，按出兵者归属。
     pub damage: f64,
-    /// 已阵亡且未回收单位的估算成本，按出兵者归属。
+    /// 已阵亡且未回收单位的出兵成本，按出兵者归属。
     pub loss_value: i64,
 }
 
@@ -362,7 +364,7 @@ pub struct UnitRow {
     pub metrics: UnitMetrics,
     pub transferred: u32,
     pub last_spawn_secs: Option<i64>,
-    /// 含回收的累计估算出兵分数。
+    /// 含回收的累计出兵分数。
     pub deployed_score: i64,
     pub variant_key: String,
     pub unit_name: String,
@@ -374,7 +376,7 @@ pub struct UnitRow {
     pub dead: u32,
     pub kills: i64,
     pub damage: f64,
-    /// 估算价值，不含回收的。
+    /// 净投入价值，扣除回收单位。
     pub value: i64,
     pub first_spawn_secs: Option<i64>,
 }
@@ -397,7 +399,7 @@ pub struct Sortie {
     /// 距开局的秒数，不小于 0。
     pub spawn_secs: i64,
     pub death_secs: Option<i64>,
-    /// 估算成本。
+    /// 本次出兵的价格。缺少实例价格时使用估算。
     pub cost: i64,
     pub refunded: bool,
     pub airdropped: bool,
@@ -480,6 +482,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
     let minute_of = |secs: i64| -> usize { (secs / 60).clamp(0, i64::from(minutes) - 1) as usize };
 
     let mut catalog_complete = true;
+    let mut estimated_unit_count = 0;
     let mut unit_names = BTreeMap::new();
     let mut sorties = Vec::new();
     let mut players = Vec::with_capacity(input.players.len());
@@ -496,11 +499,16 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
         };
         let base_total: i64 = own
             .iter()
-            .filter(|(u, _)| !u.refunded)
+            .filter(|(u, _)| !u.refunded && u.actual_cost.is_none())
             .map(|(u, _)| base(u))
             .sum();
         let official = deployed_value(p);
-        let scale = match official {
+        let known_net: i64 = own
+            .iter()
+            .filter(|(u, _)| !u.refunded)
+            .filter_map(|(u, _)| u.actual_cost)
+            .sum();
+        let scale = match official.map(|v| v - known_net) {
             Some(v) if v > 0 && base_total > 0 => {
                 let k = v as f64 / base_total as f64;
                 if (SCALE_RANGE.0..=SCALE_RANGE.1).contains(&k) {
@@ -538,7 +546,10 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
                 .map(|a| a.name.clone())
                 .unwrap_or_else(|| unit_names[&u.unit_id].clone());
             let thumbnail = u.appearance.as_ref().and_then(|a| a.thumbnail.clone());
-            let cost = (base(u) as f64 * scale).round() as i64;
+            let cost = u.actual_cost.unwrap_or_else(|| {
+                estimated_unit_count += 1;
+                (base(u) as f64 * scale).round() as i64
+            });
             let spawn_secs = offset(u.spawn_time);
             let death_secs = offset(u.death_time);
             let refund_secs = offset(u.refund_time);
@@ -706,6 +717,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
         .collect();
 
     MatchAnalysis {
+        estimated_unit_count,
         match_id: input.match_id,
         start_time: start.map(Timestamp::from_secs),
         duration_secs: duration,

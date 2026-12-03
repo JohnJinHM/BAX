@@ -6,7 +6,7 @@ import type { UnitClass } from "./UnitClass";
  */
 export type ClassShare = { class: UnitClass, count: number, 
 /**
- * 累计出兵估算价值，包含后来回收的单位。
+ * 累计出兵价值，包含后来回收的单位。
  */
 value: number, 
 /**
@@ -14,6 +14,6 @@ value: number,
  */
 damage: number, 
 /**
- * 已阵亡且未回收单位的估算成本，按出兵者归属。
+ * 已阵亡且未回收单位的出兵成本，按出兵者归属。
  */
 lossValue: number, };

@@ -448,7 +448,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       alphaPoints: won ? 1410 : 2000,
       bravoPoints: won ? 2000 : 1340,
       minutes,
-      catalogComplete: true,
+      estimatedUnitCount: 0, catalogComplete: true,
       teams: [team("alpha"), team("bravo")],
       players: reports,
       sorties,

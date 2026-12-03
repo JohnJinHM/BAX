@@ -109,7 +109,7 @@ const fieldRows = computed<ClassBarRow[]>(() => {
   for (const unit of filtered.value) {
     if (presenceAt(unit, sliceAt.value) !== "present") continue;
     const models = byPlayer.get(unit.player) ?? [];
-    models.push({ id:unit.unitId, name:unit.unitName, kind:unit.class, value:1 });
+    models.push({ id:unit.unitId, name:unit.unitName, kind:unit.class, value:unit.cost, unitPrice:unit.cost });
     byPlayer.set(unit.player, models);
   }
   return visiblePlayers.value.map(p => ({
@@ -245,7 +245,7 @@ function displayName(s: Entry) {
 
 function title(units: Entry[]) {
   return units.map(s => {
-    const points = s.loadout ? `${s.loadout.points}分` : "分数未知";
+    const points = `${s.cost}分`;
     const at = unitEnd(s);
     const range = at == null ? `${time(s.spawnSecs)} 出兵 · 回收时间未知` : `${time(s.spawnSecs)}–${time(at)} ${endLabel(s)}`;
     return `${displayName(s)} · ${range} · ${points}`;
@@ -334,7 +334,7 @@ watch(mode, async next => {
       <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
     </KeepAlive>
     <template v-if="mode === 'field'">
-      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="个" metric="在场数量" label="各玩家在场单位" />
+      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="pts" metric="在场价值" label="各玩家在场单位" />
       <p class="muted">按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。</p>
     </template>
     <template v-if="mode === 'life' || mode === 'players'">
@@ -386,7 +386,7 @@ watch(mode, async next => {
       <section class="interval" aria-label="区间投入统计">
         <h4>区间投入 <span class="muted">{{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></h4>
         <p class="muted">按当前筛选和出兵时间统计，回收计次数、净价值记 0。</p>
-        <div class="comparison"><div v-for="s in summaries" :key="s.team"><strong :style="{ color: teamColor(s.team) }">{{ teamLabel(s.team) }}</strong><p><b>{{ count(s.entries.length) }}</b> 次 <span class="muted">/</span> <b>{{ count(s.value) }} 分</b> 净估算价值</p><div v-for="c in s.classes" :key="c.label" class="stat-line"><span>{{ c.label }}</span><span>{{ c.count }} 次 · {{ s.value ? Math.round(c.value / s.value * 100) : 0 }}%</span></div></div></div>
+        <div class="comparison"><div v-for="s in summaries" :key="s.team"><strong :style="{ color: teamColor(s.team) }">{{ teamLabel(s.team) }}</strong><p><b>{{ count(s.entries.length) }}</b> 次 <span class="muted">/</span> <b>{{ count(s.value) }} 分</b> 净投入价值</p><div v-for="c in s.classes" :key="c.label" class="stat-line"><span>{{ c.label }}</span><span>{{ c.count }} 次 · {{ s.value ? Math.round(c.value / s.value * 100) : 0 }}%</span></div></div></div>
         <details><summary>各玩家投入</summary><div v-for="p in visiblePlayers" :key="p.id" class="stat-line"><button class="text-button" @click="selectedPlayers = [p.id]">{{ playerName(p.id) }}</button><span>{{ scoped.filter((s) => s.player === p.id).length }} 次 · {{ count(netValue(scoped.filter((s) => s.player === p.id))) }} 分</span></div></details>
       </section>
       <section class="detail" aria-label="选中单位详情" aria-live="polite">
@@ -401,7 +401,7 @@ watch(mode, async next => {
               <span class="muted">{{ unitClassNames[s.class] }}</span>
               <ReturnBadge v-if="s.refunded" />
             </div>
-            <p><span v-if="owners.get(s.player)?.name">{{ owners.get(s.player)?.name }} · </span>{{ s.loadout ? s.loadout.points + '分' : '分数未知' }} · 阵亡 CD {{ s.loadout?.deathCooldownSecs != null ? time(s.loadout.deathCooldownSecs) : '未知' }}</p>
+            <p><span v-if="owners.get(s.player)?.name">{{ owners.get(s.player)?.name }} · </span>{{ s.cost }}分 · 阵亡 CD {{ s.loadout?.deathCooldownSecs != null ? time(s.loadout.deathCooldownSecs) : '未知' }}</p>
             <p class="sortie-times">出兵 {{ time(s.spawnSecs) }} · <template v-if="s.endsAt != null">{{ endLabel(s) }} {{ time(s.endsAt) }} · 存续 {{ time(s.endsAt - s.spawnSecs) }}</template><template v-else>回收时间未知</template></p>
             <p>击毁 {{ s.kills }}<span v-if="s.airdropped"> · 空投</span><span v-if="s.transferredTo != null"> · 转交给 {{ owners.get(s.transferredTo)?.name ?? '队友' }}</span></p>
           </article>

@@ -31,14 +31,12 @@ const layout = computed(() => (props.teamView ? teamColumns : treemap)(weighted.
 type Box = { x: number; y: number; width: number; height: number };
 const style = (r: Box) => ({ left:r.x+"px", top:r.y+"px", width:r.width+"px", height:r.height+"px" });
 function paint(tile: TreeTile, teamColor: string, index: number) {
-  const color = tile.color ?? teamColor;
-  const rgb = parseCssColor(color);
-  if (!rgb) return { backgroundColor:color };
+  if (tile.color) return { backgroundColor:tile.color, color:onAccent(tile.color) };
+  const rgb = parseCssColor(teamColor);
+  if (!rgb) return { backgroundColor:teamColor };
   const peak = Math.max(rgb[0],rgb[1],rgb[2]);
-  // 用明暗区分同队玩家。兵种已有独立色相，保留亮度并提高色度。
-  const shade = tile.color ? Math.min(1.2, 255 / Math.max(1, peak)) : [.78,.64,.86,.69][index % 4];
-  const chroma = tile.color ? Math.min(2.2, peak / Math.max(1, peak - Math.min(rgb[0], rgb[1], rgb[2]))) : 1.65;
-  const channel = (n: number) => Math.max(0, peak - (peak - n) * chroma) * shade;
+  const shade = [.78,.64,.86,.69][index % 4];
+  const channel = (n: number) => Math.max(0, peak - (peak - n) * 1.65) * shade;
   const fill = toHex([channel(rgb[0]),channel(rgb[1]),channel(rgb[2]),1]);
   return { backgroundColor:fill, color:onAccent(fill) };
 }

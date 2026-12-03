@@ -240,6 +240,22 @@ impl MatchPlayer {
     }
 }
 
+/// Read a nonnegative instance price without making an otherwise usable report depend on it.
+pub fn optional_unit_cost<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let cost = match value {
+        serde_json::Value::Number(n) => n.as_i64().or_else(|| {
+            let v = n.as_f64()?;
+            (v.fract() == 0.0 && v >= 0.0 && v < i64::MAX as f64).then_some(v as i64)
+        }),
+        serde_json::Value::String(s) => s.parse().ok(),
+        _ => None,
+    };
+    Ok(cost.filter(|v| *v >= 0))
+}
+
 /// 战报里的一个单位实例。
 ///
 /// 实例在 `UnitData` 里的键在一场比赛内唯一。单位被转交后出现在接收者的 `UnitData` 里，
@@ -247,6 +263,8 @@ impl MatchPlayer {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct UnitInstance {
+    #[serde(deserialize_with = "optional_unit_cost")]
+    pub cost: Option<i64>,
     /// 单位类型 ID，对应 `/api/units` 里的 `id`。
     pub id: Option<i64>,
     #[serde(deserialize_with = "null_as_default")]

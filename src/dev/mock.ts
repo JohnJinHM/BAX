@@ -457,7 +457,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
             kills: i === 0 ? [{ seconds: 95, victimNetId: 302 }] : [],
           }]})),
         };
-        if (cmd === "match_destructions") return { matchId:id, deathCount:replay.deathCount, players:replay.players };
+        if (cmd === "match_destructions") return { updatedUnitValues:false, matchId:id, deathCount:replay.deathCount, players:replay.players };
         replayFiles.set(id, replay);
         return replay;
       }

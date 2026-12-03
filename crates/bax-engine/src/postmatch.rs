@@ -130,6 +130,7 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                     let refunded = u.was_refunded.unwrap_or(false);
                     let end = u.death_time.filter(|&t| t > 0);
                     Some(UnitInput {
+                        actual_cost: u.cost,
                         loadout: crate::cooldowns::report_loadout(u.id?, &u.option_ids),
                         metrics: unit_metrics(u),
                         key: key.clone(),
@@ -199,7 +200,7 @@ pub(crate) fn catalog(units: &UnitsResponse) -> HashMap<i64, UnitKind> {
 pub(crate) fn load_view(
     store: &Store,
     id: MatchId,
-    lifetimes: &crate::replay::UnitLifetimes,
+    replay: &crate::replay::ReplayAnalysis,
 ) -> Result<Option<MatchReportView>, String> {
     if store.report_cancelled(id).map_err(|e| e.to_string())? {
         return Ok(None);
@@ -279,17 +280,27 @@ pub(crate) fn load_view(
     };
 
     let mut input = report_input(id, &info);
+    let online = crate::replay::cached_unit_values(store, id)?;
     let match_end = input.end_time.filter(|&t| t > 0);
     for p in &mut input.players {
-        for u in p
-            .units
-            .iter_mut()
-            .filter(|u| u.refunded && u.refund_time.is_none())
-        {
-            if let (Some(spawn), Some(seconds)) = (
-                u.spawn_time.filter(|&s| s > 0),
-                lifetimes.duration(&u.key, u.unit_id),
-            ) {
+        for u in &mut p.units {
+            if let Ok(key) = u.key.parse::<i64>() {
+                let mut matches = [&replay.units, &online]
+                    .into_iter()
+                    .filter_map(|values| values.get(&key))
+                    .filter(|v| v.unit_id == u.unit_id);
+                u.actual_cost = matches.clone().find_map(|v| v.cost).or(u.actual_cost);
+                if !u.refunded {
+                    u.death_time = matches.find_map(|v| v.death_time).or(u.death_time);
+                }
+            }
+            if u.refunded
+                && u.refund_time.is_none()
+                && let (Some(spawn), Some(seconds)) = (
+                    u.spawn_time.filter(|&s| s > 0),
+                    replay.lifetimes.duration(&u.key, u.unit_id),
+                )
+            {
                 u.refund_time = spawn
                     .checked_add(seconds)
                     .filter(|&at| match_end.is_none_or(|end| at <= end));

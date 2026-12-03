@@ -7,10 +7,10 @@ import type { UnitMetrics } from "./UnitMetrics";
  */
 export type UnitRow = { lossValue: number, metrics: UnitMetrics, transferred: number, lastSpawnSecs: number | null, 
 /**
- * 含回收的累计估算出兵分数。
+ * 含回收的累计出兵分数。
  */
 deployedScore: number, variantKey: string, unitName: string, thumbnail: string | null, unitId: number, class: UnitClass, count: number, refunded: number, dead: number, kills: number, damage: number, 
 /**
- * 估算价值，不含回收的。
+ * 净投入价值，扣除回收单位。
  */
 value: number, firstSpawnSecs: number | null, };

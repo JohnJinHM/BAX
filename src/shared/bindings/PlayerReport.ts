@@ -25,7 +25,7 @@ transferredOut: number,
  */
 lastSpawnSecs: number | null, 
 /**
- * 每分钟出兵价值（估算）。
+ * 按分钟汇总的净出兵价值。
  */
 valueByMinute: Array<number>, 
 /**
@@ -33,6 +33,6 @@ valueByMinute: Array<number>,
  */
 composition: Array<ClassShare>, 
 /**
- * 按单位类型，估算价值从高到低。
+ * 按单位类型，出兵价值从高到低。
  */
 units: Array<UnitRow>, };

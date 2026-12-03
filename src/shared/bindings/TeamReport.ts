@@ -2,7 +2,7 @@
 import type { Team } from "./Team";
 
 /**
- * 一支队伍的合计，都是官方数据的加总，只有 `value_by_minute` 是估算。
+ * 一支队伍的合计，按分钟的价值来自单位记录，其余指标来自官方汇总。
  */
 export type TeamReport = { team: Team, players: number, won: boolean | null, points: number | null, 
 /**
@@ -10,6 +10,6 @@ export type TeamReport = { team: Team, players: number, won: boolean | null, poi
  */
 avgRating: number | null, deployedValue: number, destructionScore: number, lossesScore: number, destruction: number, losses: number, objectives: number, supplyConsumed: number, 
 /**
- * 每分钟出兵价值（估算，总数与官方一致）。
+ * 按分钟汇总的净出兵价值。
  */
 valueByMinute: Array<number>, };

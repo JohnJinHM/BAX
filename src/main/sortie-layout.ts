@@ -77,11 +77,11 @@ export function presenceAt(s: Pick<Sortie, "spawnSecs" | "refunded" | "refundSec
 }
 
 /** 和时间切片共用在场判定，采样包含开局与结束当秒。 */
-export function fieldCounts(entries: Entry[], duration: number, samples: number) {
+export function fieldValues(entries: Entry[], duration: number, samples: number) {
   const length = Math.max(1, Math.min(samples, Math.floor(duration) + 1));
   return Array.from({ length }, (_, index) => {
     const at = Math.round(duration * index / Math.max(1, length - 1));
-    return entries.reduce((total, entry) => total + Number(presenceAt(entry, at) === "present"), 0);
+    return entries.reduce((total, entry) => total + (presenceAt(entry, at) === "present" ? entry.cost : 0), 0);
   });
 }
 
