@@ -9,7 +9,7 @@ async function moduleFrom(file) {
   return import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 }
 const { treemap, teamColumns } = await moduleFrom('treemap-layout.ts');
-const { unitScatter } = await moduleFrom('unit-scatter.ts');
+const { unitScatter, returnLine, scoreLogTicks } = await moduleFrom('unit-scatter.ts');
 
 test('unit scatter counts each deployment in the filtered mean and merges exact overlaps', () => {
   const sample = (cost, destructionScore, refunded=false) => ({cost, destructionScore, refunded});
@@ -20,10 +20,25 @@ test('unit scatter counts each deployment in the filtered mean and merges exact 
     player(2,'bravo','B',2,0,[sample(100,0),sample(0,200)])];
   const all = unitScatter(players, () => true, true);
   assert.deepEqual([all.eligible,all.plotted,all.average], [6,4,50]);
+  assert.deepEqual([all.totalScore, all.totalCost, all.returnRate], [200, 300, 2/3]);
   assert.deepEqual(all.points.map(p=>[p.cost,p.score,p.count,p.team]), [[0,200,1,'bravo'],[100,0,3,'mixed']]);
   const filtered = unitScatter(players, unit => unit.unitName === 'A', false);
   assert.deepEqual([filtered.eligible,filtered.plotted,filtered.average], [3,1,0]);
+  assert.equal(filtered.returnRate,0);
+  assert.equal(unitScatter([player(3,'alpha','C',1,0,[sample(0,100)])], () => true, true).returnRate,null);
   assert.equal(unitScatter(players, () => false, true).average,null);
+});
+
+test('log scale includes the origin and draws the return ratio in original point units', () => {
+  assert.deepEqual(scoreLogTicks(0),[0,1]);
+  assert.deepEqual(scoreLogTicks(495),[0,1,5,10,50,100,500]);
+  assert.deepEqual(returnLine(0.5,300,false), [[0,0],[300,150]]);
+  for (const slope of [0,0.5,2]) {
+    const coords = returnLine(slope,300,true);
+    assert.deepEqual(coords[0],[1,1]);
+    assert.deepEqual(coords.at(-1),[301,1+300*slope]);
+    for (const [x,y] of coords) assert.ok(Math.abs(y-1 - slope*(x-1)) < 1e-10);
+  }
 });
 const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue } = await moduleFrom('../shared/player-analysis.ts');
 
