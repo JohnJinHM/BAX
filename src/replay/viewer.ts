@@ -1,0 +1,630 @@
+// 对局回放查看器：在宿主元素里建出地图画面、画面上的固定读数（地图名、机位、图例、击毁字幕、目标区与单位标签）
+// 和底部的时间轴，载入一份场景文件后播放。不依赖 Vue 与 Tauri：应用的比赛记录页和独立查看器都用它，
+// 侧栏（导入、观察者、图层、单位信息）由调用方自己做，通过 onChange 和 unitCard 取数据。
+
+import "./viewer.css";
+
+import { DataTexture, Mesh, RGBAFormat, SRGBColorSpace, Vector3, type Material } from "three";
+
+import { EffectLayer } from "./effects";
+import { findMap, loadMapIndex, loadReplayMap, matchZones, type MapEntry, type ReplayMap } from "./maps";
+import { projectileModelKinds, unitModel } from "./models";
+import { ObjectiveLayer } from "./objectives";
+import { clock, MatchPlayback, type MatchOptions } from "./playback";
+import { ProjectileLayer } from "./projectiles";
+import { prepareScene, sampleTrack, type ReplayScene, type SceneFile } from "./scene";
+import { ReplayStage } from "./stage";
+import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
+import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
+import { TrailLayer } from "./trails";
+import { UnitLayer } from "./unit-layer";
+
+export interface ViewerOptions {
+  /** 地图资源目录（pack_maps.py 的输出），末尾斜杠可有可无。 */
+  maps: string;
+  theme?: ReplayTheme;
+  /** 三种身份的称呼，默认本机、队友、对手。 */
+  labels?: typeof playerLabels;
+  /** 没有载入对局时画面中央的提示。 */
+  emptyText?: string;
+  /** 为 true 时页面任何地方的空格、方向键都控制播放（独立查看器）；否则只在查看器获得焦点时。 */
+  globalKeys?: boolean;
+}
+
+export type ViewerLayers = MatchOptions & { pads: boolean };
+export type ViewName = "local" | "wide" | "top";
+
+export interface UnitCard {
+  id: number;
+  name: string;
+  kind: string;
+  player: number;
+  playerName: string;
+  owner: PlayerStyle | undefined;
+  status: string;
+}
+
+const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
+
+const html = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+};
+
+export class ReplayViewer {
+  readonly root: HTMLDivElement;
+  readonly stage: ReplayStage;
+  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: false };
+  /** 观察者、选中单位或载入的对局变化时调用。 */
+  onChange: (() => void) | null = null;
+
+  private theme: ReplayTheme;
+  private labels: typeof playerLabels;
+  private units: UnitLayer;
+  private trails: TrailLayer;
+  private projectiles: ProjectileLayer;
+  private effects: EffectLayer;
+  private zones: ObjectiveLayer;
+  private terrain: ReplayTerrain | null = null;
+  private map: ReplayMap | null = null;
+  private mapIndex: Promise<MapEntry[]> | null = null;
+  private match: MatchPlayback | null = null;
+  private styles = new Map<number, PlayerStyle>();
+  private observerId: number | null = null;
+  private t = 0;
+  private playing = false;
+  private speed = 4;
+  private lastTick = 0;
+  private caption = "";
+  private pointer: { x: number; y: number } | null = null;
+  private zoneTags: HTMLSpanElement[] = [];
+  private flickerTimer = 0;
+  private loadToken = 0;
+  private disposers: (() => void)[] = [];
+  private el: {
+    scene: HTMLDivElement; labels: HTMLDivElement; hover: HTMLDivElement; kicker: HTMLParagraphElement; title: HTMLDivElement;
+    note: HTMLSpanElement; views: Record<ViewName, HTMLButtonElement>; legend: HTMLDivElement; caption: HTMLDivElement;
+    status: HTMLParagraphElement; empty: HTMLDivElement; play: HTMLButtonElement; clock: HTMLTimeElement; end: HTMLSpanElement;
+    speed: HTMLButtonElement; pins: HTMLDivElement; seek: HTMLInputElement;
+  };
+
+  constructor(host: HTMLElement, private options: ViewerOptions) {
+    this.theme = options.theme ?? briefingTheme;
+    this.labels = options.labels ?? playerLabels;
+    this.root = html("div", "rv");
+    const scene = html("div", "rv-scene");
+    scene.tabIndex = 0;
+    scene.setAttribute("aria-label", "对局回放画面");
+    const stageHost = html("div", "rv-stage");
+    const labels = html("div", "rv-labels");
+    labels.setAttribute("aria-hidden", "true");
+    const hover = html("div", "rv-unit-label");
+    hover.hidden = true;
+    labels.append(hover);
+    const titleBox = html("div", "rv-title");
+    const kicker = html("p");
+    // 不用 h2：嵌进应用时，皮肤会给每个 h2 加竖线和分区编号
+    const title = html("div", "rv-map");
+    title.setAttribute("role", "heading");
+    title.setAttribute("aria-level", "3");
+    const note = html("span");
+    titleBox.append(kicker, title, note);
+    const viewBox = html("div", "rv-views");
+    viewBox.setAttribute("role", "group");
+    viewBox.setAttribute("aria-label", "机位");
+    const views = {} as Record<ViewName, HTMLButtonElement>;
+    for (const [id, text] of [["local", "局部"], ["wide", "全图"], ["top", "俯视"]] as const) {
+      const b = html("button", "", text);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(id === "wide"));
+      b.onclick = () => this.setView(id);
+      views[id] = b;
+      viewBox.append(b);
+    }
+    const legend = html("div", "rv-legend");
+    const caption = html("div", "rv-caption");
+    caption.hidden = true;
+    const status = html("p", "rv-status");
+    status.setAttribute("role", "status");
+    const empty = html("div", "rv-empty", options.emptyText ?? "");
+    scene.append(stageHost, labels, titleBox, viewBox, legend, caption, status, empty);
+
+    const transport = html("div", "rv-transport");
+    const play = html("button", "rv-play", "▶");
+    play.type = "button";
+    play.setAttribute("aria-label", "播放");
+    const time = html("time", "rv-clock", "00:00");
+    const end = html("span", "rv-end", "/ 00:00");
+    const speed = html("button", "rv-speed", `${this.speed}×`);
+    speed.type = "button";
+    speed.setAttribute("aria-label", "播放倍速");
+    const timeline = html("div", "rv-timeline");
+    const pins = html("div", "rv-pins");
+    const seek = html("input", "rv-seek");
+    Object.assign(seek, { type: "range", min: "0", max: "0", step: "0.05", value: "0" });
+    seek.setAttribute("aria-label", "比赛时间");
+    timeline.append(pins, seek);
+    transport.append(play, time, end, speed, timeline);
+    this.root.append(scene, transport);
+    host.append(this.root);
+
+    this.el = { scene, labels, hover, kicker, title, note, views, legend, caption, status, empty, play, clock: time, end, speed, pins, seek };
+
+    this.stage = new ReplayStage(stageHost, this.theme);
+    const ratio = this.stage.renderer.getPixelRatio();
+    this.units = new UnitLayer(this.stage.scene, this.theme, ratio);
+    this.trails = new TrailLayer(this.stage.scene, 60000);
+    this.projectiles = new ProjectileLayer(this.stage.scene, this.units.light, this.theme);
+    this.effects = new EffectLayer(this.stage.scene, this.theme, ratio);
+    this.zones = new ObjectiveLayer(this.stage.scene, this.theme);
+
+    this.stage.onFrame = now => this.frame(now);
+    this.stage.afterFrame = () => this.updateTransport();
+    this.stage.attachControls({
+      onHover: (x, y) => {
+        this.pointer = { x, y };
+        const id = this.match ? this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height) : null;
+        if (id !== this.units.hovered) { this.units.hovered = id; this.stage.invalidate(); }
+        else this.placeLabels();
+      },
+      onLeave: () => {
+        this.pointer = null;
+        if (this.units.hovered !== null) { this.units.hovered = null; this.stage.invalidate(); }
+      },
+      onClick: (x, y) => {
+        if (!this.match) return;
+        this.units.selected = this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height);
+        this.stage.invalidate();
+        this.onChange?.();
+      },
+    });
+    stageHost.addEventListener("pointerdown", () => scene.focus({ preventScroll: true }));
+
+    play.onclick = () => this.togglePlay();
+    speed.onclick = () => {
+      this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length];
+      this.updateTransport();
+    };
+    seek.oninput = () => this.seek(Number(seek.value));
+    const keys = (e: KeyboardEvent) => {
+      if (!this.match || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement;
+      if (options.globalKeys ? target.closest("input:not(.rv-seek),select,textarea,button,[contenteditable]") : !this.root.contains(target)) return;
+      if (target.closest("button") && e.code === "Space") return;
+      if (e.code === "Space") { e.preventDefault(); this.togglePlay(); }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); this.seek(this.t + (e.key === "ArrowRight" ? 5 : -5)); }
+    };
+    const keyTarget: HTMLElement | Window = options.globalKeys ? window : this.root;
+    keyTarget.addEventListener("keydown", keys as EventListener);
+    this.disposers.push(() => keyTarget.removeEventListener("keydown", keys as EventListener));
+
+    this.applyTheme();
+    this.showEmpty();
+  }
+
+  // ---------------------------------------------------------------- 载入
+
+  get scene(): ReplayScene | null { return this.match?.scene ?? null; }
+  get time() { return this.t; }
+  get observer() { return this.observerId; }
+  get isPlaying() { return this.playing; }
+
+  /** 载入一场对局。observer 为观察者的玩家编号，缺省或不在名单里时取第一名玩家。 */
+  async load(file: SceneFile, observer: number | null = null) {
+    const token = ++this.loadToken;
+    this.setPlaying(false);
+    this.setStatus("正在载入对局…");
+    let scene: ReplayScene;
+    try {
+      scene = prepareScene(file);
+    } catch (error) {
+      this.setStatus("");
+      throw error;
+    }
+    let map: ReplayMap | null = null, failure = "";
+    try {
+      map = await this.loadMap(scene);
+    } catch (error) {
+      failure = (error as Error).message;
+    }
+    if (token !== this.loadToken) {
+      if (map && map !== this.map) map.terrain.dispose();
+      return;
+    }
+    this.useTerrain(map, scene);
+    if (map && !scene.zones.length) scene.zones = matchZones(map.info, scene.control, scene.zoneCount);
+    this.match = new MatchPlayback(scene, { units: this.units, trails: this.trails, projectiles: this.projectiles, effects: this.effects, zones: this.zones, terrain: this.terrain! });
+    this.observerId = scene.players.some(p => p.id === observer) ? observer : scene.players[0]?.id ?? null;
+    this.units.selected = null;
+    this.units.hovered = null;
+    this.zones.build(scene.zones.map(z => ({ id: z.uid, name: z.name, outline: z.outline })), this.terrain!.height);
+    this.buildZoneLabels();
+    this.t = 0;
+    this.el.seek.max = String(scene.duration);
+    this.el.end.textContent = `/ ${clock(scene.duration)}`;
+    this.el.kicker.textContent = `对局 #${scene.match}`;
+    this.el.title.textContent = scene.mapName || scene.map || "未知地图";
+    this.el.note.textContent = `${scene.players.length} 名玩家 · ${scene.units.length} 个单位 · ${clock(scene.duration)}`;
+    this.el.empty.hidden = true;
+    this.root.classList.add("rv-loaded");
+    this.setStatus(map ? "" : failure ? `地图资源载入失败（${failure}），改用平地显示。` : `没有 ${scene.map ?? "这张地图"} 的地图资源，改用平地显示。`);
+    this.applyTheme();
+    this.setView("wide");
+    this.onChange?.();
+  }
+
+  /** 卸下对局，回到空白提示。 */
+  clear(message = this.options.emptyText ?? "") {
+    this.loadToken++;
+    this.setPlaying(false);
+    this.match = null;
+    this.units.selected = this.units.hovered = null;
+    this.zones.clear();
+    this.buildZoneLabels();
+    this.options.emptyText = message;
+    this.showEmpty();
+    this.stage.invalidate();
+    this.onChange?.();
+  }
+
+  private showEmpty() {
+    this.el.empty.textContent = this.options.emptyText ?? "";
+    this.el.empty.hidden = !this.el.empty.textContent;
+    this.root.classList.remove("rv-loaded");
+    this.el.kicker.textContent = "";
+    this.el.title.textContent = "";
+    this.el.note.textContent = "";
+    this.el.end.textContent = "/ 00:00";
+    this.el.seek.max = "0";
+    this.el.pins.replaceChildren();
+    this.el.legend.replaceChildren();
+  }
+
+  setStatus(text: string) { this.el.status.textContent = text; }
+
+  private async loadMap(scene: ReplayScene) {
+    this.mapIndex ??= loadMapIndex(this.options.maps).catch(error => { this.mapIndex = null; throw error; });
+    const entry = findMap(await this.mapIndex, scene.map);
+    if (!entry) return null;
+    if (this.map?.entry.slug === entry.slug) return this.map;
+    return loadReplayMap(this.options.maps, entry, this.units.light, this.theme);
+  }
+
+  /** 换上新地形；没有地图资源时按轨迹范围铺一块平地。 */
+  private useTerrain(map: ReplayMap | null, scene: ReplayScene) {
+    if (map && map === this.map) return;
+    this.terrain?.root.removeFromParent();
+    this.terrain?.dispose();
+    this.map = map;
+    this.terrain = map?.terrain ?? flatTerrain(this.units.light, this.theme, scene);
+    this.terrain.setTheme(this.theme);
+    this.stage.scene.add(this.terrain.root);
+  }
+
+  // ---------------------------------------------------------------- 观察者、图层、主题
+
+  setObserver(id: number) {
+    if (!this.match?.scene.players.some(p => p.id === id)) return;
+    this.observerId = id;
+    this.applyTheme();
+    this.onChange?.();
+  }
+
+  setLayer(key: keyof ViewerLayers, on: boolean) {
+    this.layers[key] = on;
+    this.stage.invalidate();
+  }
+
+  setTheme(theme: ReplayTheme) {
+    this.theme = theme;
+    this.applyTheme();
+  }
+
+  playerName(id: number) {
+    return this.match?.scene.players.find(p => p.id === id)?.name || `玩家 #${id}`;
+  }
+
+  styleOf(id: number) { return this.styles.get(id); }
+
+  private applyTheme() {
+    const theme = this.theme;
+    const players = this.match?.scene.players ?? [];
+    this.styles = assignPlayerStyles(theme, players, this.observerId, this.labels);
+    if (this.observerId !== null) this.match?.setStyles(this.styles, theme, this.observerId);
+    this.stage.setTheme(theme);
+    this.units.setTheme(theme);
+    this.projectiles.setTheme(theme);
+    this.effects.setTheme(theme);
+    this.zones.setTheme(theme);
+    this.terrain?.setTheme(theme);
+    this.root.style.setProperty("--rv-bg", theme.background);
+    this.buildLegend();
+    this.buildPins();
+    this.stage.invalidate();
+  }
+
+  private buildLegend() {
+    const legend = this.el.legend;
+    legend.replaceChildren();
+    if (!this.match) return;
+    const theme = this.theme;
+    for (const role of ["self", "ally", "enemy"] as const) {
+      const group = html("span");
+      let label = "";
+      for (const [id, s] of this.styles) {
+        if (s.role !== role) continue;
+        const dot = html("i");
+        dot.style.background = s.color;
+        dot.title = this.playerName(id);
+        group.append(dot);
+        label = s.label;
+      }
+      if (!label) continue;
+      group.append(label);
+      legend.append(group);
+    }
+    const shot = html("span", "rv-shot");
+    for (const kind of projectileModelKinds) {
+      const dot = html("i");
+      dot.style.background = dot.style.color = theme.projectile[kind];
+      dot.title = unitModel(kind).spec.label;
+      shot.append(dot);
+    }
+    shot.append("导弹 / 航弹 / 间瞄 / 火箭 / 炮弹");
+    legend.append(shot);
+    const zone = html("span", "rv-zone");
+    for (const owner of ["neutral", "alpha", "bravo"] as const) {
+      const box = html("i");
+      box.style.borderColor = theme.objective[owner];
+      zone.append(box);
+    }
+    zone.append("目标区 中立 / 我方 / 对方");
+    legend.append(zone);
+  }
+
+  private buildPins() {
+    const pins = this.el.pins;
+    pins.replaceChildren();
+    if (!this.match) return;
+    const scene = this.match.scene;
+    const pin = (at: number, color: string, title: string, className: string) => {
+      const node = html("i", className);
+      node.style.left = `${at / Math.max(1, scene.duration) * 100}%`;
+      node.style.background = color;
+      node.title = title;
+      pins.append(node);
+    };
+    // 每次击毁一根细线，颜色为被击毁单位的玩家色；线密的地方就是交火最激烈的时段
+    for (const [at, , victim] of scene.deaths) {
+      const u = scene.byId.get(victim);
+      if (u) pin(at, this.styles.get(u.player)?.color ?? this.theme.players.neutral, `${clock(at)} ${u.name}`, "rv-death");
+    }
+    for (const c of scene.control) pin(c.t, this.theme.objective[this.match.zoneOwner(c.zone, c.t)], `${clock(c.t)} 目标区易手`, "rv-capture");
+  }
+
+  // ---------------------------------------------------------------- 播放
+
+  setPlaying(on: boolean) {
+    this.playing = on && this.match !== null;
+    this.lastTick = 0;
+    this.stage.setAnimating(this.playing);
+    this.stage.invalidate();
+  }
+
+  togglePlay() {
+    if (!this.match) return;
+    if (!this.playing && this.t >= this.match.scene.duration) this.t = 0;
+    this.setPlaying(!this.playing);
+  }
+
+  seek(seconds: number) {
+    if (!this.match) return;
+    this.t = Math.min(Math.max(seconds, 0), this.match.scene.duration);
+    this.stage.invalidate();
+  }
+
+  setSpeed(rate: number) {
+    this.speed = rate;
+    this.updateTransport();
+  }
+
+  setView(view: ViewName) {
+    for (const [id, b] of Object.entries(this.el.views)) b.setAttribute("aria-pressed", String(id === view));
+    const terrain = this.terrain;
+    if (!terrain) return;
+    const b = terrain.bounds;
+    this.stage.yaw = -0.36;
+    this.stage.tilt = view === "top" ? Math.PI / 2 - 0.001 : view === "wide" ? 1.02 : 0.82;
+    if (view !== "local" || !this.match) {
+      this.stage.fit(b, terrain.height((b.xmin + b.xmax) / 2, (b.zmin + b.zmax) / 2));
+      return;
+    }
+    // 观察者此刻在场的单位的中心；没有时取地图中心
+    let n = 0;
+    const sum = new Vector3(), p = new Vector3();
+    for (const u of this.match.scene.units) {
+      if (u.player !== this.observerId || this.t < u.born || (u.death !== null && this.t >= u.death) || !sampleTrack(u.track, this.t, p)) continue;
+      sum.add(p);
+      n++;
+    }
+    if (n) sum.divideScalar(n); else sum.set((b.xmin + b.xmax) / 2, 0, (b.zmin + b.zmax) / 2);
+    sum.y = terrain.height(sum.x, sum.z);
+    this.stage.focus.copy(sum);
+    this.stage.span = 1800;
+    this.stage.invalidate();
+  }
+
+  private frame(now: number) {
+    const match = this.match;
+    if (this.playing && this.lastTick && match) {
+      this.t += (now - this.lastTick) / 1000 * this.speed;
+      if (this.t >= match.scene.duration) { this.t = match.scene.duration; this.setPlaying(false); }
+    }
+    this.lastTick = this.playing ? now : 0;
+    const terrain = this.terrain;
+    if (terrain) {
+      const wpp = this.stage.worldPerPixel;
+      const theme = this.theme;
+      this.units.showPads = this.layers.pads;
+      this.units.begin(wpp, now / 1000);
+      this.trails.begin(this.stage.camera, theme.trail.corePx / theme.trail.glowPx);
+      this.projectiles.begin(wpp);
+      this.effects.begin(wpp);
+      terrain.frame(wpp);
+      this.caption = match ? match.draw(this.t, wpp, theme, this.layers) : "";
+      this.units.end();
+      this.trails.end();
+      this.projectiles.end();
+      this.effects.end();
+    }
+    this.placeLabels();
+    this.keepFlickering();
+  }
+
+  /** 林地里的单位暂停时也在闪：静止时按约 15 fps 低频重绘，没有隐蔽单位就不重绘。 */
+  private keepFlickering() {
+    if (this.playing || this.flickerTimer || !this.units.flickering) return;
+    this.flickerTimer = window.setTimeout(() => { this.flickerTimer = 0; this.stage.invalidate(); }, 66);
+  }
+
+  private lastUnitChange = 0;
+  private updateTransport() {
+    const { play, clock: time, seek, speed } = this.el;
+    time.textContent = clock(this.t);
+    if (document.activeElement !== seek) seek.value = String(this.t);
+    const duration = this.match?.scene.duration ?? 0;
+    seek.style.setProperty("--pct", `${duration ? this.t / duration * 100 : 0}%`);
+    play.textContent = this.playing ? "Ⅱ" : "▶";
+    play.setAttribute("aria-label", this.playing ? "暂停" : "播放");
+    play.disabled = !this.match;
+    seek.disabled = !this.match;
+    speed.textContent = `${this.speed}×`;
+    // 选中单位的状态随时间变化：播放时每秒通知侧栏一次
+    if (this.units.selected !== null) {
+      const now = performance.now();
+      if (!this.playing || now - this.lastUnitChange > 1000) { this.lastUnitChange = now; this.onChange?.(); }
+    }
+  }
+
+  // ---------------------------------------------------------------- 标签
+
+  private buildZoneLabels() {
+    for (const tag of this.zoneTags) tag.remove();
+    this.zoneTags = this.zones.entries().map(z => {
+      const tag = html("span", "rv-zone-label", z.name);
+      this.el.labels.prepend(tag);
+      return tag;
+    });
+  }
+
+  /** 固定读数（地图名、机位、图例、字幕）占住的区域：地图标签落在这里时收起，不压在读数上。 */
+  private reservedRects() {
+    const host = this.el.labels.getBoundingClientRect();
+    return [".rv-title", ".rv-views", ".rv-legend", ".rv-caption:not([hidden])"].flatMap(sel => {
+      const node = this.root.querySelector(sel);
+      if (!node) return [];
+      const r = node.getBoundingClientRect();
+      if (!r.width) return [];
+      return [{ left: r.left - host.left - 6, right: r.right - host.left + 6, top: r.top - host.top - 6, bottom: r.bottom - host.top + 6 }];
+    });
+  }
+
+  private placeLabels() {
+    const screen = { x: 0, y: 0 };
+    const reserved = this.reservedRects();
+    this.zones.entries().forEach((z, i) => {
+      const tag = this.zoneTags[i];
+      if (!tag) return;
+      const p = this.stage.toScreen(z.anchor, screen);
+      const w = tag.offsetWidth / 2 + 2, h = 8;
+      tag.hidden = !p || reserved.some(r => p.x + w > r.left && p.x - w < r.right && p.y + h > r.top && p.y - h < r.bottom);
+      if (tag.hidden || !p) return;
+      tag.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`;
+      tag.style.color = this.theme.objective[z.owner];
+    });
+    const hover = this.el.hover;
+    hover.hidden = true;
+    const id = this.units.hovered;
+    if (this.pointer && id !== null && id !== this.units.selected) {
+      const card = this.unitCard(id);
+      if (card) {
+        hover.replaceChildren(Object.assign(html("b"), { textContent: card.name }), ` ${card.owner?.label ?? ""} · ${card.playerName} · ${card.status}`);
+        hover.style.setProperty("--rv-tag", card.owner?.color ?? this.theme.players.neutral);
+        hover.hidden = false;
+        const x = Math.min(this.pointer.x + 14, this.stage.width - hover.offsetWidth - 4);
+        const y = Math.max(4, this.pointer.y - hover.offsetHeight - 12);
+        hover.style.transform = `translate(${x}px, ${y}px)`;
+      }
+    }
+    const cap = this.el.caption;
+    cap.hidden = !this.caption;
+    cap.textContent = this.caption;
+  }
+
+  // ---------------------------------------------------------------- 选中单位
+
+  get selected() { return this.units.selected; }
+
+  select(id: number | null) {
+    this.units.selected = id;
+    this.stage.invalidate();
+    this.onChange?.();
+  }
+
+  unitCard(id: number | null): UnitCard | null {
+    const match = this.match;
+    const u = id === null ? undefined : match?.scene.byId.get(id);
+    if (!match || !u) return null;
+    return {
+      id: u.id,
+      name: u.name,
+      kind: unitModel(u.model).spec.label,
+      player: u.player,
+      playerName: this.playerName(u.player),
+      owner: this.styles.get(u.player),
+      status: match.status(u.id, this.t),
+    };
+  }
+
+  // ---------------------------------------------------------------- 释放
+
+  dispose() {
+    this.loadToken++;
+    window.clearTimeout(this.flickerTimer);
+    for (const d of this.disposers) d();
+    this.stage.onFrame = this.stage.afterFrame = null;
+    this.terrain?.dispose();
+    this.zones.clear();
+    this.stage.scene.traverse(o => {
+      if (!(o instanceof Mesh)) return;
+      o.geometry.dispose();
+      for (const m of ([] as Material[]).concat(o.material)) m.dispose();
+    });
+    this.stage.dispose();
+    this.root.remove();
+  }
+}
+
+/** 没有地图资源时的平地：按单位轨迹的范围外扩 500 米，底图是一张纯色纹理。 */
+function flatTerrain(light: UnitLayer["light"], theme: ReplayTheme, scene: ReplayScene) {
+  let xmin = Infinity, xmax = -Infinity, zmin = Infinity, zmax = -Infinity;
+  for (const u of scene.units) {
+    for (let i = 0; i < u.track.length; i += 4) {
+      const x = u.track[i + 1], z = u.track[i + 3];
+      if (x < xmin) xmin = x; if (x > xmax) xmax = x;
+      if (z < zmin) zmin = z; if (z > zmax) zmax = z;
+    }
+  }
+  if (!Number.isFinite(xmin)) { xmin = zmin = 0; xmax = zmax = 6000; }
+  const pad = 500;
+  const map = new DataTexture(new Uint8Array([96, 104, 100, 255]), 1, 1, RGBAFormat);
+  map.colorSpace = SRGBColorSpace;
+  map.needsUpdate = true;
+  return heightfieldTerrain(light, theme, {
+    bounds: { xmin: xmin - pad, xmax: xmax + pad, zmin: zmin - pad, zmax: zmax + pad },
+    segments: 1, heightAt: () => 0, map, buildings: [],
+  });
+}
+

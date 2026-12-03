@@ -1,6 +1,6 @@
 # 开发指南
 
-状态：生效 · 更新：2026-11-21
+状态：生效 · 更新：2026-12-03
 
 本文说明如何在本机构建、测试和运行 BAX。分支与提交约定见 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
 
@@ -88,7 +88,38 @@ npx vite                          # 然后打开下面的地址
 # http://localhost:1420/dev/overlay.html           悬浮窗（加 ?locked 看锁定状态，?collapsed 看收起状态）
 # http://localhost:1420/dev/main.html?tab=reminders 主窗口，tab 可为 match、history、players、reminders、settings
 # http://localhost:1420/dev/main.html?tab=history&match=8999927 战后分析（虚构战报）
+# http://localhost:1420/dev/replay.html            回放画面与单位模型，见下
 ```
+
+`dev/replay.html` 只预览回放渲染器（[回放画面](../reference/replay-visuals.md)），不接 `mockIPC`。地址参数：`?tab=models` 打开单位与射弹图鉴；`?scenario=lineup` 或 `stress` 换场景；`?theme=thermal` 换主题；`?t=42&paused` 停在第 42 秒；`?map=airbase` 读取本机 `.local/replay-maps/airbase/` 的导出地形，没有这份文件时退回程序地形。补充单位模型或建筑模型的流程和要准备的信息见[回放建模指南](replay-modeling.md)。
+
+「实际对局」场景（`?match=<比赛号>`，可加 `&observer=<玩家 ID>` 换观察者）读取本机 `.local/replay-scenes/` 里导出的一场真实对局。这些文件含真实玩家名，只放在 `.local/`。用命令行工具导出，整理规则与应用里相同（`bax-engine` 的 `replay_scene`）：
+
+```powershell
+.\target\debug\bax.exe replay-scene <回放.zip>              # 默认写到 .local/replay-scenes/，并登记进其中的 index.json
+```
+
+地图从 `public/replay-maps/` 读取，`?map=<目录名>` 只看地图（如 `?map=airbase`）。
+
+主窗口预览也能看嵌在比赛记录里的回放：`/dev/main.html?tab=history&localReplay` 用虚构对局（`src/dev/replay-demo-scene.ts`），再加 `&replayScene=<比赛号>` 改读 `.local/replay-scenes/` 里导出的那一场。
+
+### 回放的地图资源与数据表
+
+`public/replay-maps/` 和 `crates/bax-engine/src/replay-tables.json` 都是生成的，随代码入库。游戏更新了地图或单位时重新生成：
+
+```powershell
+$python = '.local/replay-map-env/Scripts/python.exe'   # 依赖见 tools/replay-maps/requirements.txt
+$game = 'C:\Program Files (x86)\Steam\steamapps\common\broken_arrow'
+& $python tools/replay-maps/export_maps.py --game $game --ba-units <BA-Units 目录> --out .local/replay-maps   # 底图、目标区、开局布局
+& $python tools/replay-maps/export_terrain.py --game $game --out .local/replay-maps   # 地表分类与高度网格
+& $python tools/replay-maps/export_airbase.py --game $game --out .local/replay-maps   # Airbase 的三维地形与建筑
+& $python tools/replay-maps/pack_maps.py                                              # 打包成 public/replay-maps/
+node scripts/import-replay-tables.mjs <BA-Units 的 output 目录>                       # 单位与弹药表
+```
+
+导出前确认游戏没有在运行。打包结果约 15 MB，进安装包；每张图的内容见[回放场景一致性实测](../validation/replay-scene-parity.md#地图资源包)。
+
+独立查看器 [BA-Replay](https://github.com/JohnJinHM/BA-Replay) 用同一份渲染器、地图和数据表。改完 `src/replay/`、`public/replay-maps/` 或数据表，并在这里验过之后，到 BA-Replay 里运行 `npm run sync` 同步过去（ADR-0019）。
 
 这些页面不进发布包。改了快照结构时，`npm run typecheck` 会检查虚构快照是否还对得上。
 
@@ -111,6 +142,7 @@ npx vite                          # 然后打开下面的地址
 | `bax reports [--limit N]` | 最近比赛的战报获取情况：比赛结束后多久取到、试了几次、还在等的下一次时刻（验证 3）；只读，不升级长期库 |
 | `bax diag path` | 显示诊断日志目录和其中的文件 |
 | `bax diag export [--runs N] [--out 文件]` | 导出最近 N 次运行（默认 2）的诊断包，玩家 ID、比赛 ID 和用户名已替换 |
+| `bax replay-scene <回放.zip> [--out 目录]` | 把一场回放整理成回放查看器的场景 JSON（默认 `.local/replay-scenes/`），并登记进目录里的 `index.json`；输出含真实玩家名 |
 
 全局参数 `--data-dir` 指定数据目录；不指定时使用环境变量 `BAX_DATA_DIR`，再不指定则是 `%LOCALAPPDATA%\BAX`，与桌面应用相同。试验时建议指向一个临时目录，免得把试验数据混进日常使用的数据：
 

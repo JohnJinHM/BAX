@@ -9,6 +9,7 @@ import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import { playerAverages, preferenceAxes } from "../shared/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
+import { demoSceneFile } from "./replay-demo-scene";
 
 /** 预览页控制按钮使用虚构快照模拟阶段变化，不进入正式构建。 */
 export function previewOverlayStage(stage: "waitingRoom" | "loading" | "deployment" | "battle" | "ended" | "exited") {
@@ -443,6 +444,20 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "has_match_replay": {
         const { id } = args as { id: number };
         return replayFiles.has(id) || params.has("localReplay") && !!fixtureReport(id);
+      }
+      case "replay_scene": {
+        // ?replayScene=<比赛编号> 读本机 .local/replay-scenes 里 bax replay-scene 导出的真实对局，否则用虚构场景
+        const { id } = args as { id: number };
+        const real = params.get("replayScene");
+        if (real) {
+          return fetch(`/.local/replay-scenes/${Number(real)}.json`).then(async r => {
+            if (!r.ok) throw new Error(`没有 .local/replay-scenes/${real}.json`);
+            return { ...await r.json(), match: id };
+          });
+        }
+        const players = fixtureReport(id)?.analysis?.players ?? [];
+        if (!players.length) return null;
+        return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? `玩家 #${p.id}`, team: p.team === "bravo" ? "bravo" : "alpha" })));
       }
       case "match_destructions":
       case "match_replay":

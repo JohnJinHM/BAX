@@ -1,6 +1,6 @@
 # BAX
 
-《Broken Arrow／断箭》对局辅助工具。0.1（对局识别与玩家查询）已发布；0.2（Tauri 桌面应用、悬浮窗、计时提醒）开发完成，等待实机验收；0.3（玩家档案、备注、在应用里导入历史日志）与 0.4（战后归档与战后分析图表）开发完成。下一阶段是多场风格统计与皮肤。
+《Broken Arrow／断箭》对局辅助工具。0.1（对局识别与玩家查询）已发布；0.2（Tauri 桌面应用、悬浮窗、计时提醒）开发完成，等待实机验收；0.3（玩家档案、备注、在应用里导入历史日志）与 0.4（战后归档与战后分析图表）开发完成。比赛记录里的对局回放已接入，同一个查看器另有独立网页 BA-Replay（ADR-0019）。下一阶段是多场风格统计与皮肤。
 
 ## 先读这些
 
@@ -23,11 +23,12 @@ npm run bindings                         # 改了给界面用的 Rust 类型后�
 pwsh -File scripts/build.ps1 -Mode Dev # 独立 Debug EXE；另有 Portable / Installer
 ```
 
-界面可以不开桌面应用预览：`npx vite` 后打开 `/dev/overlay.html` 或 `/dev/main.html?tab=…`（虚构数据）。
+界面可以不开桌面应用预览：`npx vite` 后打开 `/dev/overlay.html`、`/dev/main.html?tab=…` 或回放画面 `/dev/replay.html`（虚构数据；`?match=` 读本机 `.local/` 导出的真实对局，见开发指南）。
 
 ## 必须遵守
 
 - 不实现作弊、小号或异常行为的判定，也不移植原型 `elo_cheat_check.py` 的检测规则（ADR-0002）。
+- `src/replay/` 同时是独立查看器 BA-Replay 的上游：除兵种类型外不引用 BAX 的其他前端代码；改完在这里验过，再到 BA-Replay 运行 `npm run sync`。回放解码在 `replay_scene.rs` 和 BA-Replay 的 `src/import/` 各有一份，改规则时两边一起改。
 - 依赖方向：`bax-core` 不做 IO、不读时钟；`bax-gamelog`、`bax-batrace`、`bax-store` 只依赖 `bax-core`；`bax-engine` 依赖这四个库；`src-tauri` 和 `tools/` 依赖引擎。基础库不依赖 Tauri（ADR-0003）。
 - 业务状态只在 Rust 一侧维护，前端不保存权威副本（ADR-0004）。`src/shared/bindings` 是生成的，不手改。
 - `unsafe` 只允许出现在 `src-tauri/src/win32.rs`；其余成员继承 workspace 的 `unsafe_code = "forbid"`。

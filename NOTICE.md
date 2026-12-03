@@ -31,6 +31,17 @@ BAX 自身采用 MIT 许可（见 [LICENSE](LICENSE)）。BAX 中移植自原型
 | `crates/bax-engine/src/session.rs`、`config.rs` | `EloService`、`_warm`、`_fill_levels`，常量 `WORKERS`、`INFO_TIMEOUT` | 5 路并发、单人请求 8 秒超时、旧资料兜底、换局后丢弃旧结果、12 秒与 24 秒后重试 |
 | `src-tauri/src/snap.rs`、`overlay.rs` | `_drag_end`、`_snap`、`_apply_dock`、`_work_area`，常量 `SNAP_PX` | 拖动松手后离工作区边缘 18 像素内贴边，改变大小时重新贴边；改为各条边分别判断，按显示器工作区与物理像素计算 |
 
+## BriefingAtlas-Replay 设计预览
+
+回放渲染器的几处写法参考本项目自己的回放设计稿 BriefingAtlas-Replay（本机设计目录，未入库）中 `preview/src/` 下的 three.js 预览，改写后放进 `src/replay/`；回放解码脚本先移植成 Python 导出工具，再改写成引擎里的 Rust 模块。独立查看器 BA-Replay 复制了 `src/replay/`，并把 Rust 模块移植成 TypeScript，在它自己的 NOTICE.md 里登记。
+
+| BAX 文件 | 设计预览来源 | 说明 |
+|---|---|---|
+| `src/replay/trails.ts` | `tracks.js` | 轨迹截面的亮芯加柔光；改为四顶点加索引的四边形，所有轨迹一次绘制 |
+| `src/replay/effects.ts` | `fire-flashes.js`、`effects.js` | 开火星芒与击毁圆环的片元写法；改为由事件时间直接求值，并改成实例化绘制 |
+| `src/replay/objectives.ts` | `terrain.js`（`objectiveRim`） | 目标区亮边的几何；颜色改为 uniform，换归属不重建网格 |
+| `crates/bax-engine/src/replay_scene.rs` | `replay_wire.py`、`full_match.py` | 回放格式 1 的记录解码与整场整理；经 Python 导出工具（已删除）改写为 Rust，补上开火记录、弹药分类、目标区占领、搭载时段和逐场时钟对齐 |
+
 ## Inter 字体
 
 “断箭”皮肤的英文字体 Inter 来自 npm 包 `@fontsource-variable/inter`（5.3.0），woff2 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
@@ -72,6 +83,14 @@ SOFTWARE.
 ## IBM Plex Mono 字体
 
 “轨道”皮肤的等宽字体 IBM Plex Mono 来自 npm 包 `@fontsource/ibm-plex-mono`（5.3.0），引入 400、500 两个字重，woff2 与 woff 文件随前端打包进应用。字体采用 SIL Open Font License 1.1，版权声明为 `Copyright 2017 IBM Corp. All rights reserved.`；许可全文见该包的 `LICENSE`，也可在 https://openfontlicense.org 查阅。字体不属于 BAX 的 MIT 许可范围。
+
+## 回放地图资源
+
+`public/replay-maps/` 由 `tools/replay-maps/` 的脚本从本机游戏安装导出并打包：地图底图（`minimap.jpg`）、地形高度网格与地表分类（`terrain-heights.bin`、`terrain-classes.png`）、目标区轮廓与开局布局（`map.json`），以及 Airbase 的低多边形地形、建筑与地物（`terrain.glb`）。这些内容取自游戏文件，权利归原权利人所有，不属于 BAX 的 MIT 许可范围。
+
+## 回放单位与弹药表
+
+`crates/bax-engine/src/replay-tables.json` 由 BA-Units 的游戏 1.3.0 导出表（Units、Ammunitions）生成，更新命令为 `node scripts/import-replay-tables.mjs`。表里的英文名称与数值取自游戏数据，权利归原权利人所有。
 
 ## 战报改型目录
 

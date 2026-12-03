@@ -1,0 +1,66 @@
+<script setup lang="ts">
+// 比赛记录页里的对局回放：Rust 一侧把本机回放整理成场景（bax-engine replay_scene），这里交给回放查看器播放。
+// 查看器和 three.js 较大，由 ReportView 按需加载。没有侧栏：观察者固定为本场的视角玩家，图层全开。
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+import { ReplayViewer } from "../replay/viewer";
+import { commands, errorText } from "../shared/engine";
+
+const props = defineProps<{ matchId: number; observer: number | null }>();
+
+const host = ref<HTMLDivElement | null>(null);
+const error = ref("");
+let viewer: ReplayViewer | null = null;
+let revision = 0;
+
+async function load() {
+  if (!viewer) return;
+  const request = ++revision;
+  error.value = "";
+  viewer.clear("正在整理回放…");
+  try {
+    const scene = await commands.replayScene(props.matchId);
+    if (request !== revision || !viewer) return;
+    if (!scene) {
+      viewer.clear("本机未找到本场回放。");
+      return;
+    }
+    await viewer.load(scene, props.observer);
+  } catch (e) {
+    if (request !== revision || !viewer) return;
+    error.value = errorText(e);
+    viewer.clear("回放无法播放。");
+  }
+}
+
+onMounted(() => {
+  viewer = new ReplayViewer(host.value!, { maps: `${import.meta.env.BASE_URL}replay-maps/` });
+  void load();
+});
+onBeforeUnmount(() => {
+  revision++;
+  viewer?.dispose();
+  viewer = null;
+});
+watch(() => props.matchId, () => void load());
+watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); });
+</script>
+
+<template>
+  <div class="match-replay">
+    <div ref="host" class="viewer" />
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p class="hint">左键拖动旋转，中键或右键拖动平移，滚轮缩放；点选单位查看状态。点一下画面后，空格播放暂停，← → 前后五秒。</p>
+  </div>
+</template>
+
+<style scoped>
+.match-replay { margin-top: 10px; }
+.viewer {
+  height: clamp(380px, 60vh, 660px);
+  border-radius: var(--bax-radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--bax-border);
+}
+.match-replay p { margin: 6px 0 0; }
+</style>

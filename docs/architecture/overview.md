@@ -69,9 +69,9 @@ flowchart TB
 | `bax-gamelog` | 发现 Steam 库与日志目录；增量读取（半行、UTF-8 边界、截断、新文件切换）；把日志行解析为事件；区分补读与实时 | 不维护对局状态，不解释事件的业务含义 |
 | `bax-batrace` | 多源 HTTP 客户端；字段转换与兼容模型；请求缓存、并发去重、限流／故障暂停及状态检查 | 不写数据库，不决定业务刷新与战报重试时间表 |
 | `bax-store` | SQLite 连接、迁移和读写；长期库与缓存库；玩家查找、同场记录与备注；战报归档与待获取队列 | 不发起网络请求，不读时钟 |
-| `bax-engine` | 日志线程；对局会话（唯一写入当前比赛状态的任务）；刷新策略与请求调度；状态快照；历史日志导入；战后归档；诊断日志的装配、写入与导出 | 不依赖 Tauri，不涉及窗口 |
+| `bax-engine` | 日志线程；对局会话（唯一写入当前比赛状态的任务）；刷新策略与请求调度；状态快照；历史日志导入；战后归档；回放的获取与场景整理；诊断日志的装配、写入与导出 | 不依赖 Tauri，不涉及窗口 |
 | `bax-app` | Tauri 外壳；把引擎的快照转给窗口、把窗口的命令转给引擎；窗口、托盘、快捷键；必要的 Win32 补充 | 不实现解析、刷新和统计规则 |
-| `bax-cli` | 无界面运行引擎；日志回放与导入；接口探测；用真实数据检查模型 | 不是面向使用者的程序 |
+| `bax-cli` | 无界面运行引擎；日志回放与导入；接口探测；用真实数据检查模型；导出回放场景 | 不是面向使用者的程序 |
 | 前端 | Overlay 与主窗口的展示、交互和主题 | 不保存业务状态的权威副本，不直接访问网络或文件 |
 
 依赖方向是单向的：`bax-core` 不依赖其他成员；`bax-gamelog`、`bax-batrace`、`bax-store` 只依赖 `bax-core`，彼此之间不依赖；`bax-engine` 依赖这四个库；`bax-app` 和 `bax-cli` 依赖引擎。原型里 `Overlay` 一个类同时调度界面、查询和检测，这里用编译单元把这几件事隔开。拆分理由与备选方案见 [ADR-0003](../adr/0003-workspace-layout.md)。
@@ -89,15 +89,19 @@ BAX/
 │   ├── bax-store/          SQLite 存储
 │   └── bax-engine/         后台运行时
 ├── tools/
-│   └── bax-cli/            开发与验证命令行，可执行文件名 bax
+│   ├── bax-cli/            开发与验证命令行，可执行文件名 bax
+│   └── replay-maps/        Python 脚本：从游戏安装导出地图、地表分类、高度网格和体块建筑与大型地物（输出在 .local/），再打包成 public/replay-maps/
 ├── src-tauri/              bax-app：Tauri 外壳，可执行文件名 bax-app
 ├── src/                    前端（Vue 3＋TypeScript，见 ADR-0006）
 │   ├── overlay/            悬浮窗页面，入口 overlay.html
 │   ├── main/               主窗口页面，入口 index.html
+│   ├── replay/             回放渲染器与查看器（three.js），不依赖 Vue 与 Tauri（ADR-0018、ADR-0019）；独立查看器 BA-Replay 从这里同步
 │   └── shared/             快照订阅与命令、格式化、界面设置、主题变量
 │       ├── skins/          内置皮肤，每个皮肤一组 CSS 变量（ADR-0014）
 │       └── bindings/       由 Rust 类型生成的 TypeScript 类型，不手改
+├── public/replay-maps/     回放的地图资源包（pack_maps.py 生成，游戏素材，见 NOTICE.md）
 ├── package.json、vite.config.ts、index.html、overlay.html
+├── dev/                    界面预览页，用虚构数据，不进发布包；回放预览另可读 .local/ 里导出的真实对局
 ├── fixtures/               虚构的日志与接口样本，按原始字节保存
 ├── docs/                   文档，见 docs/README.md
 └── .local/                 本机原始数据，不入库

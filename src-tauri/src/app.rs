@@ -141,6 +141,7 @@ pub fn run() {
             commands::has_match_replay,
             commands::import_replay,
             commands::download_replay,
+            commands::replay_scene,
             commands::locate_match_file,
             commands::open_match_report_file,
             commands::reveal_file_location,

@@ -9,6 +9,7 @@ import type { ImportSummary } from "./bindings/ImportSummary";
 import type { MatchReportView } from "./bindings/MatchReportView";
 import type { MatchDestructions } from "./bindings/MatchDestructions";
 import type { MatchReplay } from "./bindings/MatchReplay";
+import type { ReplaySceneFile } from "./bindings/ReplaySceneFile";
 import type { PlayerDetail } from "./bindings/PlayerDetail";
 import type { PlayerHit } from "./bindings/PlayerHit";
 import type { PlayerSearchResponse } from "./bindings/PlayerSearchResponse";
@@ -150,6 +151,8 @@ export const commands = {
   matchDestructions: (id: number) => invoke<MatchDestructions | null>("match_destructions", { id }),
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
   hasMatchReplay: (id: number) => invoke<boolean>("has_match_replay", { id }),
+  /** 本场回放整理成的场景，供回放查看器播放；本机没有回放时为 null。 */
+  replayScene: (id: number) => invoke<ReplaySceneFile | null>("replay_scene", { id }),
   importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id }).then(replayArchived),
   downloadReplay: (id: number) => invoke<MatchReplay>("download_replay", { id }).then(replayArchived),
   locateMatchFile: (id: number) => invoke<{ kind: "gameLog" | "report"; path: string }>("locate_match_file", { id }),

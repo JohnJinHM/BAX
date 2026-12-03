@@ -19,8 +19,10 @@
 | [guides/development.md](guides/development.md) | 开发环境、构建、测试与命令行工具 | 怎么在本机把项目跑起来 |
 | [guides/packaging.md](guides/packaging.md) | Windows 安装包与便携版 | 怎么一键编译打包 |
 | [guides/releases.md](guides/releases.md) | GitHub 签名更新与草稿发布 | 怎么发布可自动更新的版本 |
+| [guides/replay-modeling.md](guides/replay-modeling.md) | 回放的单位模型与建筑、大型地物模型：规则、步骤、要准备的信息，以及待实施的其他地图和手工模型 | 要补一个模型，该怎么做、提供什么 |
 | [reference/player-specializations.md](reference/player-specializations.md) | 常用专精试运行口径 | 专精倾向如何计算 |
 | [reference/replay-format.md](reference/replay-format.md) | 录像解包速查 | 如何读 ZIP、击毁明细与单位轨迹 |
+| [reference/replay-visuals.md](reference/replay-visuals.md) | 回放画面：配色、图层、全息体兵种模型、林地与驻守、体块建筑与大型地物、单位位置插值、射弹、轨迹与战斗反馈、开销 | 回放画面怎么画，新增兵种要做什么 |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 分支、提交、版本与发布约定 | 怎么提交改动 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 变更日志 | 每个版本变了什么 |
 | [../NOTICE.md](../NOTICE.md) | 原型、素材与字体的来源与许可声明 | 复用了谁的代码和素材 |

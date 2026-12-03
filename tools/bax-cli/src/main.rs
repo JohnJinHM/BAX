@@ -7,6 +7,7 @@ mod api;
 mod diag;
 mod logs;
 mod pregame;
+mod replay;
 mod reports;
 mod run;
 
@@ -59,6 +60,15 @@ enum Command {
     Diag {
         #[command(subcommand)]
         command: DiagCommand,
+    },
+    /// 把一份回放压缩包整理成回放场景 JSON（与应用里比赛记录页播放的相同），供 dev/replay.html 预览。
+    /// 输出含玩家名，只放 .local/
+    ReplayScene {
+        /// 回放文件（*.replay.zip）
+        archive: PathBuf,
+        /// 输出目录，同时更新其中的 index.json
+        #[arg(long, default_value = ".local/replay-scenes")]
+        out: PathBuf,
     },
 }
 
@@ -195,5 +205,6 @@ fn main() -> Result<()> {
             DiagCommand::Path => diag::path(&data_dir()?),
             DiagCommand::Export { runs, out } => diag::export(&data_dir()?, runs, out),
         },
+        Command::ReplayScene { archive, out } => replay::scene(&archive, &out),
     }
 }

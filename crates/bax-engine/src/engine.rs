@@ -792,6 +792,22 @@ impl Engine {
         .map_err(|e| e.to_string())?
     }
 
+    /// 本场回放整理成的场景，供比赛记录页播放；本机没有回放时为 `None`。
+    pub async fn replay_scene(
+        &self,
+        id: MatchId,
+    ) -> Result<Option<crate::replay_scene::ReplaySceneFile>, String> {
+        let cache = self.store_path.with_file_name("replays");
+        tokio::task::spawn_blocking(move || {
+            let found = crate::replay::local(&cache, crate::replay::game_dir().as_deref(), id)?;
+            found
+                .map(|replay| crate::replay_scene::build(&replay.path, id))
+                .transpose()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
     pub async fn import_replay(
         &self,
         id: MatchId,

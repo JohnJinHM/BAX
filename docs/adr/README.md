@@ -23,6 +23,8 @@
 | [0015](0015-primary-source-with-batrace-fallback.md) | 游戏数据源优先，BATrace 补充与回退 | 回退策略被 ADR-0016 取代 | 2026-11-21 |
 | [0016](0016-player-labels-and-stb-history.md) | 玩家标签与 STB 历史战报 | 已采纳 | 2026-11-26 |
 | [0017](0017-anonymous-opening.md) | 匿名开局与统一 Windows 构建 | 已采纳 | 2026-12-01 |
+| [0018](0018-replay-renderer.md) | 对局回放用 three.js 渲染，每个兵种一个实例化的低多边形模型 | 已采纳 | 2026-12-02 |
+| [0019](0019-replay-in-app-and-ba-replay.md) | 回放场景由引擎整理，查看器同时用于比赛记录和独立的 BA-Replay | 已采纳 | 2026-12-03 |
 
 ## 什么时候写
 

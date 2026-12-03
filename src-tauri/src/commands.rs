@@ -460,6 +460,15 @@ pub async fn match_replay(
     state.engine.match_replay(id).await
 }
 
+/// 本场回放整理成的场景（一场 30 分钟的对局约 10 MB JSON）。
+#[tauri::command]
+pub async fn replay_scene(
+    state: State<'_, AppState>,
+    id: MatchId,
+) -> Result<Option<bax_engine::replay_scene::ReplaySceneFile>, String> {
+    state.engine.replay_scene(id).await
+}
+
 #[tauri::command]
 pub async fn has_match_replay(state: State<'_, AppState>, id: MatchId) -> Result<bool, String> {
     Ok(state.engine.has_match_replay(id).await)

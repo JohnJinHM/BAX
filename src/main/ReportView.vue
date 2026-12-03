@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
 import type { EChartsCoreOption } from "echarts/core";
-import { computed, ref, useId, watch } from "vue";
+import { computed, defineAsyncComponent, ref, useId, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
@@ -32,6 +32,8 @@ import { shown } from "../shared/player-display";
 import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { matchModeNames } from "../shared/match-presentation";
 import ReplayUnitList from "./ReplayUnitList.vue";
+// 回放查看器带着 three.js，打开有回放的比赛时才加载
+const MatchReplayView = defineAsyncComponent(() => import("./MatchReplayView.vue"));
 import { replayPlayerName, useMatchReplay } from "./useMatchReplay";
 
 const props = defineProps<{ id: number; perspectiveId?: number; previewMap?: string | null; row?: HistoryRow | null }>();
@@ -400,6 +402,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
       <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
       <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
       <p v-else-if="!replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
+      <MatchReplayView v-if="replay" :key="replay.path" :match-id="replay.matchId" :observer="perspectiveId ?? view?.selfId ?? null" />
       <details v-for="p in extraReplayPlayers" :key="p.id ?? 'unknown'" class="replay-extra">
         <summary>{{ replayPlayerName(p) }} · 单位摧毁明细</summary>
         <ReplayUnitList :units="p.units" :targets="targets" />

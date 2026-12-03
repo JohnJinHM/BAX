@@ -17,8 +17,9 @@ export default defineConfig({
   build: {
     // WebView2 基于 Chromium，可以直接用较新的语法
     target: "chrome110",
-    // 图表库只在主窗口打开战后分析时按需加载，那一块本来就大（ADR-0006）
-    chunkSizeWarningLimit: 700,
+    // 图表库只在主窗口打开战后分析时按需加载，那一块本来就大（ADR-0006）；
+    // 回放查看器带着 three.js，也只在打开有回放的比赛时加载（ADR-0018），压缩后约 200 KB
+    chunkSizeWarningLimit: 800,
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {

@@ -1,0 +1,458 @@
+// 回放共用的着色器。光照写在着色器里（一盏方向光加天光），不用阴影贴图和全屏泛光：
+// 亮边、尾迹和目标区的光晕在各自的材质里画出来，开销固定，文字和细线也不会被泛光糊掉。
+
+import { AdditiveBlending, BackSide, Color, LessEqualDepth, ShaderMaterial, Vector3, type Texture } from "three";
+
+import type { ProjectileKind } from "./models";
+import type { ReplayTheme } from "./theme";
+
+/** 所有受光材质共享的光照参数；换主题时只改这里的值。 */
+export function lightUniforms(theme: ReplayTheme) {
+  return {
+    uLightDir: { value: new Vector3(...theme.light.dir).normalize() },
+    uAmbient: { value: theme.light.ambient },
+    uDiffuse: { value: theme.light.diffuse },
+    uSky: { value: theme.light.sky },
+  };
+}
+export type LightUniforms = ReturnType<typeof lightUniforms>;
+
+export function applyLight(u: LightUniforms, theme: ReplayTheme) {
+  u.uLightDir.value.set(...theme.light.dir).normalize();
+  u.uAmbient.value = theme.light.ambient;
+  u.uDiffuse.value = theme.light.diffuse;
+  u.uSky.value = theme.light.sky;
+}
+
+const lighting = /* glsl */ `
+uniform vec3 uLightDir;
+uniform float uAmbient;
+uniform float uDiffuse;
+uniform float uSky;
+vec3 lit(vec3 base, vec3 n) {
+  float lambert = max(dot(n, uLightDir), 0.0);
+  return base * (uAmbient + uDiffuse * lambert + uSky * (n.y * 0.5 + 0.5));
+}`;
+
+// ---------------------------------------------------------------- 单位：全息模型
+
+const unitVertex = /* glsl */ `
+uniform float uScale;
+attribute float tone;
+attribute float emphasis;
+attribute float fade;
+attribute vec2 cover;
+varying vec3 vNormal;
+varying vec3 vColor;
+varying float vTone;
+varying float vHeight;
+varying float vEmphasis;
+varying float vFade;
+varying vec2 vCover;
+void main() {
+  mat4 model = modelMatrix * instanceMatrix;
+  vNormal = normalize(mat3(model) * normal);
+  vColor = instanceColor;
+  vTone = tone;
+  vHeight = position.y;
+  vEmphasis = emphasis;
+  vFade = fade;
+  vCover = cover;
+  gl_Position = projectionMatrix * viewMatrix * model * vec4(position * uScale, 1.0);
+}`;
+
+const unitFragment = /* glsl */ `
+${lighting}
+uniform float uGrounded;
+uniform vec3 uMuted;
+uniform float uFill;
+uniform float uRim;
+uniform float uScan;
+uniform float uPixelRatio;
+uniform float uTime;
+uniform float uCover;
+uniform float uCoverFlicker;
+varying vec3 vNormal;
+varying vec3 vColor;
+varying float vTone;
+varying float vHeight;
+varying float vEmphasis;
+varying float vFade;
+varying vec2 vCover;
+void main() {
+  vec3 n = normalize(vNormal);
+  // 正交镜头下视线方向处处相同：取视图矩阵的第三行
+  vec3 toCamera = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+  float rim = pow(1.0 - abs(dot(n, toCamera)), 2.0);
+  // 识别部件（导弹、镜筒、货箱、旋翼）提亮，底盘压暗
+  vec3 base = vTone >= 0.0 ? mix(vColor, vec3(1.0), vTone * 0.85) : vColor * (1.0 + vTone);
+  vec3 color = lit(base, n) * 1.2 + base * 0.12 * smoothstep(0.7, 1.0, n.y);
+  // 屏幕空间扫描线，三像素一档；在林地里缓慢上卷
+  float roll = vCover.x * uTime * 4.0 * uPixelRatio;
+  color *= 1.0 - uScan * step(0.5, fract((gl_FragCoord.y + roll) / (3.0 * uPixelRatio)));
+  color += mix(base, vec3(1.0), 0.35) * rim * uRim;
+  // 林地隐蔽：填充降到基线以下并缓慢、不规则地起伏（约 4 秒与 10 秒两个周期叠加），每个单位相位不同；亮边只跟一半
+  float beat = 0.7 * sin(uTime * 1.55 + vCover.y * 37.0) + 0.3 * sin(uTime * 0.63 + vCover.y * 13.0);
+  float hidden = vCover.x * ((1.0 - uCover) + uCoverFlicker * (0.5 + 0.5 * beat));
+  // 淡化（残骸）主要落在填充上，亮边保留大半：像藏在树冠下的轮廓，而不是整体变暗
+  float alpha = (uFill + 0.3 * max(vTone, 0.0)) * vFade * (1.0 - hidden) + 0.55 * rim * uRim * mix(vFade, 1.0, 0.5) * (1.0 - 0.5 * hidden);
+  // 地面单位底部渐隐，像从地面投出来的影像
+  alpha *= mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.14, vHeight)), uGrounded);
+  float grey = dot(color, vec3(0.299, 0.587, 0.114));
+  color = mix(mix(vec3(grey), uMuted, 0.55) * 0.8, color, vEmphasis);
+  alpha *= mix(0.5, 1.0, vEmphasis);
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
+  #include <colorspace_fragment>
+}`;
+
+export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded: boolean, pixelRatio: number, time: { value: number }) {
+  const scale = { value: 1 };
+  const cover = { value: theme.unit.cover }, flicker = { value: theme.unit.coverFlicker };
+  const muted = { value: new Color(theme.unit.muted) };
+  const fill = { value: theme.unit.fill }, rim = { value: theme.unit.rim }, scan = { value: theme.unit.scan };
+  // 先只写深度，再按深度相等着色：半透明模型只显示最前面的一层面，不会透出自身背面和内部的杂乱交线
+  const depth = new ShaderMaterial({
+    uniforms: { uScale: scale },
+    vertexShader: unitVertex,
+    fragmentShader: "void main() { gl_FragColor = vec4(0.0); }",
+    colorWrite: false,
+    transparent: true,
+  });
+  const body = new ShaderMaterial({
+    uniforms: { ...light, uScale: scale, uGrounded: { value: grounded ? 1 : 0 }, uMuted: muted, uFill: fill, uRim: rim, uScan: scan, uPixelRatio: { value: pixelRatio }, uTime: time, uCover: cover, uCoverFlicker: flicker },
+    vertexShader: unitVertex,
+    fragmentShader: unitFragment,
+    transparent: true,
+    depthWrite: false,
+    depthFunc: LessEqualDepth,
+  });
+  return {
+    depth,
+    body,
+    /** 每帧按视距更新模型缩放。 */
+    setScale(modelScale: number) { scale.value = modelScale; },
+    setTheme(t: ReplayTheme) {
+      muted.value.set(t.unit.muted);
+      fill.value = t.unit.fill; rim.value = t.unit.rim; scan.value = t.unit.scan;
+      cover.value = t.unit.cover; flicker.value = t.unit.coverFlicker;
+    },
+  };
+}
+
+// ---------------------------------------------------------------- 射弹
+
+/** 射弹不受场景光照：白色弹体，tone 为 1 的弹头或尾焰取种类色并提亮。 */
+export function projectileMaterial(light: LightUniforms, theme: ReplayTheme, kind: Exclude<ProjectileKind, "bullet">) {
+  const scale = { value: 1 };
+  const body = { value: new Color(theme.projectile.body) }, head = { value: new Color(theme.projectile[kind]) };
+  const material = new ShaderMaterial({
+    uniforms: { uLightDir: light.uLightDir, uScale: scale, uBody: body, uHead: head },
+    vertexShader: /* glsl */ `
+      uniform float uScale;
+      attribute float tone;
+      varying vec3 vNormal;
+      varying float vTone;
+      void main() {
+        mat4 model = modelMatrix * instanceMatrix;
+        vNormal = normalize(mat3(model) * normal);
+        vTone = tone;
+        gl_Position = projectionMatrix * viewMatrix * model * vec4(position * uScale, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLightDir;
+      uniform vec3 uBody;
+      uniform vec3 uHead;
+      varying vec3 vNormal;
+      varying float vTone;
+      void main() {
+        float shade = 0.72 + 0.28 * max(dot(normalize(vNormal), uLightDir), 0.0);
+        vec3 color = mix(uBody * shade, uHead * 1.6, clamp(vTone, 0.0, 1.0));
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return {
+    material,
+    setScale(s: number) { scale.value = s; },
+    setTheme(t: ReplayTheme) { body.value.set(t.projectile.body); head.value.set(t.projectile[kind]); },
+  };
+}
+
+// ---------------------------------------------------------------- 建筑
+
+const buildingVertex = /* glsl */ `
+attribute vec4 garrison;
+varying vec3 vNormal;
+varying vec4 vGarrison;
+void main() {
+  mat4 model = modelMatrix;
+  #ifdef USE_INSTANCING
+    model = model * instanceMatrix;
+  #endif
+  vec4 world = model * vec4(position, 1.0);
+  vNormal = normalize(mat3(model) * normal);
+  vGarrison = garrison;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+const buildingFragment = /* glsl */ `
+${lighting}
+uniform vec3 uSide;
+uniform vec3 uRoof;
+uniform float uTint;
+varying vec3 vNormal;
+varying vec4 vGarrison;
+void main() {
+  vec3 n = normalize(vNormal);
+  vec3 base = mix(uSide, uRoof, smoothstep(0.55, 0.9, n.y));
+  vec3 color = lit(base, n);
+  // 有步兵驻守：墙面向玩家色染一层，屋顶更亮，远看也能认出是哪一方占着；亮度与全息单位的填充相当
+  vec3 held = lit(vGarrison.rgb, n) * mix(0.95, 1.25, smoothstep(0.55, 0.9, n.y));
+  color = mix(color, held, vGarrison.a * uTint);
+  gl_FragColor = vec4(color, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+export function buildingMaterial(light: LightUniforms, theme: ReplayTheme) {
+  const m = new ShaderMaterial({
+    uniforms: {
+      ...light,
+      uSide: { value: new Color(theme.buildings.side) },
+      uRoof: { value: new Color(theme.buildings.roof) },
+      uTint: { value: theme.garrison.tint },
+    },
+    vertexShader: buildingVertex,
+    fragmentShader: buildingFragment,
+  });
+  return {
+    material: m,
+    setTheme(t: ReplayTheme) {
+      m.uniforms.uSide.value.set(t.buildings.side);
+      m.uniforms.uRoof.value.set(t.buildings.roof);
+      m.uniforms.uTint.value = t.garrison.tint;
+    },
+  };
+}
+
+/** 驻守建筑的玩家色描边：背面沿轮廓方向按屏幕像素外推（建筑实例有非等比缩放，外推在世界空间里做）。 */
+export function buildingOutlineMaterial() {
+  return new ShaderMaterial({
+    uniforms: { uOutline: { value: 1 } },
+    vertexShader: /* glsl */ `
+      uniform float uOutline;
+      attribute vec3 edge;
+      varying vec3 vColor;
+      void main() {
+        mat4 model = modelMatrix * instanceMatrix;
+        vec4 world = model * vec4(position, 1.0);
+        vec3 dir = transpose(inverse(mat3(model))) * edge;
+        world.xyz += normalize(dir) * length(edge) * uOutline;
+        vColor = instanceColor;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      void main() {
+        gl_FragColor = vec4(vColor * 1.25, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    side: BackSide,
+  });
+}
+
+// ---------------------------------------------------------------- 地形
+
+const terrainVertex = /* glsl */ `
+varying vec3 vWorld;
+varying vec2 vUv;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+const terrainFragment = /* glsl */ `
+uniform vec3 uLightDir;
+uniform sampler2D uMap;
+uniform vec3 uLow;
+uniform vec3 uHigh;
+uniform vec3 uBackground;
+uniform float uGamma;
+uniform float uRelief;
+uniform vec3 uGrid;
+uniform float uGridSpacing;
+uniform vec3 uContour;
+uniform float uContourInterval;
+uniform vec4 uBounds;
+uniform sampler2D uCover;
+uniform float uHasCover;
+uniform vec4 uCoverXform;
+uniform vec3 uForest;
+uniform vec3 uRoad;
+uniform vec3 uWater;
+uniform vec3 uBuilt;
+uniform float uCanopy;
+uniform float uCanopyAlpha;
+uniform float uCanopyWallAlpha;
+varying vec3 vWorld;
+varying vec2 vUv;
+
+float line(float coord, float width) {
+  float d = abs(fract(coord - 0.5) - 0.5) / max(fwidth(coord), 1e-4);
+  return 1.0 - smoothstep(width * 0.5, width * 0.5 + 1.0, d);
+}
+
+vec2 coverUv(vec2 xz) { return vec2(xz.x * uCoverXform.x + uCoverXform.y, xz.y * uCoverXform.z + uCoverXform.w); }
+float forestAt(vec2 xz) { return smoothstep(0.2, 0.6, texture2D(uCover, coverUv(xz)).r); }
+
+void main() {
+  vec3 tex = texture2D(uMap, vUv).rgb;
+  float lum = dot(tex, vec3(0.28, 0.56, 0.16));
+  // 有地表分类时底图只给明暗起伏，地物由分类图画出
+  lum = mix(lum, 0.32 + 0.35 * lum, uHasCover);
+  vec3 color = mix(uLow, uHigh, pow(clamp(lum, 0.0, 1.0), uGamma));
+  if (uHasCover > 0.5) {
+    vec4 cover = texture2D(uCover, coverUv(vWorld.xz));
+    color = mix(color, uWater, cover.b * 0.92);
+    color = mix(color, uBuilt, cover.a * 0.6);
+    color = mix(color, uRoad, cover.g * 0.75);
+    // 林冠是一层高 uCanopy 米的薄板：沿视线从冠顶高度往下找第一处林地。
+    // 冠顶处命中画顶面，更低处命中画朝向镜头的侧壁；俯视时视线垂直，退化成平铺的林地
+    vec3 toCamera = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+    vec2 lean = toCamera.xz / max(toCamera.y, 0.25) * uCanopy;
+    vec2 top = vWorld.xz + lean;
+    float seen = forestAt(top);
+    // 顶面：半透明的林冠色，底图的明暗起伏透得出来；边缘一圈略亮，读得出林子的轮廓
+    float raw = texture2D(uCover, coverUv(top)).r;
+    float rim = seen * (1.0 - smoothstep(0.5, 0.8, raw));
+    vec3 ink = uForest * (1.25 + 0.9 * rim) * seen * uCanopyAlpha;
+    float veil = seen * uCanopyAlpha;
+    // 侧壁：冠顶以下五档，越低越暗，比顶面实一些
+    for (int k = 1; k <= 5; k++) {
+      float h = 1.0 - float(k) / 5.0;
+      float a = forestAt(vWorld.xz + lean * h) * (1.0 - seen);
+      ink += uForest * mix(0.55, 0.95, h) * a * uCanopyWallAlpha;
+      veil += a * uCanopyWallAlpha;
+      seen += a;
+    }
+    color = color * (1.0 - veil) + ink;
+  }
+  // 低多边形地形的每个面按坡向明暗，起伏读得出来
+  vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (n.y < 0.0) n = -n;
+  color *= 1.0 - uRelief * 0.5 + uRelief * 0.65 * max(dot(n, uLightDir), 0.0);
+  // 两级坐标网格：细格在格子小于约 25 像素时淡出，粗格（4 倍间距）一直保留，全图时不会变成方格纸
+  vec2 minor = vWorld.xz / uGridSpacing, major = minor / 4.0;
+  float minorLine = max(line(minor.x, 1.0), line(minor.y, 1.0));
+  float majorLine = max(line(major.x, 1.0), line(major.y, 1.0));
+  float minorFade = 1.0 - smoothstep(0.02, 0.045, fwidth(minor.x));
+  float majorFade = 1.0 - smoothstep(0.03, 0.09, fwidth(major.x));
+  color = mix(color, uGrid, max(minorLine * 0.4 * minorFade, majorLine * 0.45 * mix(0.55, 1.0, majorFade)));
+  float alt = vWorld.y / uContourInterval;
+  float contour = line(alt, 1.0) * smoothstep(0.02, 0.2, fwidth(alt)) * (1.0 - smoothstep(0.6, 1.2, fwidth(alt)));
+  color = mix(color, uContour, contour * 0.5);
+  // 地图四边渐隐到底色，像一张放在桌上的图
+  vec2 size = uBounds.zw - uBounds.xy;
+  vec2 q = min(vWorld.xz - uBounds.xy, uBounds.zw - vWorld.xz) / max(size.x, size.y);
+  float edge = smoothstep(0.0, 0.035, min(q.x, q.y));
+  color = mix(uBackground, color, edge);
+  gl_FragColor = vec4(color, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+export function terrainMaterial(light: LightUniforms, theme: ReplayTheme, map: Texture, bounds: { xmin: number; zmin: number; xmax: number; zmax: number }) {
+  const m = new ShaderMaterial({
+    uniforms: {
+      uLightDir: light.uLightDir,
+      uMap: { value: map },
+      uLow: { value: new Color() },
+      uHigh: { value: new Color() },
+      uBackground: { value: new Color() },
+      uGamma: { value: 1 },
+      uRelief: { value: 0 },
+      uGrid: { value: new Color() },
+      uGridSpacing: { value: 250 },
+      uContour: { value: new Color() },
+      uContourInterval: { value: 15 },
+      uBounds: { value: [bounds.xmin, bounds.zmin, bounds.xmax, bounds.zmax] },
+      uCover: { value: null as Texture | null },
+      uHasCover: { value: 0 },
+      uCoverXform: { value: [0, 0, 0, 0] },
+      uForest: { value: new Color() },
+      uRoad: { value: new Color() },
+      uWater: { value: new Color() },
+      uBuilt: { value: new Color() },
+      uCanopy: { value: 0 },
+      uCanopyAlpha: { value: 0.5 },
+      uCanopyWallAlpha: { value: 0.7 },
+    },
+    vertexShader: terrainVertex,
+    fragmentShader: terrainFragment,
+  });
+  const setTheme = (t: ReplayTheme) => {
+    const u = m.uniforms;
+    u.uLow.value.set(t.terrain.low);
+    u.uHigh.value.set(t.terrain.high);
+    u.uBackground.value.set(t.background);
+    u.uGamma.value = t.terrain.gamma;
+    u.uRelief.value = t.terrain.relief;
+    u.uGrid.value.set(t.terrain.grid);
+    u.uGridSpacing.value = t.terrain.gridSpacing;
+    u.uContour.value.set(t.terrain.contour);
+    u.uContourInterval.value = t.terrain.contourInterval;
+    u.uForest.value.set(t.terrain.forest);
+    u.uRoad.value.set(t.terrain.road);
+    u.uWater.value.set(t.terrain.water);
+    u.uBuilt.value.set(t.terrain.built);
+    u.uCanopy.value = t.terrain.canopy;
+    u.uCanopyAlpha.value = t.terrain.canopyAlpha;
+    u.uCanopyWallAlpha.value = t.terrain.canopyWallAlpha;
+  };
+  setTheme(theme);
+  return {
+    material: m,
+    setTheme,
+    /** 地表分类：texture 的 RGBA 依次为林地、道路、水面、建成区；xform 把世界 x、z 换算成纹理坐标。 */
+    setCover(texture: Texture | null, xform: [number, number, number, number] = [0, 0, 0, 0]) {
+      m.uniforms.uCover.value = texture;
+      m.uniforms.uHasCover.value = texture ? 1 : 0;
+      m.uniforms.uCoverXform.value = xform;
+    },
+  };
+}
+
+/** 脚下光斑：玩家色的柔和圆斑，叠加混合。 */
+export function padMaterial(theme: ReplayTheme) {
+  return new ShaderMaterial({
+    uniforms: { uAlpha: { value: theme.unit.pad } },
+    vertexShader: /* glsl */ `
+      attribute float strength;
+      varying vec2 vUv;
+      varying float vStrength;
+      varying vec3 vColor;
+      void main() {
+        vUv = uv * 2.0 - 1.0;
+        vStrength = strength;
+        vColor = instanceColor;
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uAlpha;
+      varying vec2 vUv;
+      varying float vStrength;
+      varying vec3 vColor;
+      void main() {
+        float r = length(vUv);
+        float a = (1.0 - smoothstep(0.0, 1.0, r)) * (1.0 - smoothstep(0.0, 1.0, r)) * uAlpha * vStrength;
+        gl_FragColor = vec4(vColor, a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+}

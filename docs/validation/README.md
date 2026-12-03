@@ -32,6 +32,8 @@
 
 状态取值：未开始、进行中、通过、未通过、部分通过。
 
+对局回放：[1.3.0 时间线](replay-1.3.0-timeline.md)、[地图资源](replay-map-assets.md)、[真实对局预览](replay-real-match-preview.md)（地表分类、驻守、搭车与射弹分类）、[场景一致性](replay-scene-parity.md)（Rust 与 Python、TypeScript 两份实现的输出对照，高度网格、CSP 与资源大小）。
+
 其他问题验证：[选图选卡阶段玩家来源](pregame-roster.md)（日志覆盖统计、客户端静态分析、流式名单修复，以及昵称＋等级 OCR 的预热耗时与候选匹配复测）。
 
 原生 OCR 验证记录：[原生固定区域 OCR 验证](native-ocr.md)（独立分支同步、四语合成回归、缩放截图、耗时、安装与大小）。

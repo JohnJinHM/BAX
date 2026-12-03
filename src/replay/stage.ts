@@ -1,0 +1,208 @@
+// 画布、正交镜头与按需渲染。正交镜头让同类模型在画面各处一样大，地图比例也不随远近变形。
+// 静止时不渲染：时间、镜头、选择或尺寸变化时才画一帧；播放时随 requestAnimationFrame 连续绘制。
+
+import { Color, OrthographicCamera, Plane, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+
+import type { Bounds } from "./terrain";
+import type { ReplayTheme } from "./theme";
+
+export interface StageControls {
+  onHover?(x: number, y: number): void;
+  onLeave?(): void;
+  onClick?(x: number, y: number): void;
+}
+
+const DISTANCE = 20000;
+
+export class ReplayStage {
+  readonly renderer: WebGLRenderer;
+  readonly scene = new Scene();
+  readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, DISTANCE * 3);
+  readonly focus = new Vector3();
+  yaw = -0.36;
+  tilt = 0.82;
+  /** 画面高度对应的世界长度。 */
+  span = 1400;
+  minSpan = 120;
+  maxSpan = 20000;
+  /** 每帧渲染前调用，参数为 requestAnimationFrame 的时间戳。 */
+  onFrame: ((now: number) => void) | null = null;
+  /** 渲染后调用：屏幕标签、统计。 */
+  afterFrame: (() => void) | null = null;
+  private pending = 0;
+  private animating = false;
+  private observer: ResizeObserver;
+  private lastFrame = 0;
+  private frameMs: number[] = [];
+  cpuMs = 0;
+
+  constructor(readonly host: HTMLElement, theme: ReplayTheme) {
+    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(new Color(theme.background));
+    this.renderer.domElement.style.display = "block";
+    this.renderer.domElement.style.touchAction = "none";
+    host.append(this.renderer.domElement);
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    this.resize();
+  }
+
+  get width() { return this.host.clientWidth || 1; }
+  get height() { return this.host.clientHeight || 1; }
+  get worldPerPixel() { return this.span / this.height; }
+
+  setTheme(theme: ReplayTheme) {
+    this.renderer.setClearColor(new Color(theme.background));
+    this.invalidate();
+  }
+
+  resize() {
+    this.renderer.setSize(this.width, this.height, false);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.invalidate();
+  }
+
+  updateCamera() {
+    const ratio = this.width / this.height, c = this.camera;
+    c.left = -this.span * ratio / 2; c.right = this.span * ratio / 2;
+    c.top = this.span / 2; c.bottom = -this.span / 2;
+    const ct = Math.cos(this.tilt), st = Math.sin(this.tilt), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    c.position.set(this.focus.x + sy * ct * DISTANCE, this.focus.y + st * DISTANCE, this.focus.z + cy * ct * DISTANCE);
+    // 显式给出上方向：正俯视时 lookAt 也不会退化
+    c.up.set(-sy * st, ct, -cy * st);
+    c.lookAt(this.focus);
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+  }
+
+  /** 请求画一帧。 */
+  invalidate() {
+    if (this.pending) return;
+    this.pending = requestAnimationFrame(now => this.frame(now));
+  }
+
+  /** 播放时连续绘制。 */
+  setAnimating(on: boolean) {
+    this.animating = on;
+    this.lastFrame = 0;
+    if (on) this.invalidate();
+  }
+
+  private frame(now: number) {
+    this.pending = 0;
+    if (this.lastFrame) {
+      this.frameMs.push(now - this.lastFrame);
+      if (this.frameMs.length > 60) this.frameMs.shift();
+    }
+    this.lastFrame = this.animating ? now : 0;
+    const start = performance.now();
+    this.updateCamera();
+    this.onFrame?.(now);
+    this.renderer.render(this.scene, this.camera);
+    this.cpuMs = performance.now() - start;
+    this.afterFrame?.();
+    if (this.animating) this.invalidate();
+  }
+
+  /** 连续绘制时的平均帧间隔（毫秒）。 */
+  get frameInterval() {
+    return this.frameMs.length ? this.frameMs.reduce((a, b) => a + b, 0) / this.frameMs.length : 0;
+  }
+
+  /** 让整张图落在画面内。 */
+  fit(bounds: Bounds, y = 0, margin = 1.06) {
+    this.focus.set((bounds.xmin + bounds.xmax) / 2, y, (bounds.zmin + bounds.zmax) / 2);
+    const dx = bounds.xmax - bounds.xmin, dz = bounds.zmax - bounds.zmin;
+    const sin = Math.abs(Math.sin(this.yaw)), cos = Math.abs(Math.cos(this.yaw));
+    const ratio = this.width / this.height;
+    this.span = margin * Math.max((dx * cos + dz * sin) / ratio, (dx * sin + dz * cos) * Math.sin(this.tilt));
+    this.invalidate();
+  }
+
+  /** 屏幕点落在 y = focus.y 平面上的世界坐标。 */
+  groundAt(x: number, y: number, out = new Vector3()) {
+    this.updateCamera();
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(x / this.width * 2 - 1, 1 - y / this.height * 2), this.camera);
+    return ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -this.focus.y), out);
+  }
+
+  /** 世界坐标投影到画布像素；在画面外时返回 null。 */
+  toScreen(p: Vector3, out = { x: 0, y: 0 }) {
+    const v = p.clone().project(this.camera);
+    if (v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1) return null;
+    out.x = (v.x + 1) * this.width / 2;
+    out.y = (1 - v.y) * this.height / 2;
+    return out;
+  }
+
+  zoomAt(factor: number, x = this.width / 2, y = this.height / 2) {
+    const before = this.groundAt(x, y);
+    this.span = Math.min(this.maxSpan, Math.max(this.minSpan, this.span * factor));
+    const after = this.groundAt(x, y);
+    if (before && after) this.focus.add(before.sub(after));
+    this.invalidate();
+  }
+
+  /** 左键拖动旋转，中键、右键或 Shift 拖动平移，滚轮以指针为中心缩放。 */
+  attachControls(handlers: StageControls = {}) {
+    const el = this.renderer.domElement;
+    let drag: { x: number; y: number; px: number; py: number; moved: boolean; pan: boolean; anchor: Vector3 | null } | null = null;
+    const local = (e: PointerEvent | WheelEvent) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    el.addEventListener("contextmenu", e => e.preventDefault());
+    // 中键按下时浏览器会进入自动滚动，松开时还会派发 auxclick：两者都拦下，中键只用来平移
+    el.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });
+    el.addEventListener("auxclick", e => e.preventDefault());
+    el.addEventListener("pointerdown", e => {
+      const p = local(e);
+      const pan = e.button === 1 || e.button === 2 || e.shiftKey;
+      drag = { x: p.x, y: p.y, px: p.x, py: p.y, moved: false, pan, anchor: pan ? this.groundAt(p.x, p.y) : null };
+      el.setPointerCapture(e.pointerId);
+      handlers.onLeave?.();
+    });
+    el.addEventListener("pointermove", e => {
+      const p = local(e);
+      if (!drag) { if (e.pointerType !== "touch") handlers.onHover?.(p.x, p.y); return; }
+      if (Math.hypot(p.x - drag.x, p.y - drag.y) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      if (drag.pan && drag.anchor) {
+        const now = this.groundAt(p.x, p.y);
+        if (now) this.focus.add(drag.anchor.clone().sub(now));
+      } else if (!drag.pan) {
+        this.yaw -= (p.x - drag.px) * 0.006;
+        this.tilt = Math.min(Math.PI / 2 - 0.001, Math.max(0.35, this.tilt + (p.y - drag.py) * 0.004));
+      }
+      drag.px = p.x; drag.py = p.y;
+      this.invalidate();
+    });
+    el.addEventListener("pointerup", e => {
+      const p = local(e);
+      if (drag && !drag.moved && e.button === 0) handlers.onClick?.(p.x, p.y);
+      drag = null;
+    });
+    el.addEventListener("pointercancel", () => { drag = null; });
+    el.addEventListener("pointerleave", () => handlers.onLeave?.());
+    el.addEventListener("wheel", e => {
+      e.preventDefault();
+      const p = local(e);
+      this.zoomAt(Math.exp(Math.min(160, Math.max(-160, e.deltaY)) * 0.0018), p.x, p.y);
+    }, { passive: false });
+  }
+
+  get info() {
+    const r = this.renderer.info.render;
+    return { calls: r.calls, triangles: r.triangles, lines: r.lines, points: r.points };
+  }
+
+  dispose() {
+    if (this.pending) cancelAnimationFrame(this.pending);
+    this.observer.disconnect();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

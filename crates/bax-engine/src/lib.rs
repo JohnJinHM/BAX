@@ -36,6 +36,7 @@ mod player;
 mod postmatch;
 mod profile;
 pub mod replay;
+pub mod replay_scene;
 mod reports;
 mod session;
 mod snapshot;
