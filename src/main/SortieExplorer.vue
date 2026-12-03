@@ -9,6 +9,7 @@ import type { Entry } from "./sortie-layout";
 import { keysInBox, selectionBox, selectKeys } from "./sortie-selection";
 import type { Point, SelectionBox, SelectionMark } from "./sortie-selection";
 import SortieTimeRange from "./SortieTimeRange.vue";
+import SortieTimeRuler from "./SortieTimeRuler.vue";
 import { scopeDeployments } from "./deployment-models";
 import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import DeploymentTreemap from "./DeploymentTreemap.vue";
@@ -123,7 +124,6 @@ function toggleVisiblePlayers() {
   }
 }
 const detail = computed(() => entries.value.filter((s) => selectedSet.value.has(s.key)));
-const ticks = computed(() => Array.from({ length: 5 }, (_, i) => start.value + span.value * i / 4));
 const summaries = computed(() => props.teams.map((t) => {
   const units = scoped.value.filter((s) => owners.value.get(s.player)?.team === t);
   const classes = Object.entries(unitClassNames).map(([cls, label]) => {
@@ -295,7 +295,7 @@ watch(mode, async next => {
 <template>
   <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" aria-label="出兵分析">
     <div ref="controls" class="explorer-controls">
-    <div class="heading"><h3>出兵分析</h3><span v-if="mode === 'field'" class="muted">统计时刻 {{ time(sliceAt) }}</span><span v-else class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
+    <div class="heading"><h3>出兵分析</h3><span v-if="mode !== 'field'" class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
     <div class="modes" role="group" aria-label="分析视图">
       <button v-for="item in ([['life', '存续时间'], ['players', '出兵批次'], ['field', '在场单位'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
     </div>
@@ -309,18 +309,19 @@ watch(mode, async next => {
     </div>
 
       <div class="toolbar">
-        <button v-if="mode !== 'field'" type="button" @click="setRange(0, fullEnd)">全局</button>
+        <span v-if="mode === 'field'" class="muted">统计时刻</span>
+        <button v-else type="button" @click="setRange(0, fullEnd)">全局</button>
+        <button v-if="mode === 'life' || mode === 'players'" type="button" :disabled="!rows.length"
+          @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
+        <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
+        <label v-if="mode === 'life'" class="life-scale">纵向缩放 <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
+          <output>{{ lifeScale }}%</output></label>
+      </div>
+      <div class="time-strip">
         <SortieTimeRange :entries="filtered" :duration="mode === 'field' ? recordEnd : fullEnd" :start="start" :end="end"
           :slice-at="mode === 'field' ? sliceAt : undefined" :selected="selectedSet"
           @slice="sliceAt = $event" @range="setRange" @select="selectFromTimeBar" />
-        <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
-        <template v-if="mode === 'life'">
-          <label class="life-scale">纵向缩放 <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
-            <output>{{ lifeScale }}%</output></label>
-          <button type="button" :disabled="!rows.length" @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
-        </template>
       </div>
-      <div v-if="mode === 'life' || mode === 'players'" class="axis" :style="{ width: `${plotWidth}px` }"><span v-for="(tick, i) in ticks" :key="i">{{ time(tick) }}</span></div>
     </div>
     <KeepAlive>
       <DeploymentTreemap v-if="mode === 'tree'" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
@@ -331,6 +332,7 @@ watch(mode, async next => {
     </template>
     <template v-if="mode === 'life' || mode === 'players'">
     <div ref="plot" class="plot" :style="{ maxHeight: `${plotHeight}px` }" @scroll="moveSelection()">
+      <SortieTimeRuler v-if="start !== 0 || end !== fullEnd" class="plot-ruler" :start="start" :end="end" />
         <div :key="mode" ref="selectionSurface" class="plot-content" :class="{ selecting: box }" :tabindex="mode === 'life' ? 0 : undefined" :aria-label="mode === 'life' ? '存续时间单位选择' : undefined" @pointerdown="beginSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="closeSelection(true)" @lostpointercapture="closeSelection(true)" @keydown="escapeSelection">
         <div v-for="row in rows" :key="row.player.id" class="timeline-row">
           <div class="player-heading">
@@ -419,8 +421,12 @@ label { display: flex; flex-direction: column; gap: 5px; color: var(--bax-soft);
 select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px solid var(--bax-faint); border-radius: var(--bax-radius-xs); background: var(--bax-surface-2); color: var(--bax-fg); max-width: 190px; }
 .search { flex: 1; min-width: 140px; }.search input { width: 100%; max-width: none; }
 .check { flex-direction: row; align-items: center; min-height: 32px; }
-.toolbar { margin: 16px 0 10px; }.toolbar label { flex-direction: row; align-items: center; margin-left: auto; }
-.plot { min-width: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-color: var(--bax-faint) var(--bax-surface); }
+.toolbar { min-height:32px; margin:12px 0 8px; }.toolbar label { flex-direction: row; align-items: center; margin-left: auto; }
+.time-strip, .plot { scrollbar-gutter:stable; }
+/* Reserve space outside the plot for the range handles, keeping the first and last bins clickable. */
+.time-strip { overflow:hidden; margin-inline:-12px; padding-inline:12px; }
+.plot-ruler { position:sticky; top:0; z-index:2; background:var(--bax-surface-solid); }
+.plot { min-width: 0; overflow: auto; scrollbar-color: var(--bax-faint) var(--bax-surface); }
 .plot-content { position: relative; }
 @media (prefers-reduced-motion: no-preference) { .plot-content { animation: timeline-in 180ms ease-out; } }
 @keyframes timeline-in { from { opacity: 0; } to { opacity: 1; } }
@@ -438,7 +444,6 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .resize-handle span { width: 40px; height: 3px; background: var(--bax-faint); border-radius: min(2px, var(--bax-radius-xs)); }
 .resize-handle:hover span, .resize-handle:focus-visible span { background: var(--bax-accent); }
 .resize-handle:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 2px; }
-.axis { display: flex; justify-content: space-between; max-width: 100%; padding: 8px 0; color: var(--bax-soft); font-size: calc(11px * var(--bax-font-scale)); }
 .timeline-row + .timeline-row { border-top: 1px solid var(--bax-border); }
 .player-heading { display: flex; align-items: center; gap: 12px; }
 .player-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 0; text-align: left; background: transparent; }
@@ -472,9 +477,6 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .compact .batch-unit :deep(.unit-icon), .compact .batch-unit :deep(.missing-unit) {width:34px;height:20px;}
 .compact .batch-unit b {left:36px;top:1px;}
 .compact .mark .batch-unit .refund-corner {left:36px;bottom:1px;}
-.compact .modes {margin:6px 0 8px;}
-.compact .modes button {padding:4px 0;}
-.compact .toolbar {margin:8px 0 5px;}
 .legend { margin: 10px 0 18px; line-height: 1.7; }.empty { padding: 24px 0; text-align: center; color: var(--bax-soft); }
 .analysis-bottom { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--bax-border); gap: 24px; padding-top: 16px; }.analysis-bottom > section { min-width: 0; }.comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }.comparison p { font-size: calc(12px * var(--bax-font-scale)); }.comparison b { font-size: calc(16px * var(--bax-font-scale)); font-weight: 500; }.stat-line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: calc(12px * var(--bax-font-scale)); }.stat-line > span:last-child { white-space: nowrap; }.detail-list article { padding: 10px 0; border-bottom: 1px solid var(--bax-border); }.detail-list p { margin: 4px 0; font-size: calc(12px * var(--bax-font-scale)); line-height: 1.8; }.unit-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }.text-button { border: 0; background: transparent; padding: 0; text-align: left; color: var(--bax-link); }.text-button:hover { text-decoration: underline; }details { margin-top: 12px; }summary { cursor: pointer; color: var(--bax-soft); }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 3px; }

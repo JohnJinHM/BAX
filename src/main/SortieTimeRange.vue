@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import SortieTimeRuler from "./SortieTimeRuler.vue";
 import { mmss } from "../shared/format";
 import { timeBins, type Entry } from "./sortie-layout";
 
@@ -104,17 +105,16 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
         :aria-valuetext="time(edge === 'start' ? start : end)" @keydown="edgeKey($event, edge)"></button>
       </template>
     </div>
+    <SortieTimeRuler :start="0" :end="duration" :at="sliceAt" />
   </div>
 </template>
 
 <style scoped>
-.navigator { min-width:0; flex:1 1 180px; margin: 0; padding: 0 12px; }
-.compact .navigator { margin: 5px 0; }
+.navigator { min-width:0; }
 .overview { position: relative; height: 40px; user-select: none; touch-action: none; cursor: grab; }
-.compact .overview { height: 28px; }
 .slice { appearance:none; position:absolute; inset:0; width:100%; height:100%; margin:0; background:transparent; cursor:ew-resize; }
 .slice::-webkit-slider-thumb { appearance:none; height:38px; width:7px; border:1px solid var(--bax-accent); border-radius:2px; background:var(--bax-accent); }
-.slice:focus-visible { outline:2px solid var(--bax-accent); }
+.slice:focus-visible { outline:2px solid var(--bax-accent); outline-offset:-2px; }
 .overview svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .overview:active { cursor: grabbing; }
 .range-window { position: absolute; inset-block: 0; border-block: 1px solid var(--bax-accent); background: color-mix(in srgb, var(--bax-accent) 15%, transparent); pointer-events: none; }
@@ -122,5 +122,5 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 .range-edge { position: absolute; inset-block: 0; width: 12px; padding: 0; border: 1px solid var(--bax-accent); border-radius: 3px; background: var(--bax-surface-2); cursor: ew-resize; }
 .range-edge[data-edge="start"] { transform: translateX(-100%); }
 .range-edge::after { content: ""; position: absolute; inset: 25% 3px; border-inline: 1px solid var(--bax-accent); }
-button:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 2px; z-index: 1; }
+button:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: -2px; z-index: 1; }
 </style>
