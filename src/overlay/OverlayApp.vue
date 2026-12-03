@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { overlayTooltipKey } from "../shared/overlay-tooltip";
 import ReplayRoster from "./ReplayRoster.vue";
+import PlayerNameHover from "./PlayerNameHover.vue";
 import BattleStrip from "./BattleStrip.vue";
 import { useBattle, type BattleStatus } from "../shared/battle";
 import { overlayItems, rosterGroups, type RosterRow } from "../shared/roster";
@@ -506,7 +507,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="name">
               <span class="name-line">
                 <template v-if="item.player">
-                  <a class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" :title="`${item.name} · 在浏览器中打开 BATrace 玩家页面`" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
+                  <PlayerNameHover :id="item.player.id" :name="item.name" :profile="item.player.profile" v-slot="{ bind }">
+                    <a v-bind="bind" class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" title="" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
+                  </PlayerNameHover>
                   <UnitPreferenceBadge :preference="preferences[item.player.id]" />
                   <PlayerBadges page="overlay" :row="item.player" />
                   <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[item.player.id]" />

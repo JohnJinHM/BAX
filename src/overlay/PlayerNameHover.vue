@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from "vue";
+import type { ProfileSummary } from "../shared/bindings/ProfileSummary";
+import { commands, useAppStatus, useSnapshot } from "../shared/engine";
+import { percent, rating, ratio } from "../shared/format";
+import HoverTip from "../shared/HoverTip.vue";
+import PlayerRadar from "../shared/PlayerRadar.vue";
+import { combatAxes, playerAverages, preferenceAxes } from "../shared/player-analysis";
+
+const props = defineProps<{ id: number; name: string; profile?: ProfileSummary | null }>();
+const snapshot = useSnapshot();
+const status = useAppStatus();
+const items = computed(() => status.value?.overlayLocked ? [] : [{ key: "player", title: props.name, detail: "" }]);
+const visible = ref(false);
+const storedProfile = shallowRef<ProfileSummary | null>(null);
+const profile = computed(() => props.profile ?? storedProfile.value);
+const profileStatus = ref("");
+const archiveStatus = ref("");
+type Averages = ReturnType<typeof playerAverages>;
+const averages = shallowRef<Averages>();
+// Keep the small aggregate for this roster entry, including an in-flight read on a quick revisit.
+let archive: { id: number; revision: number | undefined; result: Promise<Averages> } | undefined;
+
+watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, revision], _, cleanup) => {
+  if (!open) return;
+  let current = true;
+  cleanup(() => { current = false; });
+  storedProfile.value = null;
+  profileStatus.value = "";
+  if (!props.profile) {
+    profileStatus.value = "正在读取排位资料…";
+    commands.playerDetail(id).then(detail => {
+      if (!current) return;
+      storedProfile.value = detail?.profile ?? null;
+      profileStatus.value = storedProfile.value ? "" : "暂无排位资料";
+    }).catch(() => { if (current) profileStatus.value = "排位资料读取失败"; });
+  }
+  averages.value = undefined;
+  archiveStatus.value = "正在读取本地战报…";
+  if (archive?.id !== id || archive.revision !== revision) {
+    const result = commands.playerFights(id).then(data => playerAverages(data.fights));
+    archive = { id, revision, result };
+  }
+  const request = archive;
+  request.result.then(value => {
+    if (!current) return;
+    averages.value = value;
+    archiveStatus.value = "";
+  }).catch(() => {
+    if (archive === request) archive = undefined;
+    if (current) archiveStatus.value = "本地战报读取失败";
+  });
+});
+</script>
+
+<template>
+  <HoverTip :items="items" :panel-width="620" @visibility="visible = $event">
+    <template #default="{ trigger }"><slot :bind="items.length ? trigger('player') : {}" /></template>
+    <template #panel>
+      <div class="player-overview">
+        <header class="identity"><strong>{{ name }}</strong><small>ID {{ id }}</small></header>
+        <dl>
+          <div><dt>ELO</dt><dd>{{ rating(profile?.rating) }}</dd></div>
+          <div><dt>等级</dt><dd>{{ profile?.level ?? "–" }}</dd></div>
+          <div><dt>胜率</dt><dd>{{ percent(profile?.ranked?.winRate) }}</dd></div>
+          <div><dt>损毁比</dt><dd>{{ ratio(profile?.ranked?.killLossRatio) }}</dd></div>
+        </dl>
+        <p v-if="!profile && profileStatus" role="status">{{ profileStatus }}</p>
+        <p v-if="archiveStatus" role="status">{{ archiveStatus }}</p>
+        <div v-else-if="averages" class="radars">
+          <PlayerRadar read-only title="作战效能" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
+          <PlayerRadar read-only title="单位偏好" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
+          <p v-if="!averages.games && !averages.preferenceGames">本地暂无有效排位战报。</p>
+          <p v-else-if="Math.min(averages.efficiencyGames, averages.preferenceGames) < 5">部分指标的有效对局不足 5 场。</p>
+        </div>
+      </div>
+    </template>
+  </HoverTip>
+</template>
+
+<style scoped>
+.player-overview { padding:12px 14px; font-variant-numeric:tabular-nums; }
+.identity { display:flex; align-items:baseline; gap:10px; }
+.identity strong { font-size:1.28em; overflow-wrap:anywhere; line-height:1.3; }
+.identity small { flex:none; margin-left:auto; }
+small, dt, p { color:var(--bax-muted); }
+dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:10px 0 0; gap:5px; }
+dt { font-size:.92em; }
+dd { margin:0; font-size:1.38em; line-height:1.3; font-weight:600; }
+dl > div:first-child dd { color:var(--bax-accent); }
+.radars { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
+.radar { margin-top:10px; padding-top:8px; border-top:1px solid var(--bax-border); }
+.radar :deep(header) { justify-content:space-between; }
+.radar :deep(svg) { height:175px; }
+.radar :deep(text) { font-size:calc(14px * var(--bax-font-scale)); }
+.radar :deep(tspan) { font-size:calc(13px * var(--bax-font-scale)); fill:var(--bax-soft); }
+.radar:nth-child(2) { --bax-data:var(--bax-unit-preference); }
+p { margin:8px 0 0; grid-column:1/-1; }
+@container (max-width:470px) {
+  .radars { grid-template-columns:minmax(0,1fr); }
+}
+</style>

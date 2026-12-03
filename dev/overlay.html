@@ -7,6 +7,8 @@
       /* 模拟游戏画面，方便看透明度 */
       html.overlay body {
         background: linear-gradient(135deg, #3d4a2f, #6b5d3f 45%, #2f3a44) !important;
+        min-height:100vh;
+        box-sizing:border-box;
         padding: 16px;
       }
       #controls { position: fixed; left: 410px; top: 16px; display: flex; gap: 8px; }
@@ -28,8 +30,22 @@
     <script type="module">
       import { installMock, previewBattleSequence, previewOverlayStage, previewRosterSequence } from "/src/dev/mock.ts";
       const params = new URLSearchParams(location.search);
-      installMock({ locked: params.has("locked"), collapsed: params.has("collapsed") });
+      installMock({ locked: params.has("locked"), collapsed: params.has("collapsed"), playerPreview: params.has("player") });
       await import("/src/overlay/main.ts");
+      const player = Number(params.get("player"));
+      if (player > 0 && Number.isSafeInteger(player)) {
+        const app = document.querySelector("#app");
+        const observer = new MutationObserver(focusPlayer);
+        function focusPlayer() {
+          const link = app.querySelector(`a[href="https://dash.batrace.top/player/${player}"]`);
+          if (link && !link.closest("[inert]")) {
+            observer.disconnect();
+            link.focus();
+          }
+        }
+        observer.observe(app, { subtree: true, childList: true, attributes: true, attributeFilter: ["inert"] });
+        focusPlayer();
+      }
       if (params.has("controls")) {
         document.querySelector("#controls").hidden = false;
         document.querySelectorAll("[data-stage]").forEach(button => {

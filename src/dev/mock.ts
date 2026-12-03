@@ -180,7 +180,7 @@ export function previewBattleSequence(speed = 1) {
   tick();
 }
 
-export function installMock(options: { locked?: boolean; collapsed?: boolean } = {}) {
+export function installMock(options: { locked?: boolean; collapsed?: boolean; playerPreview?: boolean } = {}) {
   mockWindows("main");
   const params = new URLSearchParams(location.search);
   const replayFiles = new Map<number, MatchReplay>();
@@ -240,11 +240,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       ...(skin ? { id: skin } : {}),
     };
   }
-  if (options.collapsed) {
+  if (options.collapsed || options.playerPreview) {
     const overlay = fixtureSnapshot.ui["ui.overlay"];
     fixtureSnapshot.ui["ui.overlay"] = {
       ...(overlay && typeof overlay === "object" && !Array.isArray(overlay) ? overlay : {}),
-      expanded: false, autoExpand: false,
+      expanded: !options.collapsed, autoExpand: false,
     };
   }
   if (params.has("ended") && fixtureSnapshot.current) {

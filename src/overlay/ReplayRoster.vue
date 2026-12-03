@@ -10,6 +10,7 @@ import { shown } from "../shared/player-display";
 import { usePlayerValues } from "../shared/usePlayerValues";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
+import PlayerNameHover from "./PlayerNameHover.vue";
 
 const props = defineProps<{ replay: ReplayMatch; report: MatchReportView | null; selfId: number | null; expanded: boolean }>();
 defineEmits<{ player: [id: number] }>();
@@ -44,7 +45,9 @@ const size = computed(() => {
         <div class="team-title">{{ g.title }} <small>{{ g.players.length }} 人</small></div>
         <ul>
           <li v-for="p in g.players" :key="p.id" :class="{ self: p.id === selfId }">
-            <a :href="`https://dash.batrace.top/player/${p.id}`" @click.prevent="$emit('player', p.id)">{{ p.name || ratings.get(p.id)?.name || `ID ${p.id}` }}</a>
+            <PlayerNameHover :id="p.id" :name="p.name || ratings.get(p.id)?.name || `ID ${p.id}`" v-slot="{ bind }">
+              <a v-bind="bind" :href="`https://dash.batrace.top/player/${p.id}`" @click.prevent="$emit('player', p.id)">{{ p.name || ratings.get(p.id)?.name || `ID ${p.id}` }}</a>
+            </PlayerNameHover>
             <UnitPreferenceBadge :preference="preferences[p.id]" />
             <span class="specs"><SpecIcon v-for="spec in archived?.specs[p.id]" :key="spec.ids.join('-')" :id="spec.ids[0]!" :label="spec.name" /></span>
             <span v-if="hasRating" class="elo">{{ rating(ratings.get(p.id)?.oldRating) }}</span>

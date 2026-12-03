@@ -6,7 +6,8 @@ import { useSetting } from "./settings";
 import { useSnapshot } from "./engine";
 import { axisRatio, calibratedAxes, referenceValue, type RadarAxis } from "./player-analysis";
 
-const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; efficiencyGames?:number; compact?:boolean}>();
+const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; efficiencyGames?:number; compact?:boolean; readOnly?:boolean}>();
+const passive = computed(() => props.compact || props.readOnly);
 const baselines = useSetting(useSnapshot(), "ui.radarBaselines");
 const axes = computed(() => calibratedAxes(props.axes, baselines.value));
 const ratios = computed(() => props.values.map((value,i) =>
@@ -55,7 +56,7 @@ const tips = computed(() => [
 ]);
 </script>
 <template>
-  <section class="radar" :class="{compact}" :aria-label="title">
+  <section class="radar" :class="{compact, passive}" :aria-label="title">
     <header v-if="!compact"><h4>{{ title }}</h4><small>多人对战 · {{ games }} 场</small></header>
     <HoverTip v-slot="{ trigger }" :items="tips">
     <svg :viewBox="compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + '，实线为玩家场均，虚线为参考基准'">
@@ -64,14 +65,14 @@ const tips = computed(() => [
       <polygon :points="benchmark" class="benchmark" />
       <polygon v-if="games && complete" :points="shape" class="data" />
       <polyline v-else-if="games" :points="shape" class="data partial" />
-      <g v-for="(axis,i) in axes" :key="axis.label" class="axis-tip" role="img" :aria-label="tips[i].title+'，'+tips[i].detail" v-bind="compact ? {} : trigger(axis.key)">
+      <g v-for="(axis,i) in axes" :key="axis.label" class="axis-tip" role="img" :aria-label="tips[i].title+'，'+tips[i].detail" v-bind="passive ? {} : trigger(axis.key)">
         <circle v-if="points[i]" :cx="points[i]!.x" :cy="points[i]!.y" r="2.5" />
         <text :class="{ 'efficiency-label': axis.key === 'efficiency' }" :x="position(i,84).x" :y="position(i,85).y-2" :text-anchor="Math.abs(position(i,1).x-150)<0.1 ? 'middle' : position(i,1).x>150 ? 'start' : 'end'">
           {{ axis.label }}<tspan :x="position(i,84).x" dy="14">{{ displayValue(i, true) }}</tspan>
         </text>
       </g>
     </svg>
-    <span class="legend"><span v-bind="compact ? {} : trigger('average')"><i />玩家场均</span><span v-bind="compact ? {} : trigger('baseline')"><i class="base" />参考基准</span></span>
+    <span class="legend"><span v-bind="passive ? {} : trigger('average')"><i />玩家场均</span><span v-bind="passive ? {} : trigger('baseline')"><i class="base" />参考基准</span></span>
     </HoverTip>
   </section>
 </template>
@@ -91,5 +92,5 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
 .compact {--bax-data:var(--bax-unit-preference); margin:4px 0 8px;}
 .compact svg {max-height:min(205px, calc(var(--tip-room, 400px) - 120px));}
 .compact .legend {display:flex;justify-content:center;}
-.compact .axis-tip,.compact .legend span {cursor:inherit;}
+.passive .axis-tip,.passive .legend span {cursor:inherit;}
 </style>
