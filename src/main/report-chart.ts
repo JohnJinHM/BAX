@@ -30,15 +30,16 @@ export const colors = computed(() => {
 });
 
 export function useReportPalette() {
-  const overrides = useSetting(useSnapshot(), "ui.reportPlayerColors");
+  const settings = useSetting(useSnapshot(), "ui.reportPlayerColors");
+  const customEnabled = computed(() => settings.value.enabled === true);
   const palette = computed(() => {
     const slots = { self: colors.value.friend, ...reportPlayerDefaults };
     for (const key of Object.keys(slots) as PlayerColorSlot[]) {
-      slots[key] = normalizeHex(overrides.value[key]) ?? slots[key];
+      slots[key] = normalizeHex(settings.value[key]) ?? slots[key];
     }
     return slots;
   });
-  return { overrides, palette };
+  return { settings, customEnabled, palette };
 }
 
 export const axisCommon = computed(() => ({

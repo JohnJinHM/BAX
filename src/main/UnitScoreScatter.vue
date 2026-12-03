@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { EChartsCoreOption } from "echarts/core";
+import { number as chartNumber, type EChartsCoreOption } from "echarts/core";
 import type { Team } from "../shared/bindings/Team";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import EChart from "./EChart.vue";
@@ -17,6 +17,7 @@ const props = defineProps<{
 const showZero = defineModel<boolean>("showZero", { required: true });
 const expanded = ref(false);
 const logarithmic = ref(false);
+const chart = ref<InstanceType<typeof EChart> | null>(null);
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 const coefficient = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5 });
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
@@ -58,22 +59,29 @@ function pointColor(point: ScorePoint) {
 const option = computed<EChartsCoreOption>(() => {
   const c = colors.value;
   const log = logarithmic.value;
-  const offset = log ? 1 : 0;
+  // Inside zoom operates in linear percentages. Project both axes first so their zoom anchors follow the cursor.
+  const project = (v: number) => log ? Math.log10(1 + v) : v;
   const maxCost = props.data.points.reduce((max, p) => Math.max(max, p.cost), 0);
   const maxScore = props.data.points[0]?.score ?? 0;
   function axis(max: number) {
     const base = { ...axisCommon.value, axisLine: { show: true, lineStyle: { color: c.faint } } };
-    if (!log) return { ...base, type: "value", min: 0, max: max > 0 ? undefined : 1, minInterval: 1, splitNumber: 5 };
-    const values = scoreLogTicks(max).map(v => v + 1);
-    return { ...base, type: "log", logBase: 10, min: 1, max: values[values.length - 1],
-      axisTick: { ...base.axisTick, customValues: values },
-      axisLabel: { ...base.axisLabel, customValues: values, hideOverlap: true, formatter: (v: number) => number.format(v - 1) } };
+    if (!log) {
+      // Use the same upper bound for the first render and the percentage-based zoom window.
+      const step = Math.max(1, chartNumber.nice(Math.max(1, max) / 5, true));
+      return { ...base, type: "value", min: 0, max: Math.max(1, Math.ceil(max / step) * step), minInterval: 1, splitNumber: 5 };
+    }
+    const ticks = scoreLogTicks(max);
+    return { ...base, type: "value", min: 0, max: project(ticks[ticks.length - 1]), splitNumber: 6,
+      axisLabel: { ...base.axisLabel, hideOverlap: true, formatter: (v: number) => number.format(10 ** v - 1) } };
   }
   const rate = props.data.returnRate;
   // End the reference at the observed price or score boundary, whichever is reached first.
   const end = rate != null && rate > 0 ? Math.min(maxCost, maxScore / rate) : maxCost;
+  const zoom = { type: "inside", filterMode: "none", zoomOnMouseWheel: true, moveOnMouseMove: true,
+    moveOnMouseWheel: false, minSpan: 1, cursorGrab: "grab", cursorGrabbing: "grabbing" };
   return {
     animation: false,
+    dataZoom: [{ ...zoom, xAxisIndex: 0 }, { ...zoom, yAxisIndex: 0 }],
     grid: { left: 12, right: 22, top: 26, bottom: 46, containLabel: true },
     xAxis: { ...axis(maxCost), name: "单位价值（分）", nameLocation: "middle", nameGap: 28,
       nameTextStyle: { color: c.muted } },
@@ -91,8 +99,8 @@ const option = computed<EChartsCoreOption>(() => {
     series: [{ id: "average-return", name: "平均回报率", type: "lines", coordinateSystem: "cartesian2d", polyline: true,
       lineStyle: { color: c.fg, type: "dashed", width: 2, opacity: 0.85 }, emphasis: { lineStyle: { width: 3, opacity: 1 } },
       data: rate == null ? [] : [{ coords: returnLine(rate, end, log) }] },
-    { type: "scatter", z: 3, clip: false, data: props.data.points.map(p => ({
-      value: [p.cost + offset, p.score + offset], symbol: symbol(p.team), symbolSize: Math.min(22, 8 + Math.log2(p.count) * 2.6),
+    { type: "scatter", z: 3, clip: true, data: props.data.points.map(p => ({
+      value: [project(p.cost), project(p.score)], symbol: symbol(p.team), symbolSize: Math.min(22, 8 + Math.log2(p.count) * 2.6),
       itemStyle: { color: pointColor(p), opacity: 0.78, borderColor: c.surface, borderWidth: 1 },
     })) }],
   };
@@ -115,7 +123,9 @@ const option = computed<EChartsCoreOption>(() => {
           <span v-bind="trigger('rate')" class="mean"><i v-if="data.returnRate != null" />平均回报率 {{ data.returnRate == null ? '–' : percent.format(data.returnRate) }}</span>
         </HoverTip>
       </span></div>
-      <EChart :option="option" :height="320" :label="`单位价值与摧毁分，${logarithmic ? '对数轴' : '线性轴'}。\n${rateTip} 单位明细见下表。`" />
+      <EChart ref="chart" :option="option" :height="320" @dblclick="chart?.resetZoom()"
+        :label="`单位价值与摧毁分，${logarithmic ? '对数轴' : '线性轴'}。\n${rateTip} 单位明细见下表。`" />
+      <p class="gesture-hint">滚轮缩放，放大后按住左键拖动，双击还原视图。</p>
       <details @toggle="expanded = ($event.target as HTMLDetailsElement).open"><summary>单位明细</summary>
         <div v-if="expanded" class="table-wrap"><table>
           <thead><tr><th>单位</th><th>出兵玩家</th><th>单位价值</th><th>摧毁分</th><th>次数</th></tr></thead>
@@ -135,6 +145,7 @@ header,.plot-head { justify-content:space-between; flex-wrap:wrap; }
 h4 { margin:0; color:var(--bax-fg); }
 .coverage,.keys,.mean,.plot-head,.empty { color:var(--bax-soft); font-size:calc(12px * var(--bax-font-scale)); }
 .coverage { margin:6px 0 18px; }
+.gesture-hint { color:var(--bax-muted); font-size:calc(12px * var(--bax-font-scale)); margin:0 0 8px; }
 .scale { display:inline-flex; gap:2px; }
 .chart-controls,.zero { display:flex; align-items:center; gap:10px; }.zero { gap:4px;cursor:pointer; }
 .player-chip { display:inline-block;width:8px;height:8px;margin-right:5px; }

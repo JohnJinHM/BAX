@@ -244,7 +244,6 @@ async function exportDiag() {
     </div>
   </section>
   <PlayerDisplaySettings />
-  <ReportColorSettings />
   <section class="card">
     <h2>随游戏启动与退出</h2>
     <label class="row">
@@ -310,6 +309,8 @@ async function exportDiag() {
         </div>
       </template>
     </div>
+
+    <ReportColorSettings />
 
     <h3>字号与间距</h3>
     <div class="grid">

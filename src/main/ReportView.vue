@@ -135,10 +135,12 @@ function teamLabel(team: Team): string {
   return teamNames[team];
 }
 
+const { palette, customEnabled } = useReportPalette();
 function teamColor(team: Team | null): string {
+  if (team !== "alpha" && team !== "bravo") return colors.value.muted;
   const mine = selfTeam.value;
-  if (mine === "alpha" || mine === "bravo") return team === mine ? colors.value.friend : colors.value.foe;
-  return team === "bravo" ? colors.value.bravo : colors.value.alpha;
+  if (customEnabled.value && (mine === "alpha" || mine === "bravo")) return team === mine ? colors.value.friend : colors.value.foe;
+  return colors.value[team];
 }
 
 const players = computed<PlayerReport[]>(() => {
@@ -154,11 +156,17 @@ const scoreboard = computed(() => players.value
   .map(p => ({ ...p, delta: view.value?.mode === "ranked" ? eloDelta(p) : "" }))
   .sort((a, b) => (b.destructionScore ?? -1) - (a.destructionScore ?? -1)));
 
-const { palette } = useReportPalette();
-const playerSlots = computed(() => reportPlayerSlots(players.value, view.value?.selfId ?? snapshot.value?.selfId ?? null, selfTeam.value));
+const playerColors = computed(() => {
+  const slots = customEnabled.value
+    ? reportPlayerSlots(players.value, view.value?.selfId ?? snapshot.value?.selfId ?? null, selfTeam.value)
+    : null;
+  return new Map(players.value.map(p => {
+    const slot = slots?.get(p.id);
+    return [p.id, slot ? palette.value[slot] : teamColor(p.team)];
+  }));
+});
 function playerColor(id: number): string {
-  const slot = playerSlots.value.get(id);
-  return slot ? palette.value[slot] : colors.value.muted;
+  return playerColors.value.get(id) ?? colors.value.muted;
 }
 
 const extraReplayPlayers = computed(() => {
@@ -419,7 +427,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </div>
       <EChart v-if="curveOption" :option="curveOption" :height="220" label="双方累计净出兵价值（实线）与损失价值（虚线）" />
 
-      <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder" :player-color="playerColor"
+      <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder" :player-color="playerColor" :custom-colors="customEnabled"
         :team-label="teamLabel" :team-color="teamColor" :loading-scores="listLoading" @range="(start, end) => selectedRange = [start, end]" />
       <PlayerClassBars :rows="compositionRows" :teams="teamOrder" :team-color="teamColor" :player-color="playerColor"
         :metric="compositionMetrics[compositionMetric].name" label="兵种构成">

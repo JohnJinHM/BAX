@@ -54,9 +54,9 @@ test('log scale includes the origin and draws the return ratio in original point
   assert.deepEqual(returnLine(0.5,300,false), [[0,0],[300,150]]);
   for (const slope of [0,0.5,2]) {
     const coords = returnLine(slope,300,true);
-    assert.deepEqual(coords[0],[1,1]);
-    assert.deepEqual(coords.at(-1),[301,1+300*slope]);
-    for (const [x,y] of coords) assert.ok(Math.abs(y-1 - slope*(x-1)) < 1e-10);
+    assert.deepEqual(coords[0],[0,0]);
+    assert.deepEqual(coords.at(-1),[Math.log10(301),Math.log10(1+300*slope)]);
+    for (const [x,y] of coords) assert.ok(Math.abs(10**y-1 - slope*(10**x-1)) < 1e-10);
   }
 });
 const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue } = await moduleFrom('../shared/player-analysis.ts');

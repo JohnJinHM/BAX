@@ -51,7 +51,7 @@ export type SkinSettings = Appearance;
 interface Settings {
   "ui.gameLifecycle": { exitWithGame: boolean };
   "ui.radarBaselines": Record<string, number>;
-  "ui.reportPlayerColors": Partial<Record<PlayerColorSlot, string>>;
+  "ui.reportPlayerColors": { enabled: boolean } & Partial<Record<PlayerColorSlot, string>>;
   "ui.skin": SkinSettings;
   "ui.sortie": { height: number; playersHeight: number };
   "ui.overlay": OverlayAppearance;
@@ -63,7 +63,7 @@ interface Settings {
 export const defaults: Settings = {
   "ui.gameLifecycle": { exitWithGame: false },
   "ui.radarBaselines": {},
-  "ui.reportPlayerColors": {},
+  "ui.reportPlayerColors": { enabled: false },
   "ui.skin": defaultAppearance,
   "ui.sortie": { height: 600, playersHeight: 400 },
   "ui.overlay": {

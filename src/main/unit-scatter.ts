@@ -28,7 +28,7 @@ export function returnLine(slope: number, end: number, logarithmic: boolean): nu
   const segments = 48;
   return Array.from({ length: segments + 1 }, (_, i) => {
     const x = i === segments ? end : Math.expm1(Math.log1p(end) * i / segments);
-    return [1 + x, 1 + slope * x];
+    return [Math.log10(1 + x), Math.log10(1 + slope * x)];
   });
 }
 

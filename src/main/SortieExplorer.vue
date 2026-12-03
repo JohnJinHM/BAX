@@ -21,7 +21,7 @@ import CheckFilter from "./CheckFilter.vue";
 import { useSnapshot, errorText } from "../shared/engine";
 import { useSetting, saveSetting } from "../shared/settings";
 
-const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; playerColor: (id:number) => string; loadingScores: boolean }>();
+const props = defineProps<{ analysis: MatchAnalysis; players: PlayerReport[]; teams: Team[]; teamLabel: (team: Team) => string; teamColor: (team: Team | null) => string; playerColor: (id:number) => string; customColors: boolean; loadingScores: boolean }>();
 const emit = defineEmits<{ range: [start: number, end: number] }>();
 const mode = ref<"scatter" | "tree" | "players" | "life" | "field">("scatter");
 const explorer = ref<HTMLElement | null>(null);
@@ -341,7 +341,7 @@ watch(mode, async next => {
       </div>
     </div>
     <UnitScoreScatter v-if="mode === 'scatter'" v-model:show-zero="showZero" :data="scatter" :loading="loadingScores" :team-label="teamLabel" :team-color="teamColor"
-      :selected-players="visiblePlayers.length < players.length ? visiblePlayers : null" :player-color="playerColor" />
+      :selected-players="customColors && visiblePlayers.length < players.length ? visiblePlayers : null" :player-color="playerColor" />
     <KeepAlive>
       <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" />
     </KeepAlive>
