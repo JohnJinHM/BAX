@@ -1,10 +1,11 @@
 use crate::postmatch;
+use bax_core::report::UnitKind;
 use bax_core::{PlayerId, report::UnitClass};
 use bax_store::Store;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-/// 八类兵种在有效排位中的场均出兵次数占比，按兵种对应雷达图上的参考基准。
+/// 八类兵种在有效排位中的场均出兵价值占比，按兵种对应雷达图上的参考基准。
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct UnitPreference {
@@ -30,18 +31,18 @@ struct Shares {
 }
 
 impl Shares {
-    fn add_game(&mut self, deployments: impl Iterator<Item = (UnitClass, u32)>) {
-        let mut counts = [0_u64; CLASSES.len()];
-        for (class, count) in deployments {
+    fn add_game(&mut self, deployments: impl Iterator<Item = (UnitClass, i64)>) {
+        let mut values = [0_i128; CLASSES.len()];
+        for (class, value) in deployments {
             if let Some(i) = CLASSES.iter().position(|&c| c == class) {
-                counts[i] += u64::from(count);
+                values[i] += i128::from(value);
             }
         }
-        let total: u64 = counts.iter().sum();
+        let total: i128 = values.iter().sum();
         if total > 0 {
             self.games += 1;
-            for (sum, count) in self.sums.iter_mut().zip(counts) {
-                *sum += count as f64 / total as f64;
+            for (sum, value) in self.sums.iter_mut().zip(values) {
+                *sum += value as f64 / total as f64;
             }
         }
     }
@@ -61,21 +62,32 @@ impl Shares {
     }
 }
 
-pub(crate) fn preferences(
+pub(crate) fn class_values(
+    catalog: &HashMap<i64, UnitKind>,
+    models: &BTreeMap<i64, i64>,
+) -> Option<BTreeMap<UnitClass, i64>> {
+    let mut classes = BTreeMap::<UnitClass, i64>::new();
+    for (model, value) in models {
+        let kind = catalog.get(model)?;
+        let total = classes
+            .entry(UnitClass::of(kind.category, kind.role))
+            .or_default();
+        *total = total.checked_add(*value)?;
+    }
+    Some(classes)
+}
+
+pub fn preferences(
     store: &Store,
     ids: &[PlayerId],
 ) -> bax_store::Result<BTreeMap<PlayerId, UnitPreference>> {
     let catalog = postmatch::cached_catalog(store)?;
     let mut players = BTreeMap::<PlayerId, Shares>::new();
     if !catalog.is_empty() {
-        store.visit_ranked_deployments(ids, |id, deployment| {
-            players
-                .entry(id)
-                .or_default()
-                .add_game(deployment.into_iter().filter_map(|(unit, count, _)| {
-                    let kind = catalog.get(&unit)?;
-                    Some((UnitClass::of(kind.category, kind.role), count))
-                }));
+        store.visit_ranked_values(ids, |id, models| {
+            if let Some(values) = class_values(&catalog, &models) {
+                players.entry(id).or_default().add_game(values.into_iter());
+            }
         })?;
     }
     Ok(players
@@ -96,9 +108,9 @@ mod tests {
         let ids = [PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)];
         let ranked = r#"{"matchInfo":{"Data":{
             "1":{"TransferredUnits":{"shared":{"Id":10}}},
-            "2":{"UnitData":{"shared":{"Id":10},"own":{"Id":20}}},
-            "3":{"UnitData":{"unknown":{"Id":30}}},
-            "5":{"UnitData":{"own":{"Id":10}}}
+            "2":{"UnitData":{"shared":{"Id":10,"Cost":300},"own":{"Id":20,"Cost":45}}},
+            "3":{"UnitData":{"unknown":{"Id":30,"Cost":25}}},
+            "5":{"UnitData":{"extra":{"Id":10,"Cost":35}}}
         }}}"#;
         for (id, raw) in [
             (1, ranked.to_owned()),

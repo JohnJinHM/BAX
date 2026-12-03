@@ -116,6 +116,49 @@ fn profile(id: u64, name: &str, rating: f64) -> ProfileUpdate {
 }
 
 #[test]
+fn archived_values_follow_recorded_costs_versions_and_original_ownership() -> crate::Result<()> {
+    let mut store = Store::open_in_memory()?;
+    use std::collections::BTreeMap;
+    let mid = MatchId(9);
+    let raw = r#"{"matchInfo":{"Data":{
+      "500":{"UnitData":{"a":{"Id":3,"OptionIds":[470,472],"WasRefunded":true},
+                         "b":{"Id":3,"OptionIds":[471,473]}},
+             "TransferredUnits":{"sent":{"Id":3}}},
+      "101":{"UnitData":{"sent":{"Id":3,"Cost":"75"},"free":{"Id":2,"Cost":0}}}
+    }}}"#;
+    store.save_report(mid, raw, Default::default(), t(8))?;
+    let values = |store: &Store, player| -> crate::Result<_> {
+        Ok(store
+            .player_fights(PlayerId(player), None)?
+            .remove(0)
+            .model_values)
+    };
+    assert!(values(&store, 500)?.is_none());
+    assert_eq!(values(&store, 101)?, Some(BTreeMap::from([(2, 0)])));
+    let tracker = played(9, 10, vec![entry(500, "Me", Team::Alpha)]);
+    let mut matched = state(&tracker).clone();
+    store.record_match(&matched)?;
+    assert_eq!(
+        values(&store, 500)?,
+        Some(BTreeMap::from([(3, 85 + 130 + 75)]))
+    );
+    matched.game_version = Some("1.3.0".into());
+    store.record_match(&matched)?;
+    assert!(values(&store, 500)?.is_none());
+    store.save_report(
+        mid,
+        &raw.replace("[470,472]", "[470,472],\"Cost\":20")
+            .replace("[471,473]", "[471,473],\"Cost\":30"),
+        Default::default(),
+        t(20),
+    )?;
+    assert_eq!(values(&store, 500)?, Some(BTreeMap::from([(3, 125)])));
+    store.save_report(mid, raw, Default::default(), t(21))?;
+    assert!(values(&store, 500)?.is_none());
+    Ok(())
+}
+
+#[test]
 fn a_new_database_is_at_the_latest_schema_version() {
     let store = Store::open_in_memory().expect("打开长期库");
     assert_eq!(
@@ -1012,9 +1055,10 @@ fn a_version_one_database_upgrades_with_a_backup() {
     {
         // 0.1.0 创建的库只有第 1 版结构
         let conn = db::open(Some(&path), &MIGRATIONS[..1], true).expect("建第 1 版");
-        let mut old = Store { conn };
-        old.record_match(state(&played(1, 1000, standard_roster())))
-            .expect("记录");
+        conn.execute(
+            "INSERT INTO matches(id,discovered_at,phase,game_version) VALUES(1,1000000,'ended','1.2.2.1')",
+            [],
+        ).expect("写入第一版比赛记录");
     }
     let store = Store::open(&path).expect("升级");
     assert_eq!(

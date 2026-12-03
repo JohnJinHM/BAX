@@ -14,7 +14,7 @@ output = Path(sys.argv[2]).resolve()
 output.parent.mkdir(parents=True, exist_ok=True)
 if output == archive:
     raise ValueError("Choose a separate result file")
-catalog = json.loads((repo / "crates/bax-engine/src/cooldowns/catalog.json").read_bytes())
+catalog = json.loads((repo / "crates/bax-core/src/loadout/catalog.json").read_bytes())
 pairs = [{int(uid): cap for uid, cap in pair.items()} for pair in catalog["pairs"]]
 fieldable = set().union(*(pair.keys() for pair in pairs))
 db = sqlite3.connect(archive.as_uri() + "?mode=ro", uri=True)

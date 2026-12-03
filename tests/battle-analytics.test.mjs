@@ -40,10 +40,10 @@ test('team columns keep the perspective team left even on a narrow plot or with 
 test('radars average each player-game rate and omit ineligible games', () => {
   const model = {id:5,name:'Scout',class:'recon'};
   const a = {mode:'ranked',team:'alpha', durationSecs:600, performance:{kills:8,losses:2,objectives:1,spawnedScore:2000},
-    composition:[{class:'recon',count:2},{class:'supply',count:2}],opening:[],deployedUnits:[model]};
+    composition:[{class:'recon',count:2,value:90},{class:'supply',count:2,value:200}],opening:[],deployedUnits:[model],modelValues:{5:90}};
   const b = {...a,team:'bravo',durationSecs:1800,performance:{kills:4,losses:0,objectives:3,spawnedScore:10200},
-    composition:[{class:'infantry',count:8}],opening:[model]};
-  const fights = [...Array(20).fill({...a,mode:'custom'}), {...b,mode:'pve'}, {...a,mode:'unknown'}, a,b,{...a,team:'spectators'}, {...a,composition:[],opening:null,deployedUnits:[]}];
+    composition:[{class:'infantry',count:8,value:60}],opening:[model],modelValues:{5:60}};
+  const fights = [...Array(20).fill({...a,mode:'custom'}), {...b,mode:'pve'}, {...a,mode:'unknown'}, a,b,{...a,team:'spectators'}, {...a,composition:[],opening:null,deployedUnits:[],modelValues:null}];
   const result = playerAverages(fights);
   assert.equal(result.games,2);
   assert.deepEqual(result.combat,[6,2,75,270]);
@@ -59,6 +59,15 @@ test('radars average each player-game rate and omit ineligible games', () => {
   assert.equal(preferredModels(fights,true).samples,2);
   assert.equal(preferredModels(fights,true).top[0].games,1);
   assert.equal(preferredModels(fights,false).top[0].games,2);
+});
+
+test('radar weights gross value, excludes transport and skips unknown values', () => {
+  const fight = {mode:'ranked',team:'alpha',performance:null,
+    composition:[{class:'jet',count:1,value:300},{class:'infantry',count:6,value:100},{class:'transport',count:9,value:900}]};
+  const unknown={...fight,composition:[{class:'jet',count:40,value:null}]};
+  const result=playerAverages([fight,unknown]);
+  assert.equal(result.preferenceGames,1);
+  assert.deepEqual(result.preferences,[0,25,0,0,0,0,0,75]);
 });
 
 test('model details merge variants without mutating source records or losing timing', async () => {
@@ -96,9 +105,13 @@ test('composition and deployment detail use the same scoped units, including unt
 
 test('effectiveness uses calibrated ranges while preferences keep independent reference shares', () => {
   assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[10,50],[1,3],[30,70],[200,340]]);
-  assert.deepEqual(preferenceAxes.map(a=>a.base),[20,28,6,10,6,8,10,12]);
+  assert.ok(preferenceAxes.every(axis => axis.low >= 0 && axis.median >= axis.low && axis.median < axis.base));
+  const infantry = preferenceAxes.find(axis => axis.key === 'infantry');
+  assert.ok(infantry.low > 0);
+  assert.equal(axisRatio(infantry,infantry.low),0);
+  assert.equal(referenceValue(calibratedAxes([infantry],{'infantry.valueReference':0})[0]),infantry.median);
   assert.deepEqual(combatAxes.map(referenceValue),[30,2,50,270]);
-  assert.deepEqual(preferenceAxes.map(referenceValue),preferenceAxes.map(a=>a.base));
+  assert.deepEqual(preferenceAxes.map(referenceValue),preferenceAxes.map(a=>a.median));
   for(const axis of combatAxes) {
     assert.equal(axisRatio(axis,axis.low-1),0);
     assert.equal(axisRatio(axis,axis.low),0);
@@ -111,17 +124,64 @@ test('effectiveness uses calibrated ranges while preferences keep independent re
   const calibrated = calibratedAxes(combatAxes,saved);
   assert.deepEqual(calibrated.map(a=>[a.low,a.base]),[[5,45],[1,3],[30,70],[200,340]]);
   assert.equal(referenceValue(calibrated[0]),25);
-  assert.equal(referenceValue(calibratedAxes(preferenceAxes,saved)[0]),15.5);
-  assert.equal(calibratedAxes(preferenceAxes,saved).at(-1).base,12);
-  assert.equal(axisRatio(preferenceAxes[0],30),1.5);
+  const recon = preferenceAxes[0];
+  assert.equal(referenceValue(calibratedAxes(preferenceAxes,saved)[0]),recon.median);
+  const custom = calibratedAxes(preferenceAxes,{'recon.valueReference':recon.low})[0];
+  assert.equal(referenceValue(custom),recon.low);
+  assert.equal(custom.base,recon.base);
+  assert.equal(axisRatio(custom,custom.base),1);
+
 });
 
-test('preference badge compares each share to its own radar baseline and resolves ties in axis order', () => {
-  const stats = {games: 3, percents: {infantry: 48, recon: 25, artillery: 15, jet: 12}};
-  const top = saved => leadingPreference(stats, saved);
-  assert.deepEqual(top({}), {symbol:'炮', label:'火炮', percent:15, baseline:6, ratio:2.5});
-  assert.equal(top({artillery:12}).symbol, '步');
-  assert.equal(top({artillery:0}).symbol, '炮');
-  assert.equal(top({recon:10}).symbol, '侦');
-  assert.equal(leadingPreference({games:0, percents:{}}, {}), null);
+test('all eight preference references share a radius and player values follow both halves of the scale', () => {
+  const near = (a,b) => assert.ok(Math.abs(a-b) < 1e-12, `${a} != ${b}`);
+  for (const axis of preferenceAxes) {
+    const {low, median, base} = axis;
+    assert.equal(axisRatio(axis,median),0.5);
+    if (low < median) {
+      assert.equal(axisRatio(axis,low),0);
+      near(axisRatio(axis,(low+median)/2),0.25);
+    }
+    near(axisRatio(axis,(median+base)/2),0.75);
+    assert.equal(axisRatio(axis,base),1);
+    near(axisRatio(axis,base+(base-median)),1.5);
+  }
+  const [recon] = preferenceAxes;
+  for (const reference of [recon.low, 10, recon.base]) {
+    const [custom] = calibratedAxes([recon],{'recon.valueReference':reference});
+    assert.equal(axisRatio(custom,reference),0.5);
+    assert.ok(axisRatio(custom,reference-1) < 0.5);
+    assert.ok(axisRatio(custom,reference+1) > 0.5);
+    assert.ok(Number.isFinite(axisRatio(custom,100)));
+  }
+});
+
+test('only shares strictly above their P90 qualify, with ties resolved in axis order', () => {
+  const [recon, infantry, ifv] = preferenceAxes;
+  const top = percents => leadingPreference({games:1, percents});
+  for (const axis of preferenceAxes) {
+    assert.equal(top({[axis.key]:axis.base - 0.0001}),null);
+    assert.equal(top({[axis.key]:axis.base}),null);
+    assert.equal(top({[axis.key]:axis.base + 0.0001}).symbol,axis.symbol);
+  }
+  assert.equal(top({recon:recon.base*1.5, infantry:infantry.base*1.5}).symbol,recon.symbol);
+  assert.equal(top({recon:recon.base*1.1, ifv:ifv.base*1.8}).symbol,ifv.symbol);
+  assert.equal(leadingPreference({games:0,percents:{recon:99}}),null);
+});
+
+test('model preferences rank gross value across the latest 20 ranked games and preserve opening frequency', () => {
+  const units = Array.from({length:7}, (_,id)=>({id,name:String(id),class:'recon'}));
+  const a = {mode:'ranked',team:'alpha',deployedUnits:units,modelValues:Object.fromEntries(units.map(u=>[u.id,100-u.id])),opening:[units[6],units[6]]};
+  const b = {...a,deployedUnits:[units[6]],modelValues:{6:900},opening:[units[6]]};
+  const missing = {...a,modelValues:null,opening:null};
+  const fights = [{...b,mode:'custom'},a,b,...Array(17).fill(missing),{...a,modelValues:{},opening:[]},
+    {...a,modelValues:{5:10000}}];
+  const full = preferredModels(fights,false);
+  assert.equal(full.samples,3);
+  assert.deepEqual(full.top.map(x=>x.unit.id),[6,0,1,2,3]);
+  assert.equal(full.top[0].score,994);
+  assert.equal(full.totalScore,1579);
+  const opening = preferredModels(fights,true);
+  assert.equal(opening.samples,3);
+  assert.equal(opening.top[0].games,2);
 });

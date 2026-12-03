@@ -70,7 +70,7 @@ pub struct BadgeProfile {
 pub struct FightClass {
     pub class: bax_core::report::UnitClass,
     pub count: u32,
-    pub value: i64,
+    pub value: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -94,6 +94,7 @@ pub struct PlayerFight {
     pub composition: Vec<FightClass>,
     /// Distinct opening units, or None when timing or deployments are unavailable.
     pub opening: Option<Vec<OpeningUnit>>,
+    pub model_values: Option<BTreeMap<i64, i64>>,
     pub match_id: MatchId,
     pub has_local_log: bool,
     pub played_together: bool,
@@ -533,6 +534,12 @@ impl Engine {
                         .flatten()
                         .map(|id| crate::specs::entry(vec![id], 1))
                         .collect();
+                    let model_values = row
+                        .model_values
+                        .filter(|_| row.mode == crate::MatchMode::Ranked);
+                    let values = model_values
+                        .as_ref()
+                        .and_then(|models| crate::unit_preferences::class_values(&catalog, models));
                     let mut composition = BTreeMap::new();
                     let mut opening = Vec::new();
                     let mut deployed_units = Vec::new();
@@ -546,11 +553,9 @@ impl Engine {
                         let share = composition.entry(class).or_insert(FightClass {
                             class,
                             count: 0,
-                            value: 0,
+                            value: values.as_ref().and_then(|v| v.get(&class).copied()),
                         });
                         share.count += n;
-                        share.value +=
-                            i64::from(n) * kind.and_then(|k| k.base_cost).unwrap_or(0).max(0);
                         let model = OpeningUnit {
                             id: unit,
                             class,
@@ -571,6 +576,7 @@ impl Engine {
                         composition: composition.into_values().collect(),
                         opening: timed.then_some(opening),
                         deployed_units,
+                        model_values,
                         performance: (row.mode == crate::MatchMode::Ranked)
                             .then_some(row.performance),
                         winner: row.winner,

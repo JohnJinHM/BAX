@@ -100,6 +100,6 @@ catalog = {
     "options": options, "pairs": pairs,
     "aircraft": aircraft, "wing_options": wing_options,
 }
-dest = Path(__file__).resolve().parents[1] / "crates/bax-engine/src/cooldowns/catalog.json"
+dest = Path(__file__).resolve().parents[1] / "crates/bax-core/src/loadout/catalog.json"
 dest.parent.mkdir(exist_ok=True)
 dest.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

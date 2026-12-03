@@ -1,23 +1,20 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { UnitPreference } from "./bindings/UnitPreference";
-import { useSnapshot } from "./engine";
 import { leadingPreference, preferenceAxes } from "./player-analysis";
-import { useSetting } from "./settings";
 import HoverTip from "./HoverTip.vue";
 import PlayerRadar from "./PlayerRadar.vue";
 
 const props = defineProps<{ preference?: UnitPreference }>();
-const baselines = useSetting(useSnapshot(), "ui.radarBaselines");
 const values = computed(() => preferenceAxes.map(axis => props.preference?.percents[axis.key] ?? 0));
 const badge = computed(() => {
   const stats = props.preference;
   if (!stats) return null;
-  const top = leadingPreference(stats, baselines.value);
+  const top = leadingPreference(stats);
   if (!top) return null;
   return {
     key: "unitPreference", symbol: top.symbol, title: "单位偏好 · " + top.label,
-    detail: `${stats.games} 场有效排位中，${top.label}的场均出兵占比为 ${top.percent.toFixed(1)}%，是该兵种参考基准（${top.baseline}%）的 ${top.ratio.toFixed(2)} 倍，在八类兵种中最高。`,
+    detail: `${stats.games} 场有效排位中，${top.label}的场均出兵价值占比为 ${top.percent.toFixed(2)}%，超过该兵种的 P90（${top.threshold.toFixed(2)}%），为门槛的 ${top.ratio.toFixed(2)} 倍。`,
   };
 });
 </script>

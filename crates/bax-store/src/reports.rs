@@ -133,6 +133,8 @@ pub struct HistoryRow {
     pub is_draw: bool,
 }
 
+pub(crate) mod values;
+
 const INDEX_UNITS: &str = include_str!("reports/index-units.sql");
 
 fn indexed_units(row: &rusqlite::Row<'_>) -> Result<BTreeSet<i64>> {
@@ -182,6 +184,7 @@ pub struct StoredPlayerFight {
     pub performance: FightPerformance,
     /// Unit id, original deployment count, earliest Unix spawn second.
     pub deployment: Vec<(i64, u32, Option<i64>)>,
+    pub model_values: Option<BTreeMap<i64, i64>>,
     pub id: MatchId,
     pub has_local_log: bool,
     pub played_together: bool,
@@ -201,19 +204,19 @@ fn first_fight_query_key(id: PlayerId) -> String {
 }
 
 impl Store {
-    /// 按战报逐场读取参与排位玩家的原始出兵索引，避免加载整份战报和名单。
-    pub fn visit_ranked_deployments(
+    /// 逐场读取参战玩家已完整定价的型号总价值，跳过缺价场次。
+    pub fn visit_ranked_values(
         &self,
         ids: &[PlayerId],
-        mut visit: impl FnMut(PlayerId, Vec<(i64, u32, Option<i64>)>),
+        mut visit: impl FnMut(PlayerId, BTreeMap<i64, i64>),
     ) -> Result<()> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT i.player_id, i.deployment FROM report_player_units i
+            "SELECT i.player_id, i.model_values FROM report_player_units i
              JOIN classified_reports c USING(match_id)
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
              WHERE i.player_id IN (SELECT value FROM json_each(?1)) AND c.mode='ranked'
                AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha' WHEN 1 THEN 'bravo' END)
-                   IN ('alpha','bravo') AND i.deployment <> '[]'",
+                   IN ('alpha','bravo') AND i.model_values IS NOT NULL",
         )?;
         let ids: Vec<_> = ids.iter().map(|id| id_to_db(id.get())).collect();
         let mut rows = stmt.query([serde_json::json!(ids).to_string()])?;
@@ -285,7 +288,7 @@ impl Store {
                      LEFT JOIN match_players log ON log.match_id=s.match_id AND log.player_id=s.player_id
                      LEFT JOIN players profile ON profile.id=s.player_id WHERE s.match_id=i.match_id), i.spawned_score, c.mode, ",
              include_str!("reports/is-draw.sql"),
-             " FROM report_player_units i JOIN match_reports r USING(match_id)
+             ", i.model_values FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN matches m ON m.id=i.match_id
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
@@ -342,6 +345,11 @@ impl Store {
                     supplied_allies: row.get(16)?,
                     spawned_score: row.get(18)?,
                 },
+                model_values: row
+                    .get::<_, Option<String>>(21)?
+                    .map(|raw| serde_json::from_str(&raw))
+                    .transpose()
+                    .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?,
                 deployment: serde_json::from_str(&row.get::<_, String>(11)?)
                     .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?,
                 id: MatchId(id_from_db(row.get(0)?)),
@@ -543,6 +551,7 @@ impl Store {
                 players.insert(PlayerId(id_from_db(row.get(0)?)));
             }
         }
+        values::saved(&tx, id_to_db(id.get()), raw)?;
         tx.commit()?;
         Ok(players)
     }

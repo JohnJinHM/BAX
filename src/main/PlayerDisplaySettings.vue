@@ -44,7 +44,7 @@ async function toggle(feature: string, event: Event) {
       </div>
       <div :key="page" class="options">
         <div class="choices">
-          <label title="按场均出兵占比除以各兵种的雷达图参考基准，显示倍数最高的一类。"><input type="checkbox" :checked="shown(snapshot, page, 'unitPreference')" @change="toggle('unitPreference', $event)" /> 单位偏好</label>
+          <label title="场均出兵价值占比超过兵种 P90 时显示。多项超过时，取占比与该兵种 P90 比值最高的一项。"><input type="checkbox" :checked="shown(snapshot, page, 'unitPreference')" @change="toggle('unitPreference', $event)" /> 单位偏好</label>
           <label title="根据最近的有效排位战报计算。样本不足时隐藏。"><input type="checkbox" :checked="shown(snapshot, page, 'rating')" @change="toggle('rating', $event)" /> 蛆指数</label>
         </div>
         <fieldset v-if="page !== 'history'">

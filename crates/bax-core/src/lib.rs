@@ -6,6 +6,7 @@
 pub mod event;
 pub mod ids;
 pub mod lifecycle;
+pub mod loadout;
 pub mod reminder;
 pub mod report;
 pub mod roster;

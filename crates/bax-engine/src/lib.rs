@@ -64,6 +64,6 @@ pub use snapshot::{
     AlertView, ApiErrorView, ApiStatus, ArchiveStatus, FetchState, LogStatus, MatchView,
     NameStatus, PlayerView, ReminderView, Snapshot, TeamSummary,
 };
-pub use unit_preferences::UnitPreference;
+pub use unit_preferences::{UnitPreference, preferences as cached_unit_preferences};
 
 mod variants;

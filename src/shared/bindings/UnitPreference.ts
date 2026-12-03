@@ -2,6 +2,6 @@
 import type { UnitClass } from "./UnitClass";
 
 /**
- * 八类兵种在有效排位中的场均出兵次数占比，按兵种对应雷达图上的参考基准。
+ * 八类兵种在有效排位中的场均出兵价值占比，按兵种对应雷达图上的参考基准。
  */
 export type UnitPreference = { percents: { [key in UnitClass]?: number }, games: number, };

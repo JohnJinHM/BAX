@@ -192,6 +192,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
       const p = report?.analysis?.players.find(row => row.id === id);
       if (!p || !report?.analysis) return [];
       const winner = report.analysis.winner;
+      const modelValues: Record<number,number> = {};
+      for (const u of p.units) modelValues[u.unitId] = (modelValues[u.unitId] ?? 0) + u.deployedScore;
       const deployedUnits = p.units.map(u => ({id:u.unitId, name:u.unitName, class:u.class}));
       return [{
         hasLocalLog: fixtureHistory.some(local => local.matchId === m.matchId),
@@ -203,6 +205,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean } =
         roster:report.analysis.players.map(({id,name,team}) => ({id,name,team})),
         performance:reportMode === "ranked" ? {kills:p.destruction ?? 0, losses:p.losses ?? 0, objectives:p.objectives ?? 0, suppliedAllies:p.supplyByAllies ?? 0,
           spawnedScore:p.units.reduce((sum,u) => sum+u.deployedScore,0)} : null,
+        modelValues:reportMode === "ranked" ? modelValues : null,
         composition:reportMode === "ranked" ? p.composition : [], deployedUnits:reportMode === "ranked" ? deployedUnits : [],
         opening:reportMode === "ranked" ? deployedUnits.filter((_,i) => (p.units[i].firstSpawnSecs ?? Infinity) < 180) : null,
         specs:reportMode === "ranked" ? report.specs[id] ?? [] : [],

@@ -14,4 +14,4 @@ export type PlayerFight = { mode: MatchMode, roster: Array<FightMember>, winner:
 /**
  * Distinct opening units, or None when timing or deployments are unavailable.
  */
-opening: Array<OpeningUnit> | null, matchId: MatchId, hasLocalLog: boolean, playedTogether: boolean, relation: Relation | null, start: Timestamp | null, durationSecs: number | null, map: string | null, team: Team | null, won: boolean | null, isDraw: boolean, ratingDelta: number | null, specs: Array<SpecPreference>, };
+opening: Array<OpeningUnit> | null, modelValues: { [key in number]: number } | null, matchId: MatchId, hasLocalLog: boolean, playedTogether: boolean, relation: Relation | null, start: Timestamp | null, durationSecs: number | null, map: string | null, team: Team | null, won: boolean | null, isDraw: boolean, ratingDelta: number | null, specs: Array<SpecPreference>, };

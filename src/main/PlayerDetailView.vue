@@ -235,7 +235,7 @@ async function refresh(id: number) {
     <div class="radars">
       <PlayerRadar title="作战效能" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
       <PlayerRadar title="单位偏好" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
-      <p v-if="archiveReady && Math.min(averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。可点击「刷新资料」补充近期战报。</p>
+      <p v-if="archiveReady && Math.min(averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。可点击「刷新资料」补充近期战报。单位偏好仅统计出兵价值可核对的对局。</p>
     </div>
     </div>
     <p v-else-if="loading" class="hint">正在读取…</p>

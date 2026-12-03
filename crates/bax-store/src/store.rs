@@ -174,6 +174,7 @@ const MIGRATIONS: &[&str] = &[
          ) THEN 'custom'
          ELSE r.raw_mode END AS mode
      FROM report_modes r LEFT JOIN matches m ON m.id = r.match_id;",
+    "ALTER TABLE report_player_units ADD COLUMN model_values TEXT;",
 ];
 
 /// 从接口取得的一份玩家资料，准备写入长期库。
@@ -315,6 +316,9 @@ impl Store {
             }
             if version == 13 {
                 conn.execute_batch(include_str!("reports/index-modes.sql"))?;
+            }
+            if version == 14 {
+                crate::reports::values::backfill(conn)?;
             }
             Ok(())
         })?;
@@ -545,6 +549,7 @@ impl Store {
             rusqlite::TransactionBehavior::Immediate,
         )?;
         let existing = self.match_record(state.match_id)?;
+        let previous_version = existing.as_ref().and_then(|m| m.game_version.clone());
         let merged = merge_match(existing, state);
         let match_id = id_to_db(merged.id.get());
         tx.execute(
@@ -578,6 +583,9 @@ impl Store {
                 merged.end_cause.map(cause_to_db),
             ],
         )?;
+        if previous_version != merged.game_version {
+            crate::reports::values::version_changed(&tx, match_id, merged.game_version.as_deref())?;
+        }
         if let Some(path) = path {
             // 一个对局可能跨文件重连。来源路径与对局一起写入，重复导入不追加。
             let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());

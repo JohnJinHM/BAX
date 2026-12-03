@@ -4,10 +4,11 @@ use bax_core::PlayerId;
 use bax_core::report::LoadoutStats;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::sync::LazyLock;
 
-pub(crate) const VERSION: &str = "1.2.2.1";
+pub(crate) use bax_core::loadout::VERSION;
+use bax_core::loadout::{Airframe, CATALOG, Unit, loadout_values};
 // First locally observed 1.2.2.1 startup, Nov 17 at 02:31:26 UTC.
 pub(crate) const FIRST_OBSERVED: i64 = 1_794_882_686;
 
@@ -30,43 +31,6 @@ impl VersionWindow {
     }
 }
 
-#[derive(Deserialize)]
-struct Unit {
-    name: String,
-    price: i64,
-    modifier: f64,
-    option_groups: usize,
-}
-#[derive(Deserialize)]
-struct Upgrade {
-    owner: i64,
-    group: i64,
-    price: i64,
-    modifier: f64,
-    replacement_modifier: Option<f64>,
-}
-#[derive(Deserialize)]
-struct Airframe {
-    refund_modifier: f64,
-    fixed_ammo_power: f64,
-}
-#[derive(Deserialize)]
-struct PlaneOption {
-    refund_modifier: f64,
-    // (mount slot, sum of quantity * ResupplyTime^5)
-    pylons: Vec<(usize, f64)>,
-}
-#[derive(Deserialize)]
-struct Catalog {
-    units: HashMap<i64, Unit>,
-    options: HashMap<i64, Upgrade>,
-    pairs: Vec<HashMap<i64, usize>>,
-    aircraft: HashMap<i64, Airframe>,
-    wing_options: HashMap<i64, PlaneOption>,
-}
-static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("cooldowns/catalog.json")).expect("BA-Units catalog")
-});
 static FIELDABLE: LazyLock<BTreeSet<i64>> = LazyLock::new(|| {
     CATALOG
         .pairs
@@ -95,30 +59,6 @@ fn plane_return_floor(id: i64, plane: &Airframe, options: &[i64]) -> f64 {
         }
     }
     floor
-}
-
-fn loadout_values(id: i64, unit: &Unit, options: &[i64]) -> Option<(i64, f64)> {
-    let mut cost = unit.price;
-    let mut chosen = BTreeSet::new();
-    let mut replacement = None;
-    let mut modifier = 0.;
-    for option in options {
-        let upgrade = CATALOG.options.get(option)?;
-        if upgrade.owner != id || !chosen.insert(upgrade.group) {
-            return None;
-        }
-        if let Some(value) = upgrade.replacement_modifier
-            && replacement.replace(value).is_some()
-        {
-            return None;
-        }
-        cost += upgrade.price;
-        modifier += upgrade.modifier;
-    }
-    if chosen.len() != unit.option_groups {
-        return None;
-    }
-    Some((cost, replacement.unwrap_or(unit.modifier) + modifier))
 }
 
 pub(crate) fn report_loadout(id: i64, options: &[i64]) -> Option<LoadoutStats> {
