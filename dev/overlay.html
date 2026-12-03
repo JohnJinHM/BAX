@@ -10,7 +10,16 @@
         min-height: 100vh;
         box-sizing: border-box;
         padding: 16px;
+        overflow: hidden;
       }
+      #app {
+        position: fixed;
+        left: 16px;
+        top: 16px;
+        width: max-content;
+      }
+      #app [data-tauri-drag-region] { cursor: grab; user-select: none; }
+      html.dragging-overlay, html.dragging-overlay * { cursor: grabbing !important; user-select: none !important; }
       #controls {
         position: fixed;
         left: 16px;
@@ -50,6 +59,7 @@
       <button id="toggle-cover">切换顶部横条 / 窄栏</button>
       <button id="alert-demo">触发闪烁红字提醒</button>
       <button id="nuke-demo">触发开局核弹预警</button>
+      <button id="reset-pos">悬浮窗复位</button>
     </div>
     <script type="module">
       import { emit } from "@tauri-apps/api/event";
@@ -72,6 +82,49 @@
         focusPlayer();
       }
       let coverOn = params.has("cover");
+      const appEl = document.querySelector("#app");
+      let posX = 16;
+      let posY = 16;
+      let userDragged = false;
+      function applyPos(x, y) {
+        const rect = appEl.getBoundingClientRect();
+        const maxX = Math.max(0, window.innerWidth - Math.min(rect.width || 300, window.innerWidth));
+        const maxY = Math.max(0, window.innerHeight - Math.min(rect.height || 60, window.innerHeight));
+        posX = Math.max(0, Math.min(x, maxX));
+        posY = Math.max(0, Math.min(y, maxY));
+        appEl.style.left = `${Math.round(posX)}px`;
+        appEl.style.top = `${Math.round(posY)}px`;
+      }
+      function centerTopIfAuto() {
+        if (userDragged) return;
+        const w = coverOn ? 622 : 340;
+        applyPos(coverOn ? (window.innerWidth - w) / 2 : 16, coverOn ? 24 : 16);
+      }
+      centerTopIfAuto();
+      window.addEventListener("resize", () => applyPos(posX, posY));
+      let dragState = null;
+      appEl.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest("button, a, input, select, textarea, label")) return;
+        if (!e.target.closest("[data-tauri-drag-region]")) return;
+        dragState = { id: e.pointerId, startX: e.clientX, startY: e.clientY, baseX: posX, baseY: posY };
+        document.documentElement.classList.add("dragging-overlay");
+        appEl.setPointerCapture?.(e.pointerId);
+        e.preventDefault();
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (!dragState || e.pointerId !== dragState.id) return;
+        userDragged = true;
+        applyPos(dragState.baseX + (e.clientX - dragState.startX), dragState.baseY + (e.clientY - dragState.startY));
+      });
+      function endDrag(e) {
+        if (!dragState || e.pointerId !== dragState.id) return;
+        appEl.releasePointerCapture?.(e.pointerId);
+        dragState = null;
+        document.documentElement.classList.remove("dragging-overlay");
+      }
+      window.addEventListener("pointerup", endDrag);
+      window.addEventListener("pointercancel", endDrag);
       if (params.has("controls")) {
         document.querySelector("#controls").hidden = false;
         document.querySelectorAll("[data-stage]").forEach(button => {
@@ -82,6 +135,11 @@
         document.querySelector("#toggle-cover").addEventListener("click", () => {
           coverOn = !coverOn;
           void emit("bax://overlay-cover", coverOn ? { active: true, width: 622 } : { active: false, width: 0 });
+          window.requestAnimationFrame(centerTopIfAuto);
+        });
+        document.querySelector("#reset-pos").addEventListener("click", () => {
+          userDragged = false;
+          centerTopIfAuto();
         });
         document.querySelector("#alert-demo").addEventListener("click", () => {
           void emit("bax://battle", {

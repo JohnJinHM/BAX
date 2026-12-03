@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 const source = await readFile(new URL('../src/shared/air-timers.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { READY_LINGER_MS, chipState, clock, delayTitle } =
+const { READY_LINGER_MS, chipState, clock, delayTitle, justReady, shortPlane } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 // F-15E 默认挂载：无损 1:00，打空 9:28，阵亡 23:41。
@@ -36,4 +36,17 @@ test('clock and tooltip text', () => {
   assert.ok(mine.startsWith('F-15E Strike Eagle · 465 分\n4x AIM-120 AMRAAM + 2x Mk.84 2000lb\n无损返场 1:00 · 弹药耗尽 9:28 · 阵亡 23:41'));
   assert.ok(mine.includes('自动记录'));
   assert.ok(!mine.includes('左键'));
+});
+
+test('ready notes list the cards whose timer has just finished, by short name', () => {
+  const cards = [
+    { key: 'own:0', name: 'F-15E Strike Eagle', timers: [timer('returned', T0, 60)] },
+    { key: 'own:1', name: 'Su-35S', timers: [timer('destroyed', T0, 600)] },
+    { key: 'own:2', name: 'F-22 Raptor', timers: [] },
+  ];
+  const done = T0 + 60_000;
+  assert.deepEqual(justReady(cards, done - 1), []);
+  assert.deepEqual(justReady(cards, done).map(c => shortPlane(c.name)), ['F-15E']);
+  assert.deepEqual(justReady(cards, done + READY_LINGER_MS), []);
+  assert.deepEqual(['F/A-18C Hornet', 'AV-8B Harrier II Plus', 'MiG-31K (S)', 'Su-35S'].map(shortPlane), ['F/A-18C', 'AV-8B+', 'MiG-31K核', 'Su-35S']);
 });

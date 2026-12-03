@@ -110,7 +110,9 @@ fn build(unit_id: i64, plane: &Plane, chosen: &[&Choice]) -> Loadout {
         .collect();
     let nuke = unscathed >= 1000
         || out_of_ammo >= 2400
-        || options.iter().any(|o| o.to_ascii_lowercase().contains("nuke"));
+        || options
+            .iter()
+            .any(|o| o.to_ascii_lowercase().contains("nuke"));
     Loadout {
         unit_id,
         name: plane.name.clone(),

@@ -234,6 +234,10 @@ function previewAir() {
     threats: [
       { unitId: f22.unitId, name: f22.name, cost: f22.cost, destroyed: f22.destroyed, outOfAmmo: f22.outOfAmmo, options: f22.options, seenGames: 7, players: 2, nuke: false },
     ],
+    players: [
+      { playerId: 101, games: 5, planes: [{ unitId: su57.unitId, name: su57.name, seenGames: 4 }, { unitId: 169, name: "Su-35S", seenGames: 2 }] },
+      { playerId: 103, games: 6, planes: [{ unitId: 309, name: "MiG-35", seenGames: 3 }] },
+    ],
     timers: [
       { key: "enemy:44:1", unitId: su57.unitId, name: su57.name, cost: su57.cost, options: su57.options, startedAt: at - 90_000, readyAt: su57Ready, readyAtMin: su57Ready, readyAtMax: su57Ready, confidence: "confirmed", visualHit: true },
       { key: "enemy:297:2", unitId: f22.unitId, name: f22.name, cost: f22.cost, options: f22.options, startedAt: at - 40_000, readyAt: f22Ready, readyAtMin: f22Ready - 70_000, readyAtMax: f22Ready + 60_000, confidence: "likely", visualHit: false },
@@ -364,10 +368,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     };
   }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
+  let overlayLocked = options.locked ?? false;
   const appStatus = () => ({
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
     overlayVisible: true,
-    overlayLocked: options.locked ?? false,
+    overlayLocked,
     hotkeyErrors: [],
     dataDir: "C:\\Users\\example\\AppData\\Local\\BAX",
     diagDir: "C:\\Users\\example\\AppData\\Local\\BAX\\diag",
@@ -438,6 +443,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_app_status":
         return appStatus();
+      case "set_overlay_locked": {
+        overlayLocked = Boolean((args as { locked?: boolean }).locked);
+        void emit("bax://app", appStatus());
+        return null;
+      }
       case "get_air_status":
         return airState;
       case "dismiss_enemy_air_timer": {

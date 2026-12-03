@@ -38,9 +38,10 @@ const SNAP_DELAY: Duration = Duration::from_millis(150);
 /// 锁定期间鼠标进入或离开锁按钮。载荷是 `bool`，悬浮窗据此显示按钮的悬停样式：
 /// 窗口恢复穿透后页面收不到鼠标离开的事件，不能靠 CSS 的 `:hover`。
 pub const LOCK_HOVER_EVENT: &str = "bax://overlay-lock-hover";
-/// 顶部原版 HUD 覆盖模式状态与建议宽度（逻辑像素）。不锁死位置、不强撑最小高度，允许自由拖动。
+/// 对局中的注释行：贴在游戏原版计分栏正下方、与它同宽的一行。载荷是状态与建议宽度（逻辑像素）。
+/// 不锁死位置、不强撑最小高度，允许自由拖动。
 pub const COVER_EVENT: &str = "bax://overlay-cover";
-/// 标定分辨率（1600p）下覆盖游戏原版顶部计分栏的建议物理宽度。
+/// 标定分辨率（1600p）下游戏原版顶部计分栏的物理宽度。
 const NATIVE_HUD_WIDTH_1600: f64 = 932.0;
 /// 锁定期间检查鼠标位置的间隔。
 const POLL_INTERVAL: Duration = Duration::from_millis(40);
@@ -547,6 +548,24 @@ pub fn on_alert(app: &AppHandle, ui: &BTreeMap<String, serde_json::Value>) {
     }
 }
 
+/// 己方战机冷却结束：按提醒设置响一声（比到点提醒高、短，听得出不是同一件事）。
+/// “××就绪”的浮字由悬浮窗页面自己显示。
+pub fn on_air_ready(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        let snapshot = app.state::<AppState>().engine.snapshot();
+        if read::<AlertSettings>(&snapshot.ui, ALERTS_KEY).sound {
+            std::thread::spawn(|| {
+                crate::win32::beep(1320, 110);
+                std::thread::sleep(Duration::from_millis(50));
+                crate::win32::beep(1760, 150);
+            });
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 fn snap_enabled(app: &AppHandle) -> bool {
     let snapshot = app.state::<AppState>().engine.snapshot();
     read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).snap_edges
@@ -563,7 +582,8 @@ pub fn get_cover(app: &AppHandle) -> HudCover {
         .unwrap_or_default()
 }
 
-/// 同步顶部原版 HUD 覆盖模式：仅通知匹配宽度；首次进入对局且用户未手动拖动过时，轻轻放到顶部正中一次，之后完全自由拖动。
+/// 同步注释行：通知页面按原版计分栏的宽度排成一行；首次读到计分栏且用户没有手动拖动过时，
+/// 把窗口放到原版计分栏正下方一次，之后完全自由拖动。
 pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
     let Some(overlay) = app.try_state::<OverlayState>() else {
         return;
@@ -577,7 +597,9 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
         crate::win32::game_client_screen_rect().map(|(gx, gy, gw, gh)| {
             let scale = f64::from(gh) / 1600.0;
             let width = ((NATIVE_HUD_WIDTH_1600 * scale).round() as i32).clamp(360, gw);
-            (gx + (gw - width) / 2, gy, width)
+            // 原版计分栏（含下面一排点位标记）占客户区顶部这么多行：注释行从它的下沿开始，不盖住它。
+            let below = (f64::from(crate::battle::hud::BASE_ROWS) * scale).round() as i32;
+            (gx + (gw - width) / 2, gy + below, width)
         })
     } else {
         None
@@ -617,10 +639,7 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
                 let Some(window) = handle.get_webview_window(LABEL) else {
                     return;
                 };
-                let h = window
-                    .outer_size()
-                    .map(|s| s.height as i32)
-                    .unwrap_or(84);
+                let h = window.outer_size().map(|s| s.height as i32).unwrap_or(84);
                 #[cfg(windows)]
                 if let Ok(hwnd) = window.hwnd() {
                     crate::win32::set_bounds(hwnd.0, x, y, width, h);

@@ -1,17 +1,16 @@
 <script setup lang="ts">
-// 空军下拉面板：己方卡组战机 + 敌方固定翼多信号追踪。
-// - 收起态纯安静（不展示冗余摘要或红点）；
-// - 己方未校准的存活返场诚实标为 `≤上限`，被战机页饼图校准后显示精确秒数；
-// - 敌方推断项带 `?` 和 CD 区间，且每条敌机计时支持点 `×` 删除误报并降低该造价本局权重。
+// 空军计时：只显示需要注意的——己方在等冷却的战机（就绪时闪几秒再消失），对方正在走的计时。
+// 在场的、随时能出动的都不显示；对手常带什么、谁可能带核弹在开局名单里（见 OverlayApp.vue）。
+// - 己方未校准的存活返场标为 `≤上限`，被战机页饼图校准后显示精确秒数；
+// - 敌方推断项带 `?` 和 CD 区间，每条敌机计时可以点 `×` 删除误报并降低该造价本局权重。
 import { computed, onUnmounted, ref } from "vue";
 
-import type { AirCard, AirStatus, EnemyNukeSuspect, EnemyThreat, EnemyTimer } from "../shared/air";
-import { chipState, clock, delayTitle, READY_LINGER_MS } from "../shared/air-timers";
+import type { AirCard, AirStatus, EnemyTimer } from "../shared/air";
+import { chipState, clock, delayTitle, READY_LINGER_MS, shortPlane as short } from "../shared/air-timers";
 
 const props = defineProps<{
   air: AirStatus;
   minimized: boolean;
-  playerNames?: Record<number, string>;
   compact?: boolean;
   draggable?: boolean;
 }>();
@@ -35,8 +34,10 @@ function ownTimeLabel(card: AirCard): string | null {
   return `${uncalibratedReturn ? "≤" : ""}${clock(s.nextIn)}`;
 }
 
-// 核弹机 CD 为 46 分钟（一局只可能用一次），己方不展示核弹机冷却条。
-const ownCards = computed(() => props.air.own.filter(c => !c.nuke));
+// 只列在等冷却的和刚就绪的。核弹机 CD 为 46 分钟（一局只可能用一次），不展示。
+const ownCards = computed(() => props.air.own.filter(c => !c.nuke && (state(c).nextIn != null || state(c).justReady)));
+/** 卡组里有战机，但还没学到机名字形：这时认不出在场的是哪架，计时不会自己开始。 */
+const needsNames = computed(() => !props.air.namesKnown && props.air.own.some(c => !c.nuke));
 
 const enemyTimers = computed(() =>
   props.air.enemy.timers
@@ -44,33 +45,7 @@ const enemyTimers = computed(() =>
     .sort((a, b) => a.readyAt - b.readyAt),
 );
 
-const enemyNukeSuspects = computed(() => props.air.enemy.nukeSuspects ?? []);
-
-const enemyThreatsIdle = computed(() => {
-  const activeIds = new Set(enemyTimers.value.map(t => t.unitId));
-  return props.air.enemy.threats.filter(t => !t.nuke && !activeIds.has(t.unitId)).slice(0, props.compact ? 4 : 3);
-});
-
-const hasEnemyBlock = computed(() =>
-  enemyTimers.value.length > 0
-  || enemyNukeSuspects.value.length > 0
-  || props.air.enemy.threats.length > 0
-  || props.air.enemy.spotted > 0
-  || props.air.enemy.intelReports > 0,
-);
-
-const hasAnything = computed(() => ownCards.value.length > 0 || hasEnemyBlock.value);
-
-function suspectLabel(s: EnemyNukeSuspect): string {
-  const who = props.playerNames?.[s.playerId] ?? `#${s.playerId}`;
-  const carrier = s.planes.map(p => short(p).replace(/^MiG-31K\s*\(S\)$/, "MiG-31K核")).join("/");
-  return carrier ? `${who}(${carrier})` : who;
-}
-
-function suspectTitle(s: EnemyNukeSuspect): string {
-  const who = props.playerNames?.[s.playerId] ?? `#${s.playerId}`;
-  return `疑似携带核弹：${who}\n机型：${s.planes.join(" / ")}\n近 ${s.totalGames} 场战报出现 ${s.seenGames} 场（核弹 CD 46 分钟，一局仅用一次，不记录冷却）`;
-}
+const hasAnything = computed(() => ownCards.value.length > 0 || needsNames.value || enemyTimers.value.length > 0);
 
 function enemyTimeLabel(t: EnemyTimer): string | null {
   const maxReady = Math.max(t.readyAt, t.readyAtMax);
@@ -103,14 +78,6 @@ function enemyTimerTitle(t: EnemyTimer): string {
   return lines.join("\n");
 }
 
-function threatTitle(t: EnemyThreat): string {
-  const lines = [`敌方常见空军 ${t.name} · ${t.cost} 分${t.nuke ? "（核载具）" : ""}`];
-  if (t.options.length) lines.push(t.options.join(" + "));
-  lines.push(`打空返场 ${clock(t.outOfAmmo)} · 阵亡 ${clock(t.destroyed)}`);
-  lines.push(`近战报出现 ${t.seenGames} 场（${t.players} 名敌方玩家）`);
-  return lines.join("\n");
-}
-
 function ownCardTitle(card: AirCard): string {
   const base = delayTitle(card.name, card, { cost: card.cost, options: card.options });
   const t = waitingTimer(card);
@@ -120,10 +87,6 @@ function ownCardTitle(card: AirCard): string {
   return t?.calibrated ? `${base}\n✓ 已通过战机页冷却饼图校准真实剩余时间` : base;
 }
 
-function short(name: string) {
-  if (name.startsWith("AV-8B")) return name.includes("Plus") ? "AV-8B+" : "AV-8B NA";
-  return name.replace(/^(F\/A-18[CD]|F-1[56][A-Z]*|F-22|F-35[AB]|F-117|A-10C|B-1B|B-2|B-52H|EA-6B|L-39|C-17|C-27J|C-130J-30|KC-130J)\s.+$/, "$1");
-}
 </script>
 
 <template>
@@ -132,12 +95,11 @@ function short(name: string) {
       <button type="button" class="air-toggle" :title="minimized ? '展开空军计时' : '收起空军计时'" :aria-expanded="!minimized" @click="emit('toggle')">
         <span class="air-caret" :class="{ open: !minimized }">▸</span>空军
       </button>
-      <span v-if="!minimized && ownCards.length && !air.namesKnown" class="air-hint" title="首次使用新卡组时打开一次左侧战机页，之后永久缓存">开一次战机页以缓存字形</span>
-      <span v-else-if="!minimized && air.enemy.intelReports > 0" class="air-intel num" title="已读取的敌方历史 1.3 战报场数">敌情 {{ air.enemy.intelReports }}场</span>
+      <span v-if="!minimized && needsNames" class="air-hint" title="首次使用新卡组时打开一次左侧战机页，之后永久缓存">开一次战机页以缓存字形</span>
     </div>
 
     <div class="reveal body-reveal" :class="{ visible: !minimized }" :inert="minimized"><div class="reveal-content body" :data-tauri-drag-region="drag">
-      <div v-if="ownCards.length" class="air-line" :data-tauri-drag-region="drag">
+      <div v-if="ownCards.length || (compact && needsNames)" class="air-line" :data-tauri-drag-region="drag">
         <span class="line-tag mine">己</span>
         <div class="chips" :data-tauri-drag-region="drag">
           <span
@@ -153,14 +115,12 @@ function short(name: string) {
             <span v-if="card.copies > 1" class="chip-note num">{{ state(card).available }}/{{ card.copies }}</span>
             <span class="chip-bar" :style="{ transform: `scaleX(${state(card).progress})` }" />
           </span>
-          <span v-if="compact && !air.namesKnown" class="air-hint-inline" title="首次使用该卡组时打开一次左侧战机页，之后永久缓存">开战机页缓存</span>
+          <span v-if="compact && needsNames" class="air-hint-inline" title="首次使用该卡组时打开一次左侧战机页，之后永久缓存">开战机页缓存</span>
         </div>
       </div>
 
-      <div v-if="hasEnemyBlock" class="air-line enemy-line" :data-tauri-drag-region="drag">
-        <span class="line-tag enemy" :title="`敌方固定翼多信号追踪 · 已读取 ${air.enemy.intelReports} 场敌方战报`">
-          敌<span v-if="air.enemy.spotted > 0" class="spot-dot num" :title="`空域检测到 ${air.enemy.spotted} 个敌机标记`">{{ air.enemy.spotted }}</span>
-        </span>
+      <div v-if="enemyTimers.length" class="air-line enemy-line" :data-tauri-drag-region="drag">
+        <span class="line-tag enemy" title="敌方固定翼：按击杀值跳变和对手以往的战报推断出的阵亡冷却">敌</span>
         <div class="chips" :data-tauri-drag-region="drag">
           <span
             v-for="t in enemyTimers" :key="t.key" class="chip enemy-cd"
@@ -178,25 +138,6 @@ function short(name: string) {
               @click.stop="emit('dismiss', t.key)"
             >×</button>
             <span class="chip-bar enemy-bar" :style="{ transform: `scaleX(${enemyProgress(t)})` }" />
-          </span>
-          <span
-            v-for="s in enemyNukeSuspects" :key="`nuke:${s.playerId}`"
-            class="chip enemy-threat nuke"
-            :title="suspectTitle(s)"
-          >
-            <span class="chip-name">☢{{ suspectLabel(s) }}</span>
-            <span class="chip-note num">{{ s.seenGames }}/{{ s.totalGames }}</span>
-          </span>
-          <span
-            v-for="th in enemyThreatsIdle" :key="`th:${th.unitId}:${th.cost}`"
-            class="chip enemy-threat"
-            :title="threatTitle(th)"
-          >
-            <span class="chip-name">{{ short(th.name) }}</span>
-            <span class="chip-note num">{{ th.cost }}</span>
-          </span>
-          <span v-if="!enemyTimers.length && !enemyNukeSuspects.length && !enemyThreatsIdle.length" class="air-hint-inline num">
-            {{ air.enemy.intelReports > 0 ? `已读${air.enemy.intelReports}场` : "待读取战报" }}
           </span>
         </div>
       </div>
@@ -216,8 +157,7 @@ function short(name: string) {
 .air-toggle:hover { color: var(--bax-fg); }
 .air-caret { display: inline-block; transition: transform 220ms cubic-bezier(.34, 1.4, .64, 1); }
 .air-caret.open { transform: rotate(90deg); }
-.air-hint, .air-intel { color: var(--bax-faint); font-size: 10px; font-weight: 400; }
-.air-intel { margin-left: auto; }
+.air-hint { color: var(--bax-faint); font-size: 10px; font-weight: 400; }
 .air-hint-inline { font-size: 10px; color: var(--bax-faint); align-self: center; }
 
 .body-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms cubic-bezier(.16, 1, .3, 1), opacity 160ms ease; }
@@ -232,7 +172,6 @@ function short(name: string) {
 }
 .line-tag.mine { background: color-mix(in srgb, var(--bax-friend) 18%, transparent); color: var(--bax-friend); }
 .line-tag.enemy { background: color-mix(in srgb, var(--bax-foe) 18%, transparent); color: var(--bax-foe); }
-.spot-dot { font-size: 9px; padding: 0 2px; border-radius: 2px; background: var(--bax-foe); color: #fff; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 2px 3px; min-width: 0; flex: 1; }
 .chip {
@@ -272,19 +211,6 @@ function short(name: string) {
 .chip-dismiss:hover { background: color-mix(in srgb, var(--bax-foe) 35%, transparent); color: #fff; }
 .chip-bar.enemy-bar { background: var(--bax-foe); }
 .enemy-ready { color: var(--bax-foe); }
-
-.chip.enemy-threat {
-  background: color-mix(in srgb, var(--bax-surface-2) 65%, transparent);
-  border-color: color-mix(in srgb, var(--bax-foe) 25%, transparent);
-  opacity: .84;
-}
-.chip.enemy-threat .chip-name { font-weight: 500; color: var(--bax-muted); }
-.chip.enemy-threat.nuke {
-  border-color: #ff2626;
-  background: color-mix(in srgb, #ff2626 16%, transparent);
-  opacity: 1;
-}
-.chip.enemy-threat.nuke .chip-name { color: #ff2626; font-weight: 700; }
 
 @keyframes air-ready {
   0%, 100% { opacity: 1; }

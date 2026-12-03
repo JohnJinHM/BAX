@@ -363,8 +363,8 @@ async function exportDiag() {
       </div>
       <label>吸附边缘</label>
       <label class="check"><input type="checkbox" :checked="appearance.snapEdges" @change="run(() => saveSetting(appearance, 'ui.overlay', { snapEdges: ($event.target as HTMLInputElement).checked }))" />拖动松手后靠近屏幕边缘时贴边，展开收起时保持贴边</label>
-      <label>顶部计分覆盖</label>
-      <label class="check"><input type="checkbox" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: ($event.target as HTMLInputElement).checked }))" />对局中采用顶部计分栏紧凑横条（支持自由拖动）</label>
+      <label>计分栏注释行</label>
+      <label class="check"><input type="checkbox" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: ($event.target as HTMLInputElement).checked }))" />对局中排成一行，贴在游戏计分栏正下方：击杀差、离得星还差多少、占点星何时到手（可自由拖动）</label>
     </div>
     <h3>尺寸与外观</h3>
     <div class="grid">

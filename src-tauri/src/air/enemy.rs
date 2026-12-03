@@ -42,6 +42,29 @@ pub struct EnemyThreat {
     pub nuke: bool,
 }
 
+/// 一名敌方玩家近期战报里常带的一种固定翼（不含核挂载）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemyPlayerPlane {
+    pub unit_id: i64,
+    pub name: String,
+    pub seen_games: u32,
+}
+
+/// 一名敌方玩家的空军习惯：挂在开局名单里这名玩家的那一行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemyPlayerAir {
+    pub player_id: u64,
+    /// 读到的这名玩家的 1.3.x 战报场数。
+    pub games: u32,
+    /// 出现场次最多的几种，最常见的在前。
+    pub planes: Vec<EnemyPlayerPlane>,
+}
+
+/// 名单里每名玩家最多列出的机型数。
+const PLANES_PER_PLAYER: usize = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Confidence {
@@ -78,6 +101,7 @@ pub struct EnemyStatus {
     pub spotted: u32,
     pub nuke_suspects: Vec<EnemyNukeSuspect>,
     pub threats: Vec<EnemyThreat>,
+    pub players: Vec<EnemyPlayerAir>,
     pub timers: Vec<EnemyTimer>,
 }
 
@@ -101,6 +125,9 @@ struct LoadoutEntry {
     players: HashSet<u64>,
 }
 
+/// 一种挂载：国家、造价、单位编号、排过序的挂载编号。
+type PlaneKey = (String, i64, i64, Vec<i64>);
+
 /// 从本地 `bax.db` 1.3.x 战报里提炼的全局造价先验：区分某造价属于固定翼还是地面/直升机。
 #[derive(Debug, Default, Clone)]
 pub struct CorpusPrior {
@@ -113,7 +140,7 @@ pub struct CorpusPrior {
 impl CorpusPrior {
     /// 从若干份原始战报 JSON 里统计 1.3.x 造价先验。只采纳飞机造价与 1.3.0 目录完全吻合的战报。
     pub fn from_raw_reports<'a>(reports: impl IntoIterator<Item = &'a str>) -> Self {
-        let mut plane_counts: HashMap<(String, i64, i64, Vec<i64>), (Loadout, u32)> = HashMap::new();
+        let mut plane_counts: HashMap<PlaneKey, (Loadout, u32)> = HashMap::new();
         let mut non_plane_cost: HashMap<i64, f64> = HashMap::new();
         for raw in reports {
             let Ok(root) = serde_json::from_str::<serde_json::Value>(raw) else {
@@ -191,6 +218,16 @@ pub struct EnemyIntel {
     nuke_costs: HashSet<i64>,
     pub nuke_suspects: Vec<EnemyNukeSuspect>,
     pub threats: Vec<EnemyThreat>,
+    pub players: Vec<EnemyPlayerAir>,
+}
+
+/// 一名玩家带过的一种固定翼：机名、国家、出现的场数、按新旧加权的场数。
+#[derive(Debug)]
+struct PlaneHabit {
+    name: String,
+    country: String,
+    seen_games: u32,
+    weight: f64,
 }
 
 #[derive(Debug, Default)]
@@ -203,15 +240,13 @@ struct NukeAcc {
 
 impl EnemyIntel {
     /// 根据各敌方玩家最近多场原始战报构建挂载池。`player_reports` 按时间从新到旧排列。
-    pub fn build(
-        player_reports: &[(u64, Vec<String>)],
-        country_hint: Option<String>,
-    ) -> Self {
+    pub fn build(player_reports: &[(u64, Vec<String>)], country_hint: Option<String>) -> Self {
         let mut plane_map: HashMap<(i64, Vec<i64>), LoadoutEntry> = HashMap::new();
         let mut non_plane_cost: HashMap<i64, f64> = HashMap::new();
         let mut country_votes: BTreeMap<String, f64> = BTreeMap::new();
         let mut nuke_acc: HashMap<(u64, String), NukeAcc> = HashMap::new();
         let mut player_games: HashMap<u64, u32> = HashMap::new();
+        let mut habits: BTreeMap<u64, (u32, HashMap<i64, PlaneHabit>)> = BTreeMap::new();
         let mut report_count = 0u32;
 
         for (player_id, raws) in player_reports {
@@ -263,6 +298,9 @@ impl EnemyIntel {
                     continue;
                 }
                 report_count += 1;
+                let habit = habits.entry(*player_id).or_default();
+                habit.0 += 1;
+                let mut seen_units_this_game: HashSet<i64> = HashSet::new();
                 let mut seen_planes_this_game: HashSet<(i64, Vec<i64>)> = HashSet::new();
                 let mut seen_ground_this_game: HashSet<i64> = HashSet::new();
 
@@ -282,16 +320,27 @@ impl EnemyIntel {
                         if loadout.nuke {
                             continue;
                         }
+                        if seen_units_this_game.insert(uid) {
+                            let plane = habit.1.entry(uid).or_insert_with(|| PlaneHabit {
+                                name: loadout.name.clone(),
+                                country: loadout.country.clone(),
+                                seen_games: 0,
+                                weight: 0.0,
+                            });
+                            plane.seen_games += 1;
+                            plane.weight += recency;
+                        }
                         opts.sort_unstable();
                         if seen_planes_this_game.insert((uid, opts.clone())) {
-                            let entry = plane_map
-                                .entry((uid, opts))
-                                .or_insert_with(|| LoadoutEntry {
-                                    loadout,
-                                    weight: 0.0,
-                                    seen_games: 0,
-                                    players: HashSet::new(),
-                                });
+                            let entry =
+                                plane_map
+                                    .entry((uid, opts))
+                                    .or_insert_with(|| LoadoutEntry {
+                                        loadout,
+                                        weight: 0.0,
+                                        seen_games: 0,
+                                        players: HashSet::new(),
+                                    });
                             entry.weight += recency;
                             entry.seen_games += 1;
                             entry.players.insert(*player_id);
@@ -312,6 +361,32 @@ impl EnemyIntel {
                 .map(|(c, _)| c)
         });
 
+        // 每名玩家常带的机型：只算本局对面这个国家的，按新旧加权的出现场数排。
+        let players: Vec<EnemyPlayerAir> = habits
+            .into_iter()
+            .filter_map(|(player_id, (games, planes))| {
+                let mut list: Vec<(i64, PlaneHabit)> = planes
+                    .into_iter()
+                    .filter(|(_, plane)| country.as_ref().is_none_or(|c| plane.country == *c))
+                    .collect();
+                list.sort_by(|a, b| b.1.weight.total_cmp(&a.1.weight).then(a.0.cmp(&b.0)));
+                let planes: Vec<EnemyPlayerPlane> = list
+                    .into_iter()
+                    .take(PLANES_PER_PLAYER)
+                    .map(|(unit_id, plane)| EnemyPlayerPlane {
+                        unit_id,
+                        name: plane.name,
+                        seen_games: plane.seen_games,
+                    })
+                    .collect();
+                (!planes.is_empty()).then_some(EnemyPlayerAir {
+                    player_id,
+                    games,
+                    planes,
+                })
+            })
+            .collect();
+
         let mut nuke_costs: HashSet<i64> = HashSet::new();
         let mut nuke_rows: Vec<(f64, EnemyNukeSuspect)> = Vec::new();
         for ((player_id, nuke_country), acc) in nuke_acc {
@@ -324,7 +399,10 @@ impl EnemyIntel {
             let mut plane_pairs: Vec<(String, f64)> = acc.planes.into_iter().collect();
             plane_pairs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             let planes = plane_pairs.into_iter().map(|(name, _)| name).collect();
-            let total_games = player_games.get(&player_id).copied().unwrap_or(acc.seen_games);
+            let total_games = player_games
+                .get(&player_id)
+                .copied()
+                .unwrap_or(acc.seen_games);
             nuke_rows.push((
                 acc.weight,
                 EnemyNukeSuspect {
@@ -403,6 +481,7 @@ impl EnemyIntel {
             nuke_costs,
             nuke_suspects,
             threats,
+            players,
         }
     }
 }
@@ -562,10 +641,9 @@ impl EnemyTracker {
         for c in &countries {
             if let Some(list) = self.corpus.planes.get(&(c.clone(), cost)) {
                 for (loadout, count) in list {
-                    if let Some(existing) = plane_candidates
-                        .iter_mut()
-                        .find(|(l, _, _)| l.unit_id == loadout.unit_id && l.options == loadout.options)
-                    {
+                    if let Some(existing) = plane_candidates.iter_mut().find(|(l, _, _)| {
+                        l.unit_id == loadout.unit_id && l.options == loadout.options
+                    }) {
                         existing.1 += *count;
                     } else {
                         plane_candidates.push((loadout.clone(), *count, false));
@@ -579,7 +657,12 @@ impl EnemyTracker {
             f64::from(self.dismissed_costs.get(&cost).copied().unwrap_or(0)) * 90.0;
         let ground_mass: f64 = self.intel.non_plane_cost.get(&cost).copied().unwrap_or(0.0)
             * INTEL_WEIGHT
-            + self.corpus.non_plane_cost.get(&cost).copied().unwrap_or(0.0)
+            + self
+                .corpus
+                .non_plane_cost
+                .get(&cost)
+                .copied()
+                .unwrap_or(0.0)
             + dismiss_penalty;
         let total = plane_mass + ground_mass;
         let plane_prob = if total > 0.0 { plane_mass / total } else { 0.0 };
@@ -596,11 +679,8 @@ impl EnemyTracker {
                     && plane_prob >= 0.65
                     && (visual_hit || plane_prob >= 0.80))
                 || (plane_prob >= 0.86 && cost >= 220);
-            let likely = !confirmed
-                && known_in_intel
-                && *best_known
-                && cost >= 180
-                && plane_prob >= 0.48;
+            let likely =
+                !confirmed && known_in_intel && *best_known && cost >= 180 && plane_prob >= 0.48;
 
             if confirmed || likely {
                 let confidence = if confirmed {
@@ -725,6 +805,7 @@ impl EnemyTracker {
             spotted: self.spotted_now,
             nuke_suspects: self.intel.nuke_suspects.clone(),
             threats: self.intel.threats.clone(),
+            players: self.intel.players.clone(),
             timers: self.timers.clone(),
         }
     }
@@ -741,7 +822,7 @@ mod tests {
         }
         serde_json::json!({
             "matchInfo": {
-                "StartTime": 1796261181,
+                "StartTime": 1700000000,
                 "Data": {
                     player_id.to_string(): {
                         "Id": player_id,
@@ -758,31 +839,56 @@ mod tests {
         let f22 = model::loadout(297, &[1977, 1978]).expect("F-22");
         assert_eq!(f22.cost, 395);
         let raw = fake_report(
-            522116,
+            900101,
             &[
                 serde_json::json!({"Id": 297, "Cost": 395, "OptionIds": [1977, 1978], "DeathTime": 100}),
                 serde_json::json!({"Id": 99999, "Cost": 120, "OptionIds": [], "DeathTime": 120}),
             ],
         );
         let corpus = CorpusPrior::from_raw_reports([raw.as_str()]);
-        let intel = EnemyIntel::build(&[(522116, vec![raw])], None);
+        let intel = EnemyIntel::build(&[(900101, vec![raw])], None);
         assert_eq!(intel.country.as_deref(), Some("USA"));
         assert_eq!(intel.threats.len(), 1);
         assert_eq!(intel.threats[0].name, "F-22 Raptor");
+        // 名单里这名玩家的那一行：一场战报里带过 F-22。
+        assert_eq!(
+            intel.players,
+            [EnemyPlayerAir {
+                player_id: 900101,
+                games: 1,
+                planes: vec![EnemyPlayerPlane {
+                    unit_id: 297,
+                    name: "F-22 Raptor".to_owned(),
+                    seen_games: 1,
+                }],
+            }]
+        );
 
         let mut tracker = EnemyTracker::default();
         tracker.set_corpus(corpus);
         tracker.begin_match("m1");
         tracker.set_intel(intel);
         assert!(tracker.observe_kill_jump(120, 10_000).is_none());
-        tracker.observe_scan(EnemyAirScan { spotted: 1, damaged: 1 }, 19_000);
+        tracker.observe_scan(
+            EnemyAirScan {
+                spotted: 1,
+                damaged: 1,
+            },
+            19_000,
+        );
         let ev = tracker.observe_kill_jump(395, 20_000).expect("F-22 击落");
         assert_eq!(ev.unit_id, 297);
         assert_eq!(ev.destroyed_secs, f22.destroyed);
         assert_eq!(ev.confidence, Confidence::Confirmed);
         assert!(ev.visual_hit);
         assert!(!ev.mixed_death);
-        tracker.observe_scan(EnemyAirScan { spotted: 0, damaged: 0 }, 24_000);
+        tracker.observe_scan(
+            EnemyAirScan {
+                spotted: 0,
+                damaged: 0,
+            },
+            24_000,
+        );
         let mixed = tracker.observe_kill_jump(515, 25_000).expect("混死拆解");
         assert_eq!(mixed.unit_id, 297);
         assert!(mixed.mixed_death);
@@ -797,26 +903,26 @@ mod tests {
     fn nuke_suspects_track_players_even_when_refunded_and_never_start_cd() {
         // 702 MiG-31K (S) 存活返航（WasRefunded=true，无 Cost 字段）+ 299 B-2 Nuke（美军阵营）
         let ru_refunded_nuke = fake_report(
-            522116,
+            900101,
             &[
                 serde_json::json!({"Id": 702, "OptionIds": [], "WasRefunded": true}),
                 serde_json::json!({"Id": 44, "Cost": 225, "OptionIds": [], "DeathTime": 80}),
             ],
         );
         let us_nuke_other_game = fake_report(
-            522117,
+            900102,
             &[serde_json::json!({"Id": 299, "OptionIds": [1083], "WasRefunded": true})],
         );
         let intel = EnemyIntel::build(
             &[
-                (522116, vec![ru_refunded_nuke]),
-                (522117, vec![us_nuke_other_game]),
+                (900101, vec![ru_refunded_nuke]),
+                (900102, vec![us_nuke_other_game]),
             ],
             Some("Russia".to_owned()),
         );
-        // 阵营锁定 Russia：仅预警带俄军核弹的 522116，不误报美军核弹玩家 522117
+        // 阵营锁定 Russia：仅预警带俄军核弹的 900101，不误报美军核弹玩家 900102
         assert_eq!(intel.nuke_suspects.len(), 1);
-        assert_eq!(intel.nuke_suspects[0].player_id, 522116);
+        assert_eq!(intel.nuke_suspects[0].player_id, 900101);
         assert_eq!(intel.nuke_suspects[0].planes, vec!["MiG-31K (S)"]);
         assert_eq!(intel.nuke_suspects[0].seen_games, 1);
         assert_eq!(intel.nuke_suspects[0].total_games, 1);
@@ -827,7 +933,13 @@ mod tests {
         let mut tracker = EnemyTracker::default();
         tracker.begin_match("m-nuke");
         tracker.set_intel(intel);
-        tracker.observe_scan(EnemyAirScan { spotted: 1, damaged: 1 }, 19_000);
+        tracker.observe_scan(
+            EnemyAirScan {
+                spotted: 1,
+                damaged: 1,
+            },
+            19_000,
+        );
         assert!(tracker.observe_kill_jump(1500, 20_000).is_none());
         assert!(tracker.status().timers.is_empty());
     }

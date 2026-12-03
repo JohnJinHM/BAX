@@ -389,6 +389,7 @@ pub fn start(app: AppHandle) {
 
             let mut deck_seen: Option<(Option<String>, Option<SystemTime>)> = None;
             let mut intel_seen: Option<(String, Vec<PlayerId>, u32, Option<String>)> = None;
+            let mut ready_checked = now_ms();
 
             loop {
                 std::thread::sleep(POLL);
@@ -492,6 +493,15 @@ pub fn start(app: AppHandle) {
                 }
 
                 let now = now_ms();
+                // 己方战机冷却到点：响一声。只在到点的那一秒报一次。
+                let ready = state
+                    .with(|inner| inner.tracker.ready_between(ready_checked, now).len())
+                    .unwrap_or(0);
+                ready_checked = now;
+                if ready > 0 {
+                    tracing::info!(planes = ready, "己方战机冷却结束");
+                    crate::overlay::on_air_ready(&app);
+                }
                 dirty |= state.with(|inner| {
                     let a = inner.tracker.prune(now);
                     let b = inner.enemy.prune(now);

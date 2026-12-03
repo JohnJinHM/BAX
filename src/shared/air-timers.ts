@@ -51,6 +51,19 @@ export function clock(secs: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+/** 芯片和浮字上放不下全名：去掉北约代号之类的后缀。 */
+export function shortPlane(name: string): string {
+  if (name.startsWith("AV-8B")) return name.includes("Plus") ? "AV-8B+" : "AV-8B NA";
+  return name
+    .replace(/^(F\/A-18[CD]|F-1[56][A-Z]*|F-22|F-35[AB]|F-117|A-10C|B-1B|B-2|B-52H|EA-6B|L-39|C-17|C-27J|C-130J-30|KC-130J)\s.+$/, "$1")
+    .replace(/^MiG-31K\s*\(S\)$/, "MiG-31K核");
+}
+
+/** 刚就绪、还在提示期内的计时属于哪些卡：就绪浮字用。 */
+export function justReady<T extends { timers: AirTimer[] }>(cards: T[], now: number): T[] {
+  return cards.filter(card => card.timers.some(t => t.readyAt <= now && t.readyAt + READY_LINGER_MS > now));
+}
+
 /** 芯片上的提示文字：造价、挂载和三个等待时间。 */
 export function delayTitle(name: string, delays: AirDelays, extra: { cost?: number; options?: string[] } = {}): string {
   const lines = [extra.cost != null ? `${name} · ${extra.cost} 分` : name];

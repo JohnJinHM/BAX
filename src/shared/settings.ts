@@ -23,7 +23,7 @@ export interface OverlayAppearance {
   expanded: boolean;
   /** 空军计时最小化成一行摘要 */
   airMinimized: boolean;
-  /** 对局中自动采用顶部计分栏宽度的紧凑模式 */
+  /** 对局中排成一行注释，贴在游戏原版计分栏正下方 */
   coverTopHud: boolean;
   autoExpand: boolean;
   collapseBeforeBattleSecs: number;
@@ -72,7 +72,7 @@ export const defaults: Settings = {
   "ui.sortie": { height: 600, playersHeight: 400 },
   "ui.overlay": {
     opacity: 1, fadePosition: 0.5, fadeEndOpacity: 0.2, scale: 1, width: 340,
-    expanded: true, airMinimized: true, coverTopHud: true, autoExpand: true, collapseBeforeBattleSecs: 60, animations: true, snapEdges: true,
+    expanded: true, airMinimized: false, coverTopHud: true, autoExpand: true, collapseBeforeBattleSecs: 60, animations: true, snapEdges: true,
   },
   "ui.alerts": { sound: true, showOverlay: true },
   "ui.hotkeys": { toggleOverlay: "Ctrl+Alt+B", toggleLock: "Ctrl+Alt+L" },

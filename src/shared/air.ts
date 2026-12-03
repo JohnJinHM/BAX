@@ -51,6 +51,14 @@ export interface EnemyThreat {
   nuke: boolean;
 }
 
+/** 一名敌方玩家近期战报里常带的固定翼，最常见的在前；挂在开局名单里这名玩家的那一行 */
+export interface EnemyPlayerAir {
+  playerId: number;
+  /** 读到的这名玩家的 1.3.x 战报场数 */
+  games: number;
+  planes: { unitId: number; name: string; seenGames: number }[];
+}
+
 export type EnemyConfidence = "confirmed" | "likely";
 
 export interface EnemyTimer {
@@ -73,6 +81,7 @@ export interface EnemyAirStatus {
   spotted: number;
   nukeSuspects: EnemyNukeSuspect[];
   threats: EnemyThreat[];
+  players: EnemyPlayerAir[];
   timers: EnemyTimer[];
 }
 

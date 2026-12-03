@@ -7,6 +7,7 @@ import { useBattle, type BattleStatus } from "../shared/battle";
 import { alertText } from "../shared/battle-text";
 import AirPanel from "./AirPanel.vue";
 import { useAir } from "../shared/air";
+import { justReady, shortPlane } from "../shared/air-timers";
 import { overlayItems, rosterGroups, type RosterRow } from "../shared/roster";
 import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -254,10 +255,23 @@ const battle = useBattle();
 // 收起的过程中仍要有内容可画，所以留着最后一次的读数。
 const lastBattle = ref<BattleStatus | null>(null);
 watch(battle, (status) => { if (status) lastBattle.value = status; }, { immediate: true });
-const meterVisible = computed(() => !battle.value && (!expanded.value || oddsShown.value));
+/**
+ * 开局：整个部署期，加开战后的头一分钟。胜率条和核弹预警在这段时间里显示，之后收起。
+ * 开战后的时间以计分栏为准（整场 45 分钟倒数），读不到计分栏时用日志推算的开战时刻。
+ */
+const OPENING_SECS = 60;
+const opening = computed(() => {
+  const m = current.value;
+  if (!m || m.phase === "ended") return false;
+  if (m.phase === "deployment") return true;
+  if (battle.value) return battle.value.remaining >= 45 * 60 - OPENING_SECS;
+  return m.phase === "inBattle" && (elapsed.value == null || elapsed.value <= OPENING_SECS * 1000);
+});
+// 读到计分栏之后战况顶替胜率条；开局这一段两样都留着。
+const meterVisible = computed(() => (!battle.value || opening.value) && (!expanded.value || oddsShown.value));
 const floatingAlerts = computed(() => battle.value?.alerts ?? []);
 
-// 顶部原版 HUD 紧凑覆盖宽度：由外壳按游戏客户区宽换算，不强撑最小高度、不锁死位置。
+// 注释行：对局中排成一行，贴在游戏原版计分栏正下方。宽度由外壳按游戏客户区换算，不强撑最小高度、不锁死位置。
 const cover = ref<{ active: boolean; width: number }>({ active: false, width: 0 });
 const hudCover = computed(() => cover.value.active && appearance.value.coverTopHud && battle.value != null);
 watch(hudCover, async () => { await nextTick(); relayout(); });
@@ -280,7 +294,27 @@ const playerNames = computed(() => {
   return map;
 });
 
-// 开局敌方核弹预警：部署期全程 + 进入对局前 90 秒（或本局新发现核弹情报后 25 秒）红字闪烁提醒谁可能带了核弹。
+// 对手的空军习惯：常带什么飞机、谁可能带核弹。挂在名单里各人的那一行，开局前看。
+const airHabits = computed(() => {
+  const map: Record<number, { games: number; planes: { name: string; seenGames: number }[]; nuke: { planes: string[]; seenGames: number; totalGames: number } | null }> = {};
+  const enemy = air.value?.enemy;
+  if (!enemy || !current.value) return map;
+  const entry = (id: number) => (map[id] ??= { games: 0, planes: [], nuke: null });
+  for (const p of enemy.players ?? []) Object.assign(entry(p.playerId), { games: p.games, planes: p.planes });
+  for (const s of enemy.nukeSuspects ?? []) entry(s.playerId).nuke = s;
+  return map;
+});
+function habitTitle(id: number): string {
+  const habit = airHabits.value[id];
+  if (!habit) return "";
+  const lines: string[] = [];
+  if (habit.nuke) lines.push(`可能带核弹：${habit.nuke.planes.join(" / ")}（近 ${habit.nuke.totalGames} 场战报里 ${habit.nuke.seenGames} 场带了）`);
+  if (habit.planes.length) lines.push(`常带的固定翼（近 ${habit.games} 场 1.3 战报里出现的场数）：${habit.planes.map(p => `${p.name} ${p.seenGames} 场`).join("，")}`);
+  return lines.join("\n");
+}
+
+// 开局敌方核弹预警：部署期全程加开战后的头一分钟红字闪烁，提醒谁可能带了核弹。
+// 情报是开局后才读到的（对手的战报还在补取）：从读到起也闪 25 秒，免得错过。
 const nukeAlertUntil = ref(0);
 let nukeAlertSig = "";
 watch([current, () => air.value?.enemy.nukeSuspects], ([m, suspects]) => {
@@ -307,10 +341,7 @@ const nukeOpeningAlert = computed(() => {
   const m = current.value;
   const suspects = air.value?.enemy.nukeSuspects ?? [];
   if (!airShown.value || !m || !suspects.length) return null;
-  const inOpening = m.phase === "deployment"
-    || (battle.value != null ? battle.value.remaining >= 2610 : (elapsed.value == null || elapsed.value <= 90_000))
-    || now.value < nukeAlertUntil.value;
-  if (!inOpening) return null;
+  if (!opening.value && now.value >= nukeAlertUntil.value) return null;
   const items = suspects.map(s => {
     const who = playerNames.value[s.playerId] ?? `#${s.playerId}`;
     const carrier = s.planes.map(shortNukePlane).join("/");
@@ -318,6 +349,11 @@ const nukeOpeningAlert = computed(() => {
   });
   return `可能带核弹：${items.join(" · ")}`;
 });
+
+// 己方战机冷却结束：就绪的那几秒在面板下方浮一行字（同时外壳按提醒设置响一声）。
+const readyNotes = computed(() => airShown.value
+  ? justReady(air.value?.own ?? [], now.value).map(card => ({ key: card.key, text: `${shortPlane(card.name)} 就绪` }))
+  : []);
 
 const emptyText = computed(() => {
   const log = snapshot.value?.log;
@@ -517,8 +553,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
     ref="root"
     class="overlay-root"
     :style="{
-      zoom: hudCover ? 1 : appearance.scale,
-      width: (hudCover ? cover.width : Math.min(appearance.width, workArea.width / appearance.scale)) + 'px',
+      zoom: appearance.scale,
+      width: (hudCover ? cover.width / appearance.scale : Math.min(appearance.width, workArea.width / appearance.scale)) + 'px',
     }"
   >
   <div
@@ -527,11 +563,11 @@ watch(appearance, () => requestAnimationFrame(relayout));
     :class="{ unlocked: !locked, 'hud-cover': hudCover, alerting: activeAlert, 'automatic-motion': automaticMotion, 'no-motion': !appearance.animations }"
     :data-tauri-drag-region="hudCover && !locked ? '' : undefined"
     :style="{
-      '--bax-opacity': hudCover ? 1 : appearance.opacity,
-      '--bax-fade-position': `${hudCover ? 0 : appearance.fadePosition * 100}%`,
-      '--bax-edge-opacity': hudCover ? 1 : appearance.opacity * appearance.fadeEndOpacity,
-      top: tipTop / (hudCover ? 1 : appearance.scale) + 'px',
-      maxHeight: workArea.height / (hudCover ? 1 : appearance.scale) + 'px',
+      '--bax-opacity': appearance.opacity,
+      '--bax-fade-position': `${appearance.fadePosition * 100}%`,
+      '--bax-edge-opacity': appearance.opacity * appearance.fadeEndOpacity,
+      top: tipTop / appearance.scale + 'px',
+      maxHeight: workArea.height / appearance.scale + 'px',
     }"
   >
     <div v-if="hudCover" class="cover-tools">
@@ -598,7 +634,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
     <div v-if="hudCover" class="cover-body" :data-tauri-drag-region="locked ? undefined : ''">
       <BattleStrip v-if="lastBattle" :status="lastBattle" :animations="appearance.animations" compact :draggable="!locked" />
       <div ref="airBox" class="reveal air-reveal" :class="{ visible: airShown && !appearance.airMinimized }" :aria-hidden="!airShown || appearance.airMinimized" :inert="!airShown || appearance.airMinimized"><div class="reveal-content">
-        <AirPanel v-if="air" :air="air" :minimized="appearance.airMinimized" :player-names="playerNames" compact :draggable="!locked" @toggle="toggleAir" @dismiss="dismissEnemyAir" />
+        <AirPanel v-if="air" :air="air" :minimized="appearance.airMinimized" compact :draggable="!locked" @toggle="toggleAir" @dismiss="dismissEnemyAir" />
       </div></div>
     </div>
 
@@ -662,6 +698,10 @@ watch(appearance, () => requestAnimationFrame(relayout));
                 <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(item.player).length }" :aria-hidden="!specsVisible || !specsFor(item.player).length">
                   <span class="spec-hint" :title="specsFor(item.player).map(s => s.name).join(' + ')"><span>本局专精</span><SpecIcon v-for="spec in specsFor(item.player).slice(0, 2)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /></span>
                 </span>
+                <span v-if="airHabits[item.player.id]" class="air-habit" :title="habitTitle(item.player.id)">
+                  <span v-if="airHabits[item.player.id].nuke" class="habit-nuke">☢ 可能带核 {{ airHabits[item.player.id].nuke!.planes.map(shortPlane).join("/") }}<small class="num">{{ airHabits[item.player.id].nuke!.seenGames }}/{{ airHabits[item.player.id].nuke!.totalGames }}</small></span>
+                  <span v-if="airHabits[item.player.id].planes.length" class="habit-planes"><span class="habit-k">常带</span><template v-for="plane in airHabits[item.player.id].planes" :key="plane.name"><span class="habit-plane">{{ shortPlane(plane.name) }}<small class="num">{{ plane.seenGames }}/{{ airHabits[item.player.id].games }}</small></span></template></span>
+                </span>
               </template>
             </span>
             <span
@@ -709,14 +749,16 @@ watch(appearance, () => requestAnimationFrame(relayout));
     </div></div>
 
     <div v-if="!hudCover" ref="airBox" class="reveal air-reveal" :class="{ visible: airShown }" :aria-hidden="!airShown" :inert="!airShown"><div class="reveal-content">
-      <AirPanel v-if="air" :air="air" :minimized="appearance.airMinimized" :player-names="playerNames" @toggle="toggleAir" @dismiss="dismissEnemyAir" />
+      <AirPanel v-if="air" :air="air" :minimized="appearance.airMinimized" @toggle="toggleAir" @dismiss="dismissEnemyAir" />
     </div></div>
 
     <div v-if="failure || reportFailure" class="failure">{{ failure || reportFailure }}</div>
   </div>
 
-  <!-- 开局核弹预警 + 阶段末尾提醒直接浮在黑框下方完全透明区：无底框、纯红闪烁、不发光、熄灭完全透明 -->
-  <div v-if="nukeOpeningAlert || floatingAlerts.length" class="floating-alerts" aria-live="polite">
+  <!-- 开局核弹预警 + 阶段末尾提醒直接浮在黑框下方完全透明区：无底框、纯红闪烁、不发光、熄灭完全透明。
+       己方战机就绪的浮字也在这里：己方颜色，带深色描边，闪三下后常亮到消失。 -->
+  <div v-if="nukeOpeningAlert || floatingAlerts.length || readyNotes.length" class="floating-alerts" aria-live="polite">
+    <span v-for="note in readyNotes" :key="note.key" class="ready-note">{{ note.text }}</span>
     <span v-if="nukeOpeningAlert" class="floating-alert nuke-alert">{{ nukeOpeningAlert }}</span>
     <span v-for="alert in floatingAlerts" :key="alert" class="floating-alert">{{ alertText[alert] }}</span>
   </div>
@@ -758,8 +800,23 @@ watch(appearance, () => requestAnimationFrame(relayout));
   0%, 54% { opacity: 1; }
   54.01%, 100% { opacity: 0; }
 }
+.ready-note {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--bax-friend);
+  -webkit-text-stroke: 2px rgb(0 0 0 / .8);
+  paint-order: stroke fill;
+  animation: ready-note-in 1500ms ease-in-out both;
+}
+@keyframes ready-note-in {
+  0% { opacity: 0; transform: translateY(-4px); }
+  12%, 28%, 52%, 68%, 100% { opacity: 1; transform: translateY(0); }
+  40%, 80% { opacity: .25; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .floating-alert { animation: none; }
+  .floating-alert, .ready-note { animation: none; }
 }
 .match-context { margin-top: 4px; color: var(--bax-muted); font-size: 11px; }
 .spec-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms cubic-bezier(.16, 1, .3, 1), opacity 160ms ease-out; }
@@ -784,15 +841,18 @@ watch(appearance, () => requestAnimationFrame(relayout));
   line-height: 1.35;
   position: relative;
 }
+/* 注释行：贴在原版计分栏下面的一条，不透明度跟设置走 */
 .panel.hud-cover {
-  padding: 2px 5px 3px;
-  border-radius: 0 0 5px 5px;
-  border-top: 0;
-  background: rgb(var(--bax-bg-rgb) / 0.96);
+  --bax-tools-space: 58px;
+  padding: 2px 6px 3px;
+  border-radius: 5px;
+  background: rgb(var(--bax-bg-rgb) / var(--bax-opacity));
   display: flex;
   flex-direction: column;
   line-height: 1.15;
 }
+.panel.hud-cover.unlocked { --bax-tools-space: 96px; }
+.panel.hud-cover .meter { margin-top: 3px; }
 .cover-body {
   display: flex;
   flex-direction: column;
@@ -1262,6 +1322,14 @@ header {
   color: var(--bax-warn);
   font-size: 11px;
 }
+
+/* 对手的空军习惯：名字下面的一小行 */
+.air-habit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 10px; line-height: 1.3; color: var(--bax-muted); }
+.air-habit small { margin-left: 2px; font-size: 9px; color: var(--bax-faint); }
+.habit-nuke { color: #ff2626; font-weight: 700; }
+.habit-nuke small { color: inherit; opacity: .8; }
+.habit-planes { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
+.habit-k { color: var(--bax-faint); }
 
 .name a { color: inherit; text-decoration: underline; text-decoration-color: var(--bax-faint); text-underline-offset: 3px; }
 .name a:hover { color: var(--bax-accent-text); text-decoration-color: currentColor; }

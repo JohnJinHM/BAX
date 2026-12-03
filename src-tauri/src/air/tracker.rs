@@ -413,6 +413,19 @@ impl Tracker {
         changed
     }
 
+    /// 在 `since`（不含）到 `now`（含）之间到点的计时各属于哪张卡：就绪的那一刻提醒一次用。
+    pub fn ready_between(&self, since: u64, now: u64) -> Vec<&str> {
+        self.own
+            .iter()
+            .flat_map(|card| {
+                card.timers
+                    .iter()
+                    .filter(move |t| t.ready_at > since && t.ready_at <= now)
+                    .map(move |_| card.loadout.name.as_str())
+            })
+            .collect()
+    }
+
     pub fn view(&self) -> Vec<Card> {
         self.own.clone()
     }
@@ -594,6 +607,10 @@ mod tests {
         let last = fly(&mut tracker, &[sighted(0, 1.0)], T0, 5);
         let (_, at) = vanish(&mut tracker, &[], last);
         let done = at + plane(169).out_of_ammo as u64 * 1000;
+        // 到点的那一刻报一次，之前之后都不报。
+        assert!(tracker.ready_between(at, done - 1).is_empty());
+        assert_eq!(tracker.ready_between(done - 1, done), ["Su-35S"]);
+        assert!(tracker.ready_between(done, done + 1000).is_empty());
         assert!(!tracker.prune(done + READY_LINGER_MS - 1));
         assert!(tracker.prune(done + READY_LINGER_MS));
         assert!(tracker.view()[0].timers.is_empty());
