@@ -32,7 +32,7 @@ export function returnLine(slope: number, end: number, logarithmic: boolean): nu
   });
 }
 
-export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) => boolean, includeRefunded: boolean, excludeZero: boolean) {
+export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) => boolean, includeRefunded: boolean, showZero: boolean) {
   const points = new Map<string, ScorePoint>();
   let eligible = 0, plotted = 0, excludedZero = 0, totalScore = 0, totalCost = 0;
   for (const player of players) {
@@ -41,7 +41,7 @@ export function unitScatter(players: PlayerReport[], matches: (unit: UnitRow) =>
       eligible += unit.count - (includeRefunded ? 0 : unit.refunded);
       for (const sample of unit.scoredDeployments) {
         if (!includeRefunded && sample.refunded) continue;
-        if (excludeZero && sample.destructionScore === 0) { excludedZero++; continue; }
+        if (!showZero && sample.destructionScore === 0) { excludedZero++; continue; }
         if (sample.cost == null) continue;
         const { cost, destructionScore: score } = sample;
         const key = cost + "/" + score;

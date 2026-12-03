@@ -43,7 +43,7 @@ const playerOptions = computed(() => props.players.filter(p => !team.value || p.
 const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ value, label }));
 const query = ref("");
 const includeRefunded = ref(true);
-const excludeZero = ref(true);
+const showZero = ref(false);
 const batch = ref(0);
 const manualSlice = ref<number | null>(null);
 const start = ref(0);
@@ -107,7 +107,7 @@ const sliceAt = computed(() => manualSlice.value ?? peakFieldTime(
 ));
 const scoped = computed(() => filtered.value.filter((s) => inRange(s, scopeStart.value, scopeEnd.value)));
 const visiblePlayers = computed(() => props.players.filter((p) => (!team.value || p.team === team.value) && selectedPlayers.value.includes(p.id)));
-const scatter = computed(() => unitScatter(visiblePlayers.value, matchesUnit, includeRefunded.value, excludeZero.value));
+const scatter = computed(() => unitScatter(visiblePlayers.value, matchesUnit, includeRefunded.value, showZero.value));
 const fullRange = computed(() => start.value === 0 && end.value === fullEnd.value);
 const wholeReport = computed(() => fullRange.value && includeRefunded.value);
 const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
@@ -176,7 +176,7 @@ function setRange(a: number, b: number) {
   end.value = Math.max(lo, Math.min(fullEnd.value, Math.round(Math.max(a, b))));
 }
 function resetFilters() {
-  excludeZero.value = true;
+  showZero.value = false;
   team.value = ""; selectedPlayers.value = props.players.map(p => p.id); selectedKinds.value = Object.keys(unitClassNames); query.value = ""; includeRefunded.value = true;
 }
 function select(units: Entry[], event: MouseEvent) { selected.value = selectKeys(selected.value, units.map(s => s.key), event.shiftKey, true); }
@@ -309,7 +309,7 @@ watch(mode, async next => {
     <div ref="controls" class="explorer-controls">
     <div class="heading"><h3>单位分析</h3><span v-if="mode === 'scatter'" class="muted">全场 · {{ count(scatter.eligible) }} 次出兵</span><span v-else-if="mode !== 'field'" class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
     <div class="modes" role="group" aria-label="分析视图">
-      <button v-for="item in ([['scatter', '价值与摧毁'], ['life', '存续时间'], ['players', '出兵批次'], ['field', '在场单位'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
+      <button v-for="item in ([['scatter', '价值与摧毁'], ['field', '在场单位'], ['life', '存续时间'], ['players', '出兵批次'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
     </div>
     <div class="filters">
       <label>队伍<select v-model="team" class="dropdown-trigger"><option value="">双方队伍</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
@@ -340,7 +340,7 @@ watch(mode, async next => {
           @slice="manualSlice = $event" @range="setRange" @select="selectFromTimeBar" />
       </div>
     </div>
-    <UnitScoreScatter v-if="mode === 'scatter'" v-model:exclude-zero="excludeZero" :data="scatter" :loading="loadingScores" :team-label="teamLabel" :team-color="teamColor"
+    <UnitScoreScatter v-if="mode === 'scatter'" v-model:show-zero="showZero" :data="scatter" :loading="loadingScores" :team-label="teamLabel" :team-color="teamColor"
       :selected-players="visiblePlayers.length < players.length ? visiblePlayers : null" :player-color="playerColor" />
     <KeepAlive>
       <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" />

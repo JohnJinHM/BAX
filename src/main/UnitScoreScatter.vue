@@ -14,7 +14,7 @@ const props = defineProps<{
   selectedPlayers: Pick<PlayerReport, "id" | "name" | "team">[] | null;
   playerColor: (id: number) => string;
 }>();
-const excludeZero = defineModel<boolean>("excludeZero", { required: true });
+const showZero = defineModel<boolean>("showZero", { required: true });
 const expanded = ref(false);
 const logarithmic = ref(false);
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
@@ -102,7 +102,7 @@ const option = computed<EChartsCoreOption>(() => {
   <section class="scatter" aria-label="单位价值与摧毁分散点图">
     <header>
       <h4>单位价值与摧毁分</h4>
-      <div class="chart-controls"><label class="zero"><input v-model="excludeZero" type="checkbox" />排除 0 摧毁</label>
+      <div class="chart-controls"><label class="zero"><input v-model="showZero" type="checkbox" />显示零摧毁单位</label>
       <div class="scale" role="group" aria-label="散点图坐标轴">
         <button type="button" :aria-pressed="!logarithmic" @click="logarithmic = false">线性轴</button>
         <button type="button" :aria-pressed="logarithmic" @click="logarithmic = true">对数轴</button>
@@ -125,7 +125,7 @@ const option = computed<EChartsCoreOption>(() => {
         </table></div>
       </details>
     </template>
-    <p v-else class="empty" role="status">{{ !data.eligible ? "没有符合筛选的单位。" : data.excludedZero === data.eligible ? "这些单位的摧毁分均为 0。取消「排除 0 摧毁」可查看。" : loading ? "正在读取战报摧毁明细…" : "缺少可核对的单位价值或战报摧毁明细。" }}</p>
+    <p v-else class="empty" role="status">{{ !data.eligible ? "没有符合筛选的单位。" : data.excludedZero === data.eligible ? "这些单位的摧毁分均为 0。勾选「显示零摧毁单位」可查看。" : loading ? "正在读取战报摧毁明细…" : "缺少可核对的单位价值或战报摧毁明细。" }}</p>
   </section>
 </template>
 <style scoped>
