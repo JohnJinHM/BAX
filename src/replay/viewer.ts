@@ -184,7 +184,7 @@ export class ReplayViewer {
     const exportButton = html("button", "rv-export-open", "导出视频");
     exportButton.type = "button";
     exportButton.onclick = () => this.openExport();
-    transport.append(play, time, end, speed, timeline, exportButton);
+    transport.append(play, time, end, speed, timeline, this.volumeControl(), exportButton);
     this.root.append(scene, transport);
     host.append(this.root);
 
@@ -544,6 +544,30 @@ export class ReplayViewer {
   }
 
   // ---------------------------------------------------------------- 播放
+
+  private volumeControl() {
+    const label = html("label", "rv-volume", "音量");
+    const slider = html("input");
+    Object.assign(slider, { type: "range", min: "0", max: "100", step: "1", value: "100" });
+    slider.setAttribute("aria-label", "回放音量");
+    const key = "bax.replay.volumePercent";
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved !== null && /^\d{1,3}$/.test(saved) && Number(saved) <= 100) slider.value = saved;
+    } catch { /* 存储不可用时，音量仍可在本次回放中调整。 */ }
+    const apply = () => {
+      this.audio.setVolume(slider.valueAsNumber / 100);
+      slider.setAttribute("aria-valuetext", slider.value + "%");
+      label.title = `回放音量 ${slider.value}%`;
+    };
+    apply();
+    slider.oninput = apply;
+    slider.onchange = () => {
+      try { localStorage.setItem(key, slider.value); } catch { /* 仅在本次生效。 */ }
+    };
+    label.append(slider);
+    return label;
+  }
 
   private audioUnavailable() {
     this.soundSwitch.checked = false;

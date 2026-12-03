@@ -16,6 +16,8 @@ const mix: Record<Cue, [group: string, gap: number, priority: number]> = {
 export class ReplayAudio {
   private ctx: AudioContext | null = null;
   private output: DynamicsCompressorNode | null = null;
+  private master: GainNode | null = null;
+  private volume = 1;
   private buffer: AudioBuffer | null = null;
   private loading: Promise<void> | null = null;
   private voices = new Map<AudioBufferSourceNode, { gain: GainNode; priority: number }>();
@@ -31,6 +33,16 @@ export class ReplayAudio {
     this.events = null;
   }
 
+  setVolume(value: number) {
+    this.volume = value;
+    if (!this.master) return;
+    const { gain, context } = this.master;
+    const now = context.currentTime, current = gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(current, now);
+    gain.linearRampToValueAtTime(value, now + .015);
+  }
+
   async unlock() {
     if (!this.ctx) {
       this.ctx = new AudioContext();
@@ -38,7 +50,9 @@ export class ReplayAudio {
       this.output.threshold.value = -10;
       this.output.knee.value = 8;
       this.output.ratio.value = 4;
-      this.output.connect(this.ctx.destination);
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.output.connect(this.master).connect(this.ctx.destination);
     }
     const ctx = this.ctx;
     const running = ctx.state === "running" ? Promise.resolve() : ctx.resume();
@@ -65,6 +79,7 @@ export class ReplayAudio {
   }
 
   async audition(cue: Cue) {
+    if (this.volume === 0) return;
     const generation = this.generation;
     await this.unlock();
     if (this.generation === generation && !document.hidden) this.play(cue, 1, 0, 1);
@@ -72,7 +87,7 @@ export class ReplayAudio {
 
   private play(cue: Cue, level: number, pan: number, rate: number) {
     const ctx = this.ctx;
-    if (!ctx || !this.buffer || !this.output || ctx.state !== "running") return false;
+    if (!ctx || !this.buffer || !this.output || !this.volume || ctx.state !== "running") return false;
     const priority = mix[cue][2];
     if (this.voices.size >= 6) {
       let lowest: AudioBufferSourceNode | null = null, value = priority;
@@ -96,7 +111,7 @@ export class ReplayAudio {
   }
 
   tick(from: number, to: number, stage: ReplayStage, shots: boolean, bullets: boolean, selected: number | null) {
-    if (to <= from || !this.buffer || !this.ctx || !this.build || document.hidden) return;
+    if (to <= from || !this.volume || !this.buffer || !this.ctx || !this.build || document.hidden) return;
     const events = this.events ??= this.build(), now = this.ctx.currentTime;
     const picks = new Map<string, { e: SoundEvent; gain: number; pan: number; rank: number }>();
     for (let i = lowerBound(events, from, e => e.at); i < events.length && events[i].at <= to; i++) {
@@ -125,7 +140,8 @@ export class ReplayAudio {
   dispose() {
     this.setScene(null);
     this.output?.disconnect();
+    this.master?.disconnect();
     if (this.ctx) void this.ctx.close();
-    this.ctx = this.output = this.buffer = null;
+    this.ctx = this.output = this.master = this.buffer = null;
   }
 }

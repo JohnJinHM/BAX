@@ -191,6 +191,8 @@
 .rv-clock { font: 500 22px var(--rv-mono); font-variant-numeric: tabular-nums; }
 .rv-end { font: 12px var(--rv-mono); color: var(--rv-muted); white-space: nowrap; }
 .rv-speed { background: var(--rv-surface-2); border: 1px solid var(--rv-border); border-radius: 4px; padding: 5px 9px; font-family: var(--rv-mono) !important; }
+.rv-volume { display: inline-flex; align-items: center; gap: 5px; color: var(--rv-soft); font-size: 12px; white-space: nowrap; }
+.rv-volume input { width: clamp(48px, 7cqw, 80px); margin: 0; accent-color: var(--rv-accent); cursor: pointer; }
 .rv-export-open { flex: none; white-space: nowrap; background: var(--rv-surface-2); border: 1px solid var(--rv-border); border-radius: 4px; padding: 5px 9px; }
 .rv:not(.rv-loaded) .rv-export-open { display: none; }
 .rv-export-dialog {
@@ -245,7 +247,8 @@
   .rv-clock { font-size: 18px; }
 }
 @container (max-width: 460px) {
-  .rv-transport { padding-inline: 6px; gap: 5px; }
-  .rv-timeline { min-width: 20px; margin-left: 0; }
+  .rv-transport { flex-wrap: wrap; padding-inline: 6px; gap: 5px; }
+  .rv-volume { margin-left: auto; }
+  .rv-timeline { order: 1; flex-basis: 100%; margin-left: 0; }
   .rv-export-open, .rv-speed { padding-inline: 5px; }
 }
