@@ -5,13 +5,12 @@ import { computed, ref, useId, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
-import { deploymentModels } from "./deployment-models";
+import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
 import { archivedReplay, commands, errorText, useSnapshot } from "../shared/engine";
-import { appearanceRevision } from "../shared/skin";
+import { colors, axisCommon, tooltipCommon, escapeChartText } from "./report-chart";
 import {
-  compositionGroups,
   count,
   mmss,
   rating,
@@ -112,30 +111,6 @@ async function requestNow() {
 
 // ------------------------------------------------------------ 队伍与颜色
 
-function cssVar(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-
-const colors = computed(() => {
-  // 依赖外观：换皮肤或改了个人颜色、字号后重新取值，图表跟着换
-  void appearanceRevision.value;
-  const scale = Number(cssVar("--bax-font-scale"));
-  return {
-    /** 图表文字按主窗口字号缩放 */
-    fontScale: Number.isFinite(scale) && scale > 0 ? scale : 1,
-    fg: cssVar("--bax-fg"),
-    muted: cssVar("--bax-muted"),
-    faint: cssVar("--bax-faint"),
-    grid: cssVar("--bax-border"),
-    surface: cssVar("--bax-surface"),
-    surface2: cssVar("--bax-surface-2"),
-    friend: cssVar("--bax-friend"),
-    foe: cssVar("--bax-foe"),
-    alpha: cssVar("--bax-alpha"),
-    bravo: cssVar("--bax-bravo"),
-  };
-});
-
 const selfTeam = computed<Team | null>(() => {
   const v = view.value;
   if (!v?.analysis) return null;
@@ -196,10 +171,6 @@ function date(at: number | null | undefined): string {
   return new Date(at).toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-function escape(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
 function eloDelta(p: PlayerReport): string {
   if (p.oldRating == null || p.newRating == null) return "";
   const d = Math.round(p.newRating - p.oldRating);
@@ -207,38 +178,6 @@ function eloDelta(p: PlayerReport): string {
 }
 
 // ------------------------------------------------------------ 图表
-
-const axisCommon = computed(() => ({
-  axisLine: { lineStyle: { color: colors.value.faint } },
-  axisTick: { show: false },
-  axisLabel: { color: colors.value.muted, fontSize: 11 * colors.value.fontScale },
-  splitLine: { lineStyle: { color: colors.value.grid } },
-}));
-
-const tooltipCommon = computed(() => ({
-  backgroundColor: colors.value.surface2,
-  borderColor: colors.value.grid,
-  textStyle: { color: colors.value.fg, fontSize: 12 * colors.value.fontScale },
-  confine: true,
-}));
-
-/** 纵轴的玩家名：文字用正文颜色，前面一小块队伍颜色。 */
-function playerAxisLabel(rows: PlayerReport[]) {
-  const c = colors.value;
-  return {
-    color: c.fg,
-    fontSize: 11 * c.fontScale,
-    formatter: (_value: string, i: number) => {
-      const value = name(rows[i]);
-      const short = value.length > 14 ? `${value.slice(0, 13)}…` : value;
-      return `{t${rows[i]?.team === teamOrder.value[0] ? 0 : 1}|▍}${short}`;
-    },
-    rich: {
-      t0: { color: teamColor(teamOrder.value[0]), padding: [0, 4, 0, 0] },
-      t1: { color: teamColor(teamOrder.value[1]), padding: [0, 4, 0, 0] },
-    },
-  };
-}
 
 function cumulativeValues(values: number[]): [number, number][] {
   const points: [number, number][] = [[0, 0]];
@@ -287,7 +226,7 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
       formatter: (items: { seriesName: string; value: [number, number]; color: string }[]) => {
         if (!items.length) return "";
         const head = `开局后第 ${items[0].value[0]} 分钟末`;
-        const rows = items.map((i) => `<span style="color:${i.color}">■</span> ${escape(i.seriesName)}　${count(i.value[1])}`);
+        const rows = items.map((i) => `<span style="color:${i.color}">■</span> ${escapeChartText(i.seriesName)}　${count(i.value[1])}`);
         return [head, ...rows].join("<br>");
       },
     },
@@ -305,7 +244,6 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
 });
 
 /** 每人的兵种构成。 */
-const visibleComposition = ref(compositionGroups.map(g => g.key));
 const compositionMetrics = {
   value: { name: "出兵价值", hint: "累计所选出兵单位的估算成本。" },
   damage: { name: "伤害", hint: "统计所选出兵单位整次存续期间的伤害。" },
@@ -314,71 +252,13 @@ const compositionMetrics = {
 };
 const compositionMetric = ref<keyof typeof compositionMetrics>("value");
 const compositionOptions = Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name }));
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-function toggleComposition(key: string) {
-  visibleComposition.value = visibleComposition.value.includes(key)
-    ? visibleComposition.value.filter(value => value !== key) : [...visibleComposition.value, key];
-}
-function selectComposition(key: string) {
-  if (compositionGroups.some(g => g.key === key)) visibleComposition.value = [key];
-}
-const compositionOption = computed<EChartsCoreOption | null>(() => {
-  const v = view.value;
-  if (!v?.analysis) return null;
-  const rows = players.value;
-  const totals = rows.map((p) => p.composition.reduce((s, c) => s + c[compositionMetric.value], 0));
-  const series = compositionGroups.map((group) => ({
-    id: group.key,
-    name: group.name,
-    type: "bar",
-    stack: "value",
-    stackOrder: "seriesAsc",
-    color: group.color,
-    barWidth: 14,
-    itemStyle: { borderColor: colors.value.surface, borderWidth: 1 },
-    emphasis: { focus: "series" },
-    data: rows.map((p) =>
-      visibleComposition.value.includes(group.key) ? p.composition.filter((c) => group.classes.includes(c.class)).reduce((s, c) => s + c[compositionMetric.value], 0) : 0,
-    ),
+const compositionRows = computed<ClassBarRow[]>(() => {
+  const metric = compositionMetric.value === "value" ? "deployedScore" : compositionMetric.value;
+  return players.value.map(p => ({
+    id: p.id, name: name(p), team: p.team,
+    models: p.units.map(u => ({ id:u.unitId, name:u.unitName, kind:u.class, value:u[metric] })),
   }));
-  return {
-    animation: !reduceMotion.matches,
-    animationDuration: 240,
-    animationDurationUpdate: 240,
-    animationEasingUpdate: "cubicOut",
-    grid: { left: 130, right: 24, top: 12, bottom: 28 },
-    tooltip: {
-      ...tooltipCommon.value,
-      trigger: "item",
-      enterable: true,
-      formatter: (item: { seriesId: string; seriesName: string; dataIndex: number; value: number; color: string }) => {
-        const p = rows[item.dataIndex];
-        const total = totals[item.dataIndex] || 1;
-        const group = compositionGroups.find(g => g.key === item.seriesId);
-        const metric = compositionMetric.value === "value" ? "deployedScore" : compositionMetric.value;
-        const models = [...deploymentModels(p.units.filter(u => group?.classes.includes(u.class))).values()]
-          .sort((a,b) => b[metric] - a[metric]);
-        const valueText = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-        const details = models.map(u => "<div>" + escape(u.unitName) + "　" + valueText(u[metric]) + "</div>").join("");
-        return escape(name(p)) + " · " + escape(item.seriesName) + "<br>" + compositionMetrics[compositionMetric.value].name
-          + "　" + valueText(item.value) + "（" + Math.round(item.value / total * 100) + "%）"
-          + '<div style="max-height:36vh;overflow:auto;margin-top:6px">' + details + "</div>";
-      },
-    },
-    xAxis: { type: "value", ...axisCommon.value },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: rows.map((p) => String(p.id)),
-      ...axisCommon.value,
-      splitLine: { show: false },
-      axisLabel: playerAxisLabel(rows),
-    },
-    series,
-  };
 });
-
-const compositionHeight = computed(() => players.value.length * 26 + 46);
 
 function pendingText(row: HistoryRow | null | undefined): string {
   const r = row?.report;
@@ -492,6 +372,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
       <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
       <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
       <p v-else-if="!replay" class="hint">本机未找到本场回放。</p>
+      <p class="hint">单位回收时间可能不准确。</p>
       <details v-for="p in extraReplayPlayers" :key="p.id ?? 'unknown'" class="replay-extra">
         <summary>{{ replayPlayerName(p) }} · 单位摧毁明细</summary>
         <ReplayUnitList :units="p.units" :targets="targets" />
@@ -510,27 +391,16 @@ function pendingText(row: HistoryRow | null | undefined): string {
 
       <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder"
         :team-label="teamLabel" :team-color="teamColor" @range="(start, end) => selectedRange = [start, end]" />
-      <section aria-label="兵种构成">
-        <div class="row composition-head">
+      <PlayerClassBars :rows="compositionRows" :teams="teamOrder" :team-color="teamColor"
+        :metric="compositionMetrics[compositionMetric].name" label="兵种构成">
+        <template #controls>
           <h3>兵种构成</h3>
-          <label>统计 <select v-model="compositionMetric">
+          <label>统计 <select v-model="compositionMetric" class="composition-metric">
             <option v-for="metric in compositionOptions" :key="metric.value" :value="metric.value">{{ metric.label }}</option>
           </select></label>
-          <button @click="visibleComposition = compositionGroups.map(g => g.key)">全选类型</button>
-          <button @click="visibleComposition = []">清空类型</button>
-        </div>
-        <p class="hint">全场统计。{{ compositionMetrics[compositionMetric].hint }}</p>
-        <ul class="composition-legend" aria-label="兵种类别，按条形图从左到右排列">
-          <li v-for="group in compositionGroups" :key="group.key">
-            <button :aria-pressed="visibleComposition.includes(group.key)" @click="toggleComposition(group.key)">
-              <i :style="{ background: group.color }" />{{ group.name }}
-            </button>
-          </li>
-        </ul>
-        <EChart v-if="compositionOption && players.length" animated-updates :option="compositionOption" :height="compositionHeight"
-          :label="'每名玩家各兵种的' + compositionMetrics[compositionMetric].name" @select="selectComposition" />
-        <p v-else class="hint">暂无玩家记录。</p>
-      </section>
+        </template>
+        <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}</template>
+      </PlayerClassBars>
       <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" />
 
       <h3>玩家</h3>
@@ -640,17 +510,8 @@ function pendingText(row: HistoryRow | null | undefined): string {
 .curve-switches i {width:30px;border-top:2px solid;}
 .curve-switches i.dashed {border-top-style:dashed;}
 .curve-switches button[aria-pressed="false"] i {opacity:.4;}
-.composition-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 12px 0 4px; list-style: none; color: var(--bax-fg); font-size: calc(12px * var(--bax-font-scale)); }
+.composition-metric { background:var(--bax-surface-2); color:var(--bax-fg); border:1px solid var(--bax-faint); border-radius:var(--bax-radius-xs); padding:4px; }
 .report h3 { color: var(--bax-fg); font-size: calc(14px * var(--bax-font-scale)); }
-.composition-head { margin-top: 20px; font-size: calc(12px * var(--bax-font-scale)); }
-.composition-head h3 { margin: 0 auto 0 0; }
-.composition-head label { display: flex; align-items: center; gap: 8px; }
-.composition-head select { background: var(--bax-surface-2); color: var(--bax-fg); border: 1px solid var(--bax-faint); padding: 4px; border-radius: var(--bax-radius-xs); }
-.composition-legend button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; border: 0; background: transparent; color: inherit; font: inherit; }
-.composition-legend button[aria-pressed="false"] { color: var(--bax-muted); text-decoration: line-through; }
-.composition-legend button[aria-pressed="false"] i { opacity: .3; }
-.composition-legend button:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 3px; }
-.composition-legend i { width: 10px; height: 10px; flex: none; border-radius: min(2px, var(--bax-radius-xs)); }
 .report {
   min-width: 0;
 }

@@ -102,20 +102,16 @@ const visiblePlayers = computed(() => props.players.filter((p) => (!team.value |
 const wholeReport = computed(() => start.value === 0 && end.value === fullEnd.value && includeRefunded.value);
 const scopedPlayers = computed(() => scopeDeployments(visiblePlayers.value, wholeReport.value ? null : scoped.value, matchesUnit));
 const fieldRows = computed<ClassBarRow[]>(() => {
-  const byPlayer = new Map<number, { amounts: ClassBarRow["amounts"]; unknown: number }>();
+  const byPlayer = new Map<number, ClassBarRow["models"]>();
   for (const unit of filtered.value) {
-    const presence = presenceAt(unit, sliceAt.value);
-    if (presence === "absent") continue;
-    const row = byPlayer.get(unit.player) ?? { amounts: {} as ClassBarRow["amounts"], unknown: 0 };
-    if (presence === "unknown") row.unknown++;
-    else row.amounts[unit.class] = (row.amounts[unit.class] ?? 0) + 1;
-    byPlayer.set(unit.player, row);
+    if (presenceAt(unit, sliceAt.value) !== "present") continue;
+    const models = byPlayer.get(unit.player) ?? [];
+    models.push({ id:unit.unitId, name:unit.unitName, kind:unit.class, value:1 });
+    byPlayer.set(unit.player, models);
   }
-  return visiblePlayers.value.map(p => {
-    const row = byPlayer.get(p.id);
-    return { id:p.id, name:playerName(p.id), team:p.team, amounts:row?.amounts ?? {},
-      note: row?.unknown ? "另有 " + count(row.unknown) + " 个单位回收时间未知" : undefined };
-  });
+  return visiblePlayers.value.map(p => ({
+    id:p.id, name:playerName(p.id), team:p.team, models:byPlayer.get(p.id) ?? [],
+  }));
 });
 const showLifeIcons = computed(() => lifeHeight.value >= 18);
 const allExpanded = computed(() => visiblePlayers.value.length > 0 && visiblePlayers.value.every(p => expandedPlayers.value.has(p.id)));
@@ -330,7 +326,7 @@ watch(mode, async next => {
       <DeploymentTreemap v-if="mode === 'tree'" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" />
     </KeepAlive>
     <template v-if="mode === 'field'">
-      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="个" label="各玩家在场单位" />
+      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" unit="个" metric="在场数量" label="各玩家在场单位" />
       <p class="muted">按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。</p>
     </template>
     <template v-if="mode === 'life' || mode === 'players'">

@@ -43,13 +43,9 @@ const groups = computed<TreeGroup[]>(() => {
 const total = computed(() => sides.value.reduce((n,s) => n+s.total,0));
 const consumptionRows = computed<ClassBarRow[]>(() => sides.value.flatMap(side =>
   [...side.players].sort((a, b) => b.consumed - a.consumed).map(p => {
-    const amounts: ClassBarRow["amounts"] = {};
-    let attributed = 0;
-    for (const model of p.models) {
-      amounts[model.class] = (amounts[model.class] ?? 0) + model.points;
-      attributed += model.points;
-    }
-    return { id:p.id, name:p.name, team:p.team, amounts,
+    const models = p.models.map(m => ({ id:m.id, name:m.name, kind:m.class, value:m.points }));
+    const attributed = models.reduce((sum, m) => sum + m.value, 0);
+    return { id:p.id, name:p.name, team:p.team, models,
       note: attributed > p.consumed ? "单位明细合计 " + count(attributed) + " kg，战报总量 " + count(p.consumed) + " kg" : undefined };
   })));
 const maxExchange = computed(() => Math.max(0,...props.players.flatMap(p => [p.fromAllies,p.byAllies])));
@@ -114,7 +110,7 @@ function navigate(depth:number) {
       <p v-if="!model">{{ selectedClass ? "按消耗补给的玩家和型号分组。选择型号查看消耗明细。" : "百分比为本队占比。选择兵种查看各玩家和型号的消耗。" }}</p>
     </div>
     <PlayerClassBars v-if="mode === 'players'" :rows="consumptionRows" :teams="teams"
-      :team-label="teamLabel" :team-color="teamColor" unit="kg" label="玩家全场补给消耗对比" />
+      :team-label="teamLabel" :team-color="teamColor" unit="kg" metric="补给消耗" label="玩家全场补给消耗对比" />
     <template v-if="mode === 'exchange'">
       <div class="bar-head"><span>玩家</span><span>← 使用队友补给</span><span>队友使用其补给 →</span></div>
       <div v-for="s in sides" :key="s.team" class="exchange"><h4>{{ s.label }}</h4>
