@@ -191,7 +191,9 @@ export class ReplayViewer {
     stop.onclick = () => { this.stopFollowing(); scene.focus({ preventScroll: true }); };
     follow.append(html("span", "", "跟随中"), followName, stop);
     const readouts = html("div", "rv-readouts");
-    readouts.append(legend, follow);
+    const teamControls = html("div", "rv-team-controls");
+    teamControls.append(this.fullscreenButton(), legend);
+    readouts.append(teamControls, follow);
     const caption = html("canvas", "rv-caption");
     caption.setAttribute("role", "img");
     caption.hidden = true;
@@ -279,6 +281,12 @@ export class ReplayViewer {
     };
     seek.oninput = () => this.seek(Number(seek.value));
     const keys = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && document.fullscreenElement === this.root && !e.defaultPrevented
+        && !this.closeExport && !this.root.querySelector(":popover-open")) {
+        e.preventDefault();
+        void document.exitFullscreen().catch(() => this.setStatus("当前窗口无法退出全屏。"));
+        return;
+      }
       if (this.closeExport || this.trailContainer || !this.match || e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement;
       if (target.closest("input:not(.rv-seek),select,textarea,[contenteditable]")) return;
@@ -681,6 +689,33 @@ export class ReplayViewer {
 
   // ---------------------------------------------------------------- 播放
 
+  private fullscreenButton() {
+    const button = html("button", "rv-fullscreen");
+    button.type = "button";
+    button.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg>';
+    const corners = button.querySelector("path")!;
+    const update = () => {
+      const active = document.fullscreenElement === this.root;
+      corners.setAttribute("d", active
+        ? "M3 8h5V3m8 0v5h5m0 8h-5v5m-8 0v-5H3"
+        : "M8 3H3v5m18 0V3h-5m0 18h5v-5M3 16v5h5");
+      button.title = active ? "退出全屏" : "进入全屏";
+      button.setAttribute("aria-label", button.title);
+    };
+    update();
+    document.addEventListener("fullscreenchange", update);
+    this.disposers.push(() => document.removeEventListener("fullscreenchange", update));
+    button.onclick = async () => {
+      try {
+        if (document.fullscreenElement === this.root) await document.exitFullscreen();
+        else await this.root.requestFullscreen();
+      } catch {
+        this.setStatus("当前窗口无法切换全屏。");
+      }
+    };
+    return button;
+  }
+
   private volumeControl() {
     const label = html("label", "rv-volume", "音量");
     const slider = html("input");
@@ -1040,7 +1075,7 @@ export class ReplayViewer {
   /** 固定读数（地图名、机位、图例、字幕）占住的区域：地图标签落在这里时收起，不压在读数上。 */
   private reservedRects() {
     const host = this.el.labels.getBoundingClientRect();
-    return [".rv-title", ".rv-menu", ".rv-legend", ".rv-follow:not([hidden])", ".rv-caption:not([hidden])"].flatMap(sel => {
+    return [".rv-title", ".rv-menu", ".rv-team-controls", ".rv-follow:not([hidden])", ".rv-caption:not([hidden])"].flatMap(sel => {
       const node = this.root.querySelector(sel);
       if (!node) return [];
       const r = node.getBoundingClientRect();
