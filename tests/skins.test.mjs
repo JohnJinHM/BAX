@@ -100,7 +100,7 @@ function contrast(a, b) {
 // 作为文字出现的颜色。--bax-faint 只用于次要标注和禁用状态，不在此列；强调色本身只作填充，文字用 --bax-accent-text。
 const textTokens = [
   '--bax-fg', '--bax-soft', '--bax-muted', '--bax-accent-text', '--bax-value', '--bax-good', '--bax-warn', '--bax-bad', '--bax-friend', '--bax-foe', '--bax-alpha', '--bax-bravo',
-  // 链接、玩家标签、平局、样本提示与蛆指数五档
+  // 链接、玩家标签、平局、样本提示与实力评级五档
   '--bax-link', '--bax-badge', '--bax-unit-preference', '--bax-danger', '--bax-info', '--bax-draw', '--bax-caution', '--bax-tier-1', '--bax-tier-2', '--bax-tier-3', '--bax-tier-4', '--bax-tier-5',
 ];
 

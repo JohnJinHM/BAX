@@ -45,7 +45,7 @@ async function toggle(feature: string, event: Event) {
       <div :key="page" class="options">
         <div class="choices">
           <label title="场均出兵价值占比超过兵种 P90 时显示。多项超过时，取占比与该兵种 P90 比值最高的一项。"><input type="checkbox" :checked="shown(snapshot, page, 'unitPreference')" @change="toggle('unitPreference', $event)" /> 单位偏好</label>
-          <label title="根据最近的有效排位战报计算。样本不足时隐藏。"><input type="checkbox" :checked="shown(snapshot, page, 'rating')" @change="toggle('rating', $event)" /> 蛆指数</label>
+          <label title="ABCD± 等级与打法类型（前线 / 综合 / 支援）。根据生涯数据和本地已归档的排位战报，在开局前算出；数据不足时隐藏。"><input type="checkbox" :checked="shown(snapshot, page, 'rating')" @change="toggle('rating', $event)" /> 实力评级</label>
         </div>
         <fieldset v-if="page !== 'history'">
           <legend>玩家标签</legend>

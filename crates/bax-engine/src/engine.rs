@@ -148,6 +148,8 @@ pub struct Engine {
     report_notify: Arc<Notify>,
     /// 按需读取比赛记录与战报用的连接，不经过对局会话。
     reader: Arc<Mutex<Store>>,
+    /// 实力评级的单场结果缓存。
+    strength: Arc<crate::strength::Cache>,
     clock: Arc<dyn Clock>,
 }
 
@@ -301,6 +303,7 @@ impl Engine {
             archive_events: report_tx,
             report_notify,
             reader,
+            strength: Arc::default(),
             clock,
         })
     }
@@ -620,12 +623,16 @@ impl Engine {
         .await
     }
 
-    pub async fn maggot_scores(
+    /// 实力评级：生涯统计加本地归档的有效排位战报，见 [`crate::StrengthRating`]。
+    pub async fn strength_ratings(
         &self,
         ids: Vec<PlayerId>,
-    ) -> Result<BTreeMap<PlayerId, f64>, CommandError> {
-        self.read(move |store| crate::maggot::scores(store, ids).map_err(|err| err.to_string()))
-            .await
+    ) -> Result<BTreeMap<PlayerId, crate::StrengthRating>, CommandError> {
+        let cache = Arc::clone(&self.strength);
+        self.read(move |store| {
+            crate::strength::ratings(store, &cache, ids).map_err(|err| err.to_string())
+        })
+        .await
     }
 
     pub fn stop_player_fights(&self, id: PlayerId) {

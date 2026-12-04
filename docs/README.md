@@ -14,6 +14,7 @@
 | [reference/batrace-api.md](reference/batrace-api.md) | 主源与 BATrace：路径、字段转换、缓存、回退及状态检查 | 数据从哪里来，哪些功能仍需补充源 |
 | [reference/sortie-explorer.md](reference/sortie-explorer.md) | 单位分析的价值与摧毁分散点图、时间筛选、批次与存续 | 图表如何呈现与计算 |
 | [reference/battle-analytics.md](reference/battle-analytics.md) | 补给消耗与往来、玩家雷达图和归档偏好 | 查看统计口径与基准值 |
+| [reference/strength-rating.md](reference/strength-rating.md) | 实力评级：数据、公式、等级、新号提示与取值依据 | 名字旁的等级怎么算，凭什么 |
 | [reference/match-modes.md](reference/match-modes.md) | 自定义人数、旁观者与 PvE | 特殊对局如何显示与识别 |
 | [reference/skins.md](reference/skins.md) | 皮肤变量、内置皮肤的取值依据、新增皮肤 | 皮肤能改什么，怎么加一个 |
 | [guides/development.md](guides/development.md) | 开发环境、构建、测试与命令行工具 | 怎么在本机把项目跑起来 |

@@ -25,9 +25,8 @@ import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
-import MaggotRating from "../shared/MaggotRating.vue";
+import StrengthRating from "../shared/StrengthRating.vue";
 import { shown } from "../shared/player-display";
-import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { OverlayAutomation } from "../shared/overlay-automation";
 
 const snapshot = useSnapshot();
@@ -191,9 +190,10 @@ onUpdated(() => {
 
 const preferences = usePlayerValues(() => shown(snapshot.value, "overlay", "unitPreference")
   ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
-const maggotRatings = useMaggotRatings(() => !shown(snapshot.value, "overlay", "rating") ? [] :
-  teams.value.flatMap(group => group.players.map(p => p.id)),
-);
+const strengthRatings = usePlayerValues(() => shown(snapshot.value, "overlay", "rating")
+  ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.strengthRatings,
+  // 评级用到生涯统计：名单上的资料陆续取回后重算。
+  () => current.value?.players.map(p => p.profileFetchedAt ?? 0).join(","));
 
 /**
  * 收起时的双色计量条：按 ELO 的期望得分公式，由两队均分差算出左边一队的胜率，
@@ -686,7 +686,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
                   </PlayerNameHover>
                   <UnitPreferenceBadge :preference="preferences[item.player.id]" />
                   <PlayerBadges page="overlay" :row="item.player" />
-                  <MaggotRating numeric v-if="shown(snapshot, 'overlay', 'rating')" :rating="maggotRatings[item.player.id]" />
+                  <StrengthRating compact v-if="shown(snapshot, 'overlay', 'rating')" :rating="strengthRatings[item.player.id]" />
                 </template>
                 <template v-else>
                   <span class="nickname">{{ item.name }}</span>
