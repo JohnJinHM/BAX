@@ -1,6 +1,6 @@
 # 皮肤变量
 
-状态：生效 · 更新：2026-12-01
+状态：生效 · 更新：2026-12-03
 
 皮肤机制见 [ADR-0014](../adr/0014-skins.md)。本文列出皮肤可以覆盖的变量、个人调整、内置皮肤的取值依据，以及新增皮肤的步骤。变量的默认值以 [`theme.css`](../../src/shared/theme.css) 为准，各内置皮肤的取值以 [`skins/`](../../src/shared/skins/) 下的同名文件为准，这里只说明用途。
 
@@ -63,6 +63,9 @@
 | `--bax-draw`、`--bax-caution` | 平局标签、玩家档案的样本不足提示 | `#f2c14e`；`#f4a261` |
 | `--bax-tier-1` ～ `--bax-tier-5` | 蛆指数五档（神、大腿、平均、小蛆、大蛆） | 原来写死的五个颜色 |
 | `--bax-color-scheme` | 原生下拉列表的 `color-scheme` | dark |
+| `--bax-replay-hud-bg`、`--bax-replay-hud-surface`、`--bax-replay-hud-fg`、`--bax-replay-hud-soft`、`--bax-replay-hud-border`、`--bax-replay-hud-warn` | 对局回放画面上的读数与菜单（地图名、图例、跟随、单位名、击毁报幕、右上角选项、时间轴上弹出的摧毁列表）的底板、控件、文字、线与提醒色。它们叠在深色的回放地图上，浅色皮肤要另给一组深色值，见下文[对局回放](#对局回放) | 同全局的那一套 |
+| `--bax-replay-friend`、`--bax-replay-foe`、`--bax-replay-alpha`、`--bax-replay-bravo` | 回放画面上的队伍色：单位、轨迹、目标区与读数里的名字 | 同 `--bax-friend` 等 |
+| `--bax-replay-theme` | 回放地图用的回放主题，取 [`src/replay/theme.ts`](../../src/replay/theme.ts) 里的 `id` | briefing |
 
 `--bax-nav-index`、`--bax-heading-index`、`--bax-brand-caption` 的值写进 `content`，可以是字符串、`counter()` 或它们的组合。`--bax-app-bg`、`--bax-nav-bg`、`--bax-brand-ribbon` 可以是多层背景，图形用 SVG 数据 URL 内联；数据 URL 里不能有分号和花括号（`tests/skins.test.mjs` 按它们拆声明），`#` 写成 `%23`。
 
@@ -75,8 +78,8 @@
 | 调整 | 变量 | 生效范围 |
 |---|---|---|
 | 强调色 | `--bax-accent`、`--bax-accent-text`；改了以后主按钮文字 `--bax-on-accent` 按新颜色取黑或白，至少 4.58:1 | 主窗口与悬浮窗 |
-| 本方 / Alpha | `--bax-friend`、`--bax-alpha` | 主窗口与悬浮窗 |
-| 对方 / Bravo | `--bax-foe`、`--bax-bravo` | 主窗口与悬浮窗 |
+| 本方 / Alpha | `--bax-friend`、`--bax-alpha`，以及回放画面上的 `--bax-replay-friend`、`--bax-replay-alpha` | 主窗口与悬浮窗 |
+| 对方 / Bravo | `--bax-foe`、`--bax-bravo`，以及回放画面上的 `--bax-replay-foe`、`--bax-replay-bravo` | 主窗口与悬浮窗 |
 | 胜利、失败 | `--bax-good`、`--bax-bad` | 主窗口与悬浮窗 |
 | 字号 | `--bax-font-scale`，85%～130%，步长 5% | 主窗口 |
 | 间距 | `--bax-density`：紧凑 0.75、标准 1、宽松 1.25 | 主窗口 |
@@ -91,6 +94,20 @@
 - 字号写成 `calc(12px * var(--bax-font-scale))`。固定尺寸框里的文字（出兵时间线的标记、单位图标、设置页的皮肤缩略图）保持像素值，并在规则里注明“字号不缩放”；`tests/appearance.test.mjs` 检查其余字号都随设置缩放。放文字的固定列宽与左侧栏宽度也乘以 `--bax-font-scale`。
 - 面板内边距、面板之间、分区标题、列表行与表格行的空白写成 `calc(16px * var(--bax-density))`。按钮与输入框的大小不随间距变化。
 - 战后图表的文字大小在 `ReportView.vue` 里按 `--bax-font-scale` 计算，外观一变就重新生成配置。
+
+## 对局回放
+
+比赛记录里的对局回放与独立网页 BA-Briefing 共用一个查看器（[ADR-0019](../adr/0019-replay-in-app-and-ba-replay.md)）。查看器的样式只引用自己的 `--rv-*` 变量，默认值是网页版的外观；[`src/main/replay-skin.css`](../../src/main/replay-skin.css) 把它们全部接到皮肤变量上，查看器本身不引用 BAX 的样式。界面分两层：
+
+| 层 | 内容 | 跟随 |
+|---|---|---|
+| 界面层 | 时间轴（播放、倍速、音量、导出按钮、摧毁柱）、导出视频对话框、轨迹图的设置栏 | 全局变量：面板、文字、边框、圆角与字体；播放按钮、生成视频与进度条用强调色，摧毁柱平时用说明文字色、悬停时用强调色。浅色皮肤这里就是浅色 |
+| 画面层 | 叠在回放地图上的地图名、图例、跟随、单位名、击毁报幕、右上角选项，以及时间轴上弹出的摧毁列表 | `--bax-replay-hud-*`。地图总是深色，玩家色也是为深底调的，所以这一层也总是深色；字体、圆角与强调色仍取皮肤的 |
+
+- 地图本身由回放主题绘制（[回放画面·主题与颜色](replay-visuals.md#主题与颜色)），皮肤用 `--bax-replay-theme` 选择：“热成像”用热成像主题，其余用简报台。切换皮肤时回放画面立即换主题，不用重新打开。
+- 击毁报幕、轨迹图的图例与点位名、导出视频的标题画在画布上，由查看器读取画面层变量后绘制，和 HTML 读数一致；导出的 PNG 与 MP4 也带着当前皮肤的字体与底板。
+- “轨道”的画面层用导航栏那块石墨侧板的一套颜色；钴蓝与深红在深色地图上发闷，画面上的队伍色提亮为 `#6b9bff`、`#ff5a6e`，提醒色为 `#f0b24a`。
+- `tests/skins.test.mjs` 检查查看器声明的每个 `--rv-*` 变量都在 `replay-skin.css` 里接上了（地图底色 `--rv-bg` 除外），每个皮肤的 `--bax-replay-theme` 是已有的回放主题，画面层文字色与画面上的队伍色在画面层底板和控件上达到 4.5:1。
 
 ## 内置皮肤
 
@@ -136,5 +153,5 @@
 1. 在 [`skins.ts`](../../src/shared/skins.ts) 的目录里加一项，写 ID、名称和一句说明。
 2. 新建 `src/shared/skins/<id>.css`，只写一个 `[data-skin="<id>"]` 块，覆盖需要的变量；在同目录的 `index.css` 里 `@import`。
 3. 需要表达现有变量做不到的差异时，先在 `theme.css` 的组件变量里加一个默认不改变现状的变量，组件改用它，再在皮肤里覆盖，并补进本文的表格。
-4. 运行 `npm run test:ui`：检查目录与文件一一对应、皮肤只声明已有变量，以及每个皮肤的文字色（含强调色文字、链接、玩家标签、平局、样本提示与蛆指数五档）在底色、面板、面板 2 上达到 4.5:1，主按钮文字在强调色上达到 4.5:1，导航栏与悬浮窗标题行的文字在各自的底色上达到 4.5:1。
-5. 用预览页 `/dev/main.html?skin=<id>&tab=…` 与 `/dev/overlay.html?skin=<id>` 逐页查看，悬浮窗还要看 `?ended`、`?pregame` 和收起状态。个人调整可以用 `&appearance=` 加一段 JSON 预览，例如 `{"fontScale":1.3,"density":"compact"}`。
+4. 运行 `npm run test:ui`：检查目录与文件一一对应、皮肤只声明已有变量，以及每个皮肤的文字色（含强调色文字、链接、玩家标签、平局、样本提示与蛆指数五档）在底色、面板、面板 2 上达到 4.5:1，主按钮文字在强调色上达到 4.5:1，导航栏与悬浮窗标题行的文字在各自的底色上达到 4.5:1，回放画面层的文字与队伍色在画面层底板上达到 4.5:1。
+5. 用预览页 `/dev/main.html?skin=<id>&tab=…` 与 `/dev/overlay.html?skin=<id>` 逐页查看，悬浮窗还要看 `?ended`、`?pregame` 和收起状态；对局回放用 `/dev/main.html?skin=<id>&tab=history&match=8999927&localReplay` 后点“展开回放”，看右上角选项、摧毁列表、轨迹图与导出对话框。个人调整可以用 `&appearance=` 加一段 JSON 预览，例如 `{"fontScale":1.3,"density":"compact"}`。

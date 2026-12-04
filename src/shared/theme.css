@@ -154,6 +154,24 @@
   --bax-overlay-fade-depth: 1;
   /* 悬浮窗解锁（可拖动）时面板上沿的一条标记，none 时不显示 */
   --bax-overlay-service-mark: none;
+
+  /* 比赛记录里的对局回放（src/main/replay-skin.css）。时间轴、导出对话框与轨迹图设置直接用上面的变量；
+     叠在回放地图上的读数与菜单（地图名、图例、跟随、单位名、击毁报幕、右上角选项、摧毁列表）用下面这一组。
+     回放地图总是深色，所以默认取皮肤自己的面板与文字，浅色皮肤要另给一组深色值 */
+  --bax-replay-hud-bg: var(--bax-surface);
+  --bax-replay-hud-surface: var(--bax-surface-2);
+  --bax-replay-hud-fg: var(--bax-fg);
+  --bax-replay-hud-soft: var(--bax-soft);
+  --bax-replay-hud-border: var(--bax-border);
+  --bax-replay-hud-warn: var(--bax-warn);
+  /* 回放画面上的队伍色（单位、轨迹、目标区与读数里的名字）。默认就是队伍色；浅色皮肤的队伍色偏暗，
+     在深色地图上要另给同色相的亮色。个人改了本方、对方颜色时这几个一起改（appearance.ts） */
+  --bax-replay-friend: var(--bax-friend);
+  --bax-replay-foe: var(--bax-foe);
+  --bax-replay-alpha: var(--bax-alpha);
+  --bax-replay-bravo: var(--bax-bravo);
+  /* 回放地图用哪套回放主题，取 src/replay/theme.ts 里的 id */
+  --bax-replay-theme: briefing;
 }
 
 *,

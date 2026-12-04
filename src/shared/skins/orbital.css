@@ -137,4 +137,18 @@
   --bax-tier-4: #a8470a;
   --bax-tier-5: #c21b38;
   --bax-color-scheme: light;
+
+  /* 对局回放：时间轴、对话框与轨迹图设置是浅色的手册页；叠在深色回放地图上的读数与菜单
+     用导航栏那块石墨侧板的一套颜色。提醒色在石墨上要亮一档 */
+  --bax-replay-hud-bg: #13171b;
+  --bax-replay-hud-surface: var(--bax-nav-surface);
+  --bax-replay-hud-fg: var(--bax-nav-fg);
+  --bax-replay-hud-soft: var(--bax-nav-muted);
+  --bax-replay-hud-border: var(--bax-nav-border);
+  --bax-replay-hud-warn: #f0b24a;
+  /* 钴蓝与深红在深色地图上发闷，提亮一档，色相不变 */
+  --bax-replay-friend: #6b9bff;
+  --bax-replay-foe: #ff5a6e;
+  --bax-replay-alpha: #6b9bff;
+  --bax-replay-bravo: #ff5a6e;
 }

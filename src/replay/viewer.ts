@@ -24,6 +24,7 @@ import { UnitLabels } from "./unit-labels";
 import { statusAt } from "./unit-status";
 import { openVideoExport, type VideoSize } from "./video-export";
 import { addDeathBars } from "./death-timeline";
+import { defaultHudStyle, readHudStyle, type HudStyle } from "./hud-style";
 import { KillFeed } from "./kill-feed";
 import type { VideoCapture } from "./video-preview";
 
@@ -133,6 +134,8 @@ export class ReplayViewer {
   private speed = 4;
   private lastTick = 0;
   private feed = new KillFeed();
+  /** 画面层配色（viewer.css 的 --rv-hud-*），供画布上的读数使用；换主题或调用 refreshStyle() 时重新读取。 */
+  private hud: HudStyle = defaultHudStyle;
   private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private trailAction = html("button", "rv-trail-action", "预览轨迹图");
   private trailContainer: HTMLElement | null = null;
@@ -555,6 +558,19 @@ export class ReplayViewer {
     this.setPlaying(resume && this.resumeAfterTrails);
   }
 
+  /** 画面层配色，画布上的读数（轨迹图图例等）跟它一致。 */
+  hudStyle() { return this.hud; }
+
+  /**
+   * 嵌入方改了 --rv-* 变量（例如应用切换了皮肤）后调用：重新读取画面层配色，重画画布上的读数。
+   * HTML 读数随 CSS 自动更新，不需要这一步。
+   */
+  refreshStyle() {
+    this.hud = readHudStyle(this.root);
+    this.trailMap?.refreshColors(this.theme);
+    this.stage.invalidate();
+  }
+
   setTheme(theme: ReplayTheme) {
     this.options.theme = theme;
     this.applyTheme();
@@ -594,6 +610,7 @@ export class ReplayViewer {
     this.zones.setTheme(theme);
     this.terrain?.setTheme(theme);
     this.root.style.setProperty("--rv-bg", theme.background);
+    this.hud = readHudStyle(this.root);
     this.updateFollowReadout();
     this.trailMap?.refreshColors(theme);
     this.buildLegend();
@@ -949,7 +966,7 @@ export class ReplayViewer {
         ctx.shadowColor = "#101720";
         ctx.shadowBlur = 4;
         ctx.textAlign = "center";
-        ctx.font = "600 12px sans-serif";
+        ctx.font = `600 12px ${this.hud.font}`;
         for (const z of this.zones.entries()) {
           const point = stage.toScreen(z.anchor);
           if (!point) continue;
@@ -958,13 +975,13 @@ export class ReplayViewer {
         }
         if (this.layers.unitLabels && this.match) this.badges.drawVideo(ctx, stage, this.units, this.match.scene, time, animationTime, this.styles);
         ctx.textAlign = "left";
-        ctx.fillStyle = "#f1f4f5";
-        ctx.font = "600 15px sans-serif";
+        ctx.fillStyle = this.hud.fg;
+        ctx.font = `600 15px ${this.hud.font}`;
         ctx.fillText(this.el.title.textContent + "  ·  " + clock(time), 16, 25, w - 32);
         if (captions && this.match) {
           const feed = this.feed.layout(this.match.scene, time, w, h);
           if (feed.rows.length) {
-            this.feed.render(captionsCanvas, feed, time, scale, this.styles, this.theme, this.reducedMotion.matches);
+            this.feed.render(captionsCanvas, feed, time, scale, this.styles, this.theme, this.hud, this.reducedMotion.matches);
             ctx.shadowColor = "transparent";
             ctx.globalAlpha *= this.feed.opacityPercent / 100;
             ctx.drawImage(captionsCanvas, w - 18 - feed.width, h - 16 - feed.height, feed.width, feed.height);
@@ -1073,7 +1090,7 @@ export class ReplayViewer {
     canvas.style.width = width + "px";
     canvas.style.height = height + "px";
     canvas.style.opacity = String(this.feed.opacityPercent / 100);
-    this.feed.render(canvas, layout, this.t, this.stage.pixelRatio.value, this.styles, this.theme, this.reducedMotion.matches);
+    this.feed.render(canvas, layout, this.t, this.stage.pixelRatio.value, this.styles, this.theme, this.hud, this.reducedMotion.matches);
     const description = rows.map(({ at, killer, victim }) =>
       `${clock(at)} ${killer?.name ?? "未知单位"}（${killer?.cost ?? "—"} Pts）击毁 ${victim.name}（${victim.cost ?? "—"} Pts）`).join("；");
     if (canvas.getAttribute("aria-label") !== description) canvas.setAttribute("aria-label", description);

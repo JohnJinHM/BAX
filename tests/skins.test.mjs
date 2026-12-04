@@ -160,3 +160,52 @@ test('navigation and overlay header text colours reach 4.5:1 on their own ground
     }
   }
 });
+
+// ---------------------------------------------------------------- 对局回放（src/main/replay-skin.css）
+
+test('replay HUD text colours reach 4.5:1 on the HUD panel and its controls', () => {
+  for (const { id } of skins) {
+    const tokens = tokensOf(id);
+    const color = (name) => parseColor(resolve(tokens, name));
+    // 读数叠在深色的回放地图上；底板按不透明计算，比实际的 82%～96% 更保守
+    const panel = color('--bax-replay-hud-bg');
+    const control = over(color('--bax-replay-hud-surface'), panel);
+    // 队伍色在画面上也写成文字：目标区名、击毁报幕与摧毁列表里的单位名
+    for (const name of ['--bax-replay-hud-fg', '--bax-replay-hud-soft', '--bax-replay-hud-warn',
+      '--bax-replay-friend', '--bax-replay-foe', '--bax-replay-alpha', '--bax-replay-bravo']) {
+      for (const [label, ground] of [['hud-bg', panel], ['hud-surface', control]]) {
+        const ratio = contrast(over(color(name), ground), ground);
+        assert.ok(ratio >= 4.5, `${id}: ${name} 在 ${label} 上只有 ${ratio.toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test('every skin names a replay theme that src/replay/theme.ts defines', async () => {
+  const source = await readFile(new URL('../replay/theme.ts', shared), 'utf8');
+  const ids = [...source.matchAll(/^\s+id: "([\w-]+)",$/gm)].map((m) => m[1]);
+  assert.ok(ids.includes('briefing'), ids.join());
+  for (const { id } of skins) {
+    const value = resolve(tokensOf(id), '--bax-replay-theme');
+    assert.ok(ids.includes(value), `${id}: --bax-replay-theme 是 ${value}，回放主题只有 ${ids.join('、')}`);
+  }
+});
+
+test('the replay bridge sets every viewer variable from skin variables', async () => {
+  const viewer = await readFile(new URL('../replay/viewer.css', shared), 'utf8');
+  const root = /^\.rv \{([^}]*)\}/m.exec(viewer.replace(/\/\*[\s\S]*?\*\//g, ''));
+  assert.ok(root, 'viewer.css 里找不到 .rv 规则');
+  const declared = [...root[1].matchAll(/(--rv-[\w-]+)\s*:/g)].map((m) => m[1]);
+  assert.ok(declared.length > 20, declared.join());
+  const bridge = blocks(await readFile(new URL('../main/replay-skin.css', shared), 'utf8'));
+  assert.deepEqual(bridge.map((b) => b.selector), ['.bax-replay .rv']);
+  const mapped = new Map(bridge[0].declarations);
+  // --rv-bg 是地图底色，来自回放主题
+  for (const name of declared.filter((n) => n !== '--rv-bg')) assert.ok(mapped.has(name), `replay-skin.css 没有接上 ${name}`);
+  for (const [name, value] of mapped) {
+    assert.ok(declared.includes(name), `${name} 不是 viewer.css 声明的变量`);
+    for (const [, ref] of value.matchAll(/var\((--[\w-]+)\)/g)) {
+      assert.ok(themeTokens.has(ref), `${name} 引用的 ${ref} 在 theme.css 里没有默认值`);
+    }
+  }
+});

@@ -1,5 +1,6 @@
 import atlasUrl from "./caption-icons.webp";
 import atlas from "./caption-icons.json";
+import type { HudStyle } from "./hud-style";
 import { clock } from "./playback";
 import { lowerBound, type ReplayScene, type SceneUnit } from "./scene";
 import type { PlayerStyle, ReplayTheme } from "./theme";
@@ -34,7 +35,6 @@ export function activeKills(scene: ReplayScene, time: number, limit: number) {
 }
 
 type FeedLayout = { rows: ReturnType<typeof activeKills>; width: number; height: number; scale: number };
-const font = '"Segoe UI", "Microsoft YaHei UI", sans-serif';
 function fitted(ctx: CanvasRenderingContext2D, text: string, width: number) {
   if (ctx.measureText(text).width <= width) return text;
   let end = text.length;
@@ -62,8 +62,10 @@ export class KillFeed {
   }
 
   render(canvas: HTMLCanvasElement, layout: FeedLayout, time: number, pixelRatio: number,
-         styles: Map<number, PlayerStyle>, theme: ReplayTheme, reduceMotion: boolean) {
+         styles: Map<number, PlayerStyle>, theme: ReplayTheme, hud: HudStyle, reduceMotion: boolean) {
     const { rows, scale } = layout;
+    // 文字与底板取画面层的配色（viewer.css），名称取玩家色
+    const font = hud.font;
     if (!rows.length) return;
     const pixelsWide = Math.max(1, Math.round(layout.width * pixelRatio));
     const pixelsHigh = Math.max(1, Math.round(layout.height * pixelRatio));
@@ -84,7 +86,7 @@ export class KillFeed {
     const side = (unit: SceneUnit, x: number, y: number) => {
       const centerY = y + rowHeight / 2;
       const slot = slots.get(unit.thumbnail ?? "") ?? baseIcons[unit.unit];
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = hud.fg;
       if (this.icons && slot !== undefined) {
         const { columns, width: sw, height: sh } = atlas;
         ctx.drawImage(this.icons, slot % columns * sw, Math.floor(slot / columns) * sh, sw, sh,
@@ -96,7 +98,7 @@ export class KillFeed {
       const points = (unit.cost ?? "—") + " Pts";
       ctx.font = '600 10px ' + font;
       const pointsX = x + sideWidth - 7 - ctx.measureText(points).width;
-      ctx.fillStyle = "#f1eee4";
+      ctx.fillStyle = hud.fg;
       ctx.fillText(points, pointsX, centerY);
       const nameX = x + iconWidth + 8;
       ctx.font = '600 11px ' + font;
@@ -120,7 +122,7 @@ export class KillFeed {
       const start = continued ? right : 0;
       ctx.save();
       ctx.globalAlpha *= 0.55;
-      ctx.fillStyle = theme.background;
+      ctx.fillStyle = hud.ground;
       ctx.fillRect(start, top, width - start, rowHeight);
       ctx.restore();
       ctx.fillStyle = styles.get(victim.player)?.color ?? theme.players.neutral;
@@ -129,17 +131,17 @@ export class KillFeed {
         const baseline = top + rowHeight / 2;
         if (stamp) {
           ctx.font = '10px ' + font;
-          ctx.fillStyle = "#c2cbd1";
+          ctx.fillStyle = hud.soft;
           ctx.fillText(clock(at), 5, baseline);
         }
         if (killer) side(killer, stamp, top);
         else {
-          ctx.fillStyle = "#d0d7dd";
+          ctx.fillStyle = hud.soft;
           ctx.font = '11px ' + font;
           ctx.fillText("击毁者未知", stamp + 5, baseline);
         }
         ctx.font = '600 14px ' + font;
-        ctx.fillStyle = "#c2cbd1";
+        ctx.fillStyle = hud.soft;
         ctx.fillText("›", right - 10, baseline);
       }
       side(victim, right, top);

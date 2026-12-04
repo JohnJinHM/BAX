@@ -63,4 +63,7 @@
   /* 锁定时不画边框，悬浮窗只留渐变背景；解锁可拖动时描一圈实线橙边 */
   --bax-overlay-border: 1px solid transparent;
   --bax-overlay-unlocked-border: 1px solid color-mix(in srgb, var(--bax-accent) 55%, transparent);
+
+  /* 回放地图换成冷紫黑底、灰阶地形的热成像主题，和面板的底色一致 */
+  --bax-replay-theme: thermal;
 }

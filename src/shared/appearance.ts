@@ -11,8 +11,8 @@ import { defaultSkin, normalizeSkin, skins, type SkinId } from "./skins";
  */
 export const colorSlots = [
   { key: "accent", name: "强调色", vars: ["--bax-accent", "--bax-accent-text"], text: "--bax-accent-text", usage: "选中项、主按钮、链接与滑块" },
-  { key: "friend", name: "本方 / Alpha", vars: ["--bax-friend", "--bax-alpha"], usage: "名单、战报与图表里的本方" },
-  { key: "foe", name: "对方 / Bravo", vars: ["--bax-foe", "--bax-bravo"], usage: "名单、战报与图表里的对方" },
+  { key: "friend", name: "本方 / Alpha", vars: ["--bax-friend", "--bax-alpha", "--bax-replay-friend", "--bax-replay-alpha"], usage: "名单、战报与图表里的本方" },
+  { key: "foe", name: "对方 / Bravo", vars: ["--bax-foe", "--bax-bravo", "--bax-replay-foe", "--bax-replay-bravo"], usage: "名单、战报与图表里的对方" },
   { key: "good", name: "胜利", vars: ["--bax-good"], usage: "胜利标签、加分与成功提示" },
   { key: "bad", name: "失败", vars: ["--bax-bad"], usage: "失败标签、减分与错误提示" },
 ] as const;

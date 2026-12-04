@@ -99,16 +99,18 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
     }
 
     // 预览与导出都在同一逻辑视口绘制图例、文字，再按设备或 PNG 的像素密度缩放。
+    // 文字与底板取查看器的画面层配色（viewer.css），与回放画面上的读数一致。
     function drawOverlay(ctx: CanvasRenderingContext2D) {
       const w = stage.width, h = stage.height;
+      const hud = viewer.hudStyle();
       ctx.save();
       ctx.scale(ctx.canvas.width / w, ctx.canvas.height / h);
-      ctx.font = '600 13px system-ui';
+      ctx.font = `600 13px ${hud.font}`;
       if (names.checked) for (const label of layers.labels) {
         const p = stage.toScreen(label.center);
         if (!p) continue;
         ctx.textAlign = "center";
-        ctx.lineWidth = 3; ctx.strokeStyle = "#102027"; ctx.fillStyle = "#f2f5f4";
+        ctx.lineWidth = 3; ctx.strokeStyle = hud.ground; ctx.fillStyle = hud.fg;
         ctx.strokeText(label.name, p.x, p.y); ctx.fillText(label.name, p.x, p.y);
       }
       ctx.textAlign = "left";
@@ -123,19 +125,19 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
       const y = h - boxH - 8;
       const maxEntries = Math.min(cols, Math.max(1, ...rows.map(r => r.entries.length)));
       const boxW = Math.min(w - 16, Math.max(250, 70 + maxEntries * cell));
-      ctx.fillStyle = "rgba(10,19,25,.83)"; ctx.fillRect(8, y, boxW, boxH);
-      ctx.fillStyle = "#edf3f4"; ctx.fillText(title, 18, y + 19, boxW - 110);
+      ctx.save(); ctx.globalAlpha = 0.83; ctx.fillStyle = hud.ground; ctx.fillRect(8, y, boxW, boxH); ctx.restore();
+      ctx.fillStyle = hud.fg; ctx.fillText(title, 18, y + 19, boxW - 110);
       if (ammo.checked && light.valueAsNumber > 0) {
         ctx.fillStyle = ammoColor; ctx.textAlign = "right"; ctx.fillText("弹药 " + light.value + "%", boxW - 3, y + 19); ctx.textAlign = "left";
       }
       let top = y + 39;
-      ctx.font = '12px system-ui';
+      ctx.font = `12px ${hud.font}`;
       for (const { team, entries, count } of rows) {
-        ctx.fillStyle = "#c0cbd1"; ctx.fillText(team === "alpha" ? "Alpha" : "Bravo", 18, top);
+        ctx.fillStyle = hud.soft; ctx.fillText(team === "alpha" ? "Alpha" : "Bravo", 18, top);
         entries.forEach((entry, i) => {
           const x = 62 + i % cols * cell, baseline = top + Math.floor(i / cols) * 18;
           ctx.fillStyle = entry.color; ctx.fillRect(x, baseline - 5, 10, 3);
-          ctx.fillStyle = "#e5edf0"; ctx.fillText(entry.name, x + 14, baseline, cell - 17);
+          ctx.fillStyle = hud.fg; ctx.fillText(entry.name, x + 14, baseline, cell - 17);
         });
         top += count * 18;
       }
