@@ -86,7 +86,7 @@ SOFTWARE.
 
 ## 回放音效
 
-回放音效包 `src/replay-soundbank/combat.ogg` 中的点选、占领、开火、发射、落点、命中与击毁声由《Broken Arrow》的 UI、武器音效采样加工或测音重合成。武器分类依据游戏武器和弹药预设。相关素材权利归原权利人所有，不在 BAX 的 MIT 许可范围内。
+回放音效包 `src/replay-soundbank/combat.ogg` 中的战斗、点选、占领、履带与旋翼声由《Broken Arrow》的 UI、武器和单位音效采样加工或测音重合成。分类依据游戏的弹药、武器和底盘预设。相关素材权利归原权利人所有，不在 BAX 的 MIT 许可范围内。
 
 ## 回放视频导出
 

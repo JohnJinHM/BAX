@@ -4,6 +4,12 @@ import { lowerBound, sampleTrack, shotFlight, type Point3, type ReplayScene, typ
 export type Cue = keyof typeof bank.clips;
 export type SoundEvent = { at: number; cue: Cue; position: Point3 | null; unit: number; gain: number };
 type Position = (unit: SceneUnit, time: number, out: Point3) => boolean;
+const nuclearAmmo = new Set(bank.nuclear);
+
+function blastCue(id: number, ammo?: SceneAmmo) {
+  if (nuclearAmmo.has(id) || /\b(nuke|nuclear)\b/i.test(ammo?.name ?? "")) return "nuclear";
+  return ammo?.kind === "bomb" ? "bomb" : null;
+}
 const weapons = {
   machineGun: new Set(bank.ammo.machineGun), autocannon: new Set(bank.ammo.autocannon),
   mortar: new Set(bank.ammo.mortar), mainGun: new Set(bank.ammo.mainGun), artillery: new Set(bank.ammo.artillery),
@@ -34,7 +40,7 @@ export function soundEvents(scene: ReplayScene, position: Position, ground: (x: 
   const missiles = new Map<string, SceneMissile[]>();
   const matched = new Set<number>();
   function impact(at: number, pos: Point3, victim: number, cue: Cue, gain: number) {
-    if (victim && Math.abs((deathTime.get(victim) ?? Infinity) - at) <= 0.55) return;
+    if (cue !== "bomb" && cue !== "nuclear" && victim && Math.abs((deathTime.get(victim) ?? Infinity) - at) <= 0.55) return;
     events.push({ at, position: pos, unit: victim, cue, gain });
   }
   for (const m of scene.missiles) {
@@ -43,14 +49,30 @@ export function soundEvents(scene: ReplayScene, position: Position, ground: (x: 
     if (group) group.push(m); else missiles.set(key, [m]);
     const from = { x: m.track[1], y: m.track[2], z: m.track[3] };
     sampleTrack(m.track, m.born, from);
-    events.push({ at: m.born, cue: "launch", position: from, unit: m.source ?? 0, gain: 1 });
+    const ammo = scene.ammo.get(m.ammo);
+    if (ammo?.kind !== "bomb") events.push({ at: m.born, cue: "launch", position: from, unit: m.source ?? 0, gain: 1 });
     const end = { ...from };
     if (!sampleTrack(m.track, m.end, end)) continue;
     const target = m.target ? scene.byId.get(m.target) : undefined;
     const p = { ...end };
     const nearTarget = target && m.end >= target.born && m.end <= Math.min(target.death ?? Infinity, target.end ?? Infinity) + .55
       && position(target, m.end, p) && Math.hypot(p.x - end.x, p.y - end.y, p.z - end.z) < 36;
-    const cue = nearTarget ? "hit" : end.y < ground(end.x, end.z) + 15 ? "ground" : "airburst";
+    // Last recorded sample can precede removal. A descending terminal segment or
+    // nearby recorded deaths distinguish an impact from a missile disappearing aloft.
+    const blast = blastCue(m.ammo, ammo);
+    let terminalY = end.y;
+    const i = m.track.length - 4;
+    if (blast && i >= 4 && m.track[i] > m.track[i-4]) {
+      const dt = Math.min(.25, Math.max(0, m.end - m.track[i]));
+      terminalY += Math.min(0, m.track[i+2] - m.track[i-2]) * dt / (m.track[i] - m.track[i-4]);
+    }
+    const terrainY = ground(end.x, end.z);
+    const nearbyLoss = blast === "nuclear" && scene.deaths.some(([at, , id]) => {
+      const unit = scene.byId.get(id);
+      return Math.abs(at - m.end) <= .6 && unit && position(unit, at, p) && Math.hypot(p.x-end.x, p.y-end.y, p.z-end.z) < 320;
+    });
+    const landed = terminalY < terrainY + 25;
+    const cue = blast && (nearTarget || landed || nearbyLoss) ? blast : nearTarget ? "hit" : landed ? "ground" : "airburst";
     impact(m.end, end, nearTarget ? target.id : 0, cue, 1);
   }
   for (const shot of scene.shots) {
@@ -81,7 +103,7 @@ export function soundEvents(scene: ReplayScene, position: Position, ground: (x: 
     const arrival = shot.t + flight.duration;
     const present = target && arrival <= Math.min(target.death ?? Infinity, target.end ?? Infinity) + .55;
     impact(arrival, flight.to, present ? target.id : 0,
-      present ? "hit" : target?.air ? "airburst" : "ground", quiet ? .43 : ammo.kind === "bomb" ? 1.1 : .90);
+      blastCue(shot.ammo, ammo) ?? (present ? "hit" : target?.air ? "airburst" : "ground"), quiet ? .43 : ammo.kind === "bomb" ? 1 : .90);
   }
   for (const [at, , victim] of scene.deaths) {
     const u = scene.byId.get(victim), p = { x: 0, y: 0, z: 0 };

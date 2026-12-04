@@ -43,8 +43,11 @@ test('the complete bank fits the shipping budget and its clip regions do not ove
   const audio = await readFile(new URL('combat.ogg', base)), table = await readFile(new URL('bank.json', base));
   assert.equal(audio.toString('ascii',0,4),'OggS');
   assert.ok(audio.length + table.length < 5_000_000);
+  const { clips, tracked, nuclear } = JSON.parse(table);
+  for (const cue of ['bomb', 'nuclear', 'tracks', 'rotor']) assert.ok(clips[cue], cue);
+  assert.ok(tracked.length && nuclear.length);
   let end = 0;
-  for (const [start, duration] of Object.values(JSON.parse(table).clips).sort((a,b)=>a[0]-b[0])) {
+  for (const [start, duration] of Object.values(clips).sort((a,b)=>a[0]-b[0])) {
     assert.ok(start >= end && duration > 0);
     end = start + duration;
   }

@@ -1,7 +1,7 @@
-import { Vector3 } from "three";
 import bank from "../replay-soundbank/bank.json";
 import bankUrl from "../replay-soundbank/combat.ogg?url";
-import { lowerBound } from "./scene";
+import { lowerBound, type Point3, type SceneUnit } from "./scene";
+import { distanceMix, movementCue, movementSpeed, ReplayListener, type MovementCue, type SpatialMix } from "./sound-space";
 import type { Cue, SoundEvent } from "./sound-events";
 import type { ReplayStage } from "./stage";
 
@@ -11,7 +11,13 @@ const mix: Record<Cue, [group: string, gap: number, priority: number]> = {
   rifle: ["small", .18, 1], machineGun: ["small", .18, 2], autocannon: ["gun", .17, 2],
   mainGun: ["gun", .17, 4], artillery: ["gun", .18, 4], mortar: ["gun", .17, 3],
   launch: ["launch", .22, 4], hit: ["hit", .17, 2], ground: ["blast", .22, 3], airburst: ["blast", .22, 3],
+  bomb: ["bomb", .22, 5], nuclear: ["nuclear", 1.2, 8], tracks: ["tracks", 0, 0], rotor: ["rotor", 0, 0],
 };
+
+interface Voice {
+  cue: Cue; source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; stereo: StereoPannerNode;
+  level: number; position: Point3 | null;
+}
 
 export class ReplayAudio {
   private ctx: AudioContext | null = null;
@@ -20,21 +26,30 @@ export class ReplayAudio {
   private volume = 1;
   private buffer: AudioBuffer | null = null;
   private loading: Promise<void> | null = null;
-  private voices = new Map<AudioBufferSourceNode, { gain: GainNode; priority: number }>();
+  private voices = new Set<Voice>();
+  private loops = new Map<MovementCue, Voice>();
+  private movers: { unit: SceneUnit; cue: MovementCue }[] = [];
+  private listener = new ReplayListener();
+  private nextSpatial = 0;
   private last = new Map<string, number>();
   private generation = 0;
   private build: (() => SoundEvent[]) | null = null;
   private events: SoundEvent[] | null = null;
-  private point = new Vector3();
 
-  setScene(build: (() => SoundEvent[]) | null) {
+  setScene(build: (() => SoundEvent[]) | null, units: SceneUnit[] = []) {
     this.stop();
     this.build = build;
     this.events = null;
+    this.movers = [];
+    for (const unit of units) {
+      const cue = movementCue(unit);
+      if (cue) this.movers.push({ unit, cue });
+    }
   }
 
   setVolume(value: number) {
     this.volume = value;
+    if (!value) this.stop();
     if (!this.master) return;
     const { gain, context } = this.master;
     const now = context.currentTime, current = gain.value;
@@ -64,76 +79,140 @@ export class ReplayAudio {
     await Promise.all([this.loading, running]);
   }
 
-  private fade(source: AudioBufferSourceNode, gain: GainNode) {
+  private fade(voice: Voice, seconds = .015) {
+    const { source, gain } = voice;
     const now = gain.context.currentTime;
-    gain.gain.setValueAtTime(gain.gain.value, now);
-    gain.gain.linearRampToValueAtTime(0, now + .012);
-    source.stop(now + .012);
-    this.voices.delete(source);
+    const current = gain.gain.value;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(current, now);
+    gain.gain.linearRampToValueAtTime(0, now + seconds);
+    source.stop(now + seconds);
+    this.voices.delete(voice);
   }
 
   stop() {
     this.generation++;
-    for (const [source, voice] of this.voices) this.fade(source, voice.gain);
+    for (const voice of this.voices) this.fade(voice);
+    for (const voice of this.loops.values()) this.fade(voice);
+    this.loops.clear();
+    this.nextSpatial = 0;
     this.last.clear();
   }
 
-  async audition(cue: Cue) {
+  async audition(cue: Cue, distance = 0) {
     if (this.volume === 0) return;
     const generation = this.generation;
     await this.unlock();
-    if (this.generation === generation && !document.hidden) this.play(cue, 1, 0, 1);
+    if (this.generation === generation && !document.hidden) this.play(cue, 1, distanceMix(cue, distance), 1, null);
   }
 
-  private play(cue: Cue, level: number, pan: number, rate: number) {
+  private play(cue: Cue, level: number, spatial: SpatialMix, rate: number, position: Point3 | null, loop = false) {
     const ctx = this.ctx;
-    if (!ctx || !this.buffer || !this.output || !this.volume || ctx.state !== "running") return false;
+    if (!ctx || !this.buffer || !this.output || !this.volume || ctx.state !== "running") return null;
     const priority = mix[cue][2];
-    if (this.voices.size >= 6) {
-      let lowest: AudioBufferSourceNode | null = null, value = priority;
-      for (const [node, voice] of this.voices) {
-        if (voice.priority < value) { lowest = node; value = voice.priority; }
+    if (!loop && this.voices.size >= 6) {
+      let lowest: Voice | null = null, value = priority;
+      for (const voice of this.voices) {
+        const other = mix[voice.cue][2];
+        if (other < value) { lowest = voice; value = other; }
       }
-      if (!lowest) return false;
-      this.fade(lowest, this.voices.get(lowest)!.gain);
+      if (!lowest) return null;
+      this.fade(lowest);
     }
     const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
     source.buffer = this.buffer;
     source.playbackRate.value = rate;
-    gain.gain.value = level;
-    stereo.pan.value = pan;
-    source.connect(gain).connect(stereo).connect(this.output);
-    this.voices.set(source, { gain, priority });
-    source.onended = () => { this.voices.delete(source); source.disconnect(); gain.disconnect(); stereo.disconnect(); };
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = .707;
+    filter.frequency.value = spatial.cutoff;
+    gain.gain.value = loop ? 0 : level * spatial.gain;
+    if (loop) gain.gain.setTargetAtTime(level * spatial.gain, ctx.currentTime, .060);
+    stereo.pan.value = spatial.pan;
+    source.connect(filter).connect(gain).connect(stereo).connect(this.output);
+    const voice = { cue, source, filter, gain, stereo, level, position };
+    if (!loop) this.voices.add(voice);
+    source.onended = () => { this.voices.delete(voice); source.disconnect(); filter.disconnect(); gain.disconnect(); stereo.disconnect(); };
     const [offset, duration] = bank.clips[cue];
-    source.start(0, offset, duration);
-    return true;
+    if (loop) {
+      source.loop = true;
+      source.loopStart = offset;
+      source.loopEnd = offset + duration;
+      source.start(0, offset);
+    } else {
+      if (cue === "rotor" || cue === "tracks") {
+        const now = ctx.currentTime, peak = level * spatial.gain;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(peak, now + .05);
+        gain.gain.setValueAtTime(peak, now + duration - .08);
+        gain.gain.linearRampToValueAtTime(0, now + duration);
+      }
+      source.start(0, offset, duration);
+    }
+    return voice;
+  }
+
+  private updateVoice(voice: Voice, spatial: SpatialMix, level: number) {
+    const now = voice.gain.context.currentTime;
+    voice.gain.gain.setTargetAtTime(level * spatial.gain, now, .055);
+    voice.filter.frequency.setTargetAtTime(spatial.cutoff, now, .055);
+    voice.stereo.pan.setTargetAtTime(spatial.pan, now, .055);
+  }
+
+  private updateMovement(at: number) {
+    const best = new Map<MovementCue, { spatial: SpatialMix; level: number; rate: number }>();
+    const pos = { x: 0, y: 0, z: 0 }, previous = { ...pos };
+    for (const { unit, cue } of this.movers) {
+      const speed = movementSpeed(unit, at, pos, previous);
+      if (!speed) continue;
+      const spatial = this.listener.mix(cue, pos);
+      const stride = Math.min(1, speed / (cue === "tracks" ? 11 : 32));
+      const level = .36 + .38 * stride;
+      const other = best.get(cue);
+      if (spatial.gain * level < .028 || (other && other.spatial.gain * other.level >= spatial.gain * level)) continue;
+      best.set(cue, { spatial, level, rate: .88 + .18 * stride });
+    }
+    for (const [cue, voice] of this.loops) {
+      if (!best.has(cue)) { this.fade(voice, .12); this.loops.delete(cue); }
+    }
+    for (const [cue, { spatial, level, rate }] of best) {
+      const voice = this.loops.get(cue);
+      if (voice) {
+        this.updateVoice(voice, spatial, level);
+        voice.source.playbackRate.setTargetAtTime(rate, voice.source.context.currentTime, .10);
+      } else {
+        const created = this.play(cue, level, spatial, rate, null, true);
+        if (created) this.loops.set(cue, created);
+      }
+    }
   }
 
   tick(from: number, to: number, stage: ReplayStage, shots: boolean, bullets: boolean, selected: number | null) {
     if (to <= from || !this.volume || !this.buffer || !this.ctx || !this.build || document.hidden) return;
     const events = this.events ??= this.build(), now = this.ctx.currentTime;
-    const picks = new Map<string, { e: SoundEvent; gain: number; pan: number; rank: number }>();
+    this.listener.update(stage);
+    if (now >= this.nextSpatial) {
+      this.nextSpatial = now + .09;
+      for (const voice of this.voices) {
+        if (voice.position) this.updateVoice(voice, this.listener.mix(voice.cue, voice.position), voice.level);
+      }
+      this.updateMovement(to);
+    }
+    const picks = new Map<string, { e: SoundEvent; spatial: SpatialMix; rank: number }>();
     for (let i = lowerBound(events, from, e => e.at); i < events.length && events[i].at <= to; i++) {
       const e = events[i], [group, gap, priority] = mix[e.cue];
       if (e.at <= from || now - (this.last.get(group) ?? -Infinity) < gap) continue;
       if (!shots && e.cue !== "destroy" && e.cue !== "capture") continue;
       if (!bullets && group === "small") continue;
-      let gain = e.gain, pan = 0;
-      if (e.position) {
-        const pt = stage.toScreen(this.point.copy(e.position));
-        if (!pt) continue;
-        const x = 2 * pt.x / stage.width - 1, y = 2 * pt.y / stage.height - 1;
-        if (Math.abs(x) > 1 || Math.abs(y) > 1) continue;
-        gain *= (1 - .39 * Math.min(1, Math.hypot(x, y))) * Math.min(1, Math.sqrt(2000 / stage.span));
-        pan = x * .78;
-      }
+      const spatial = e.position ? this.listener.mix(e.cue, e.position) : distanceMix(e.cue, 0);
+      const gain = e.gain * spatial.gain;
+      if (gain < .025) continue;
       const rank = priority + gain + (e.unit === selected ? .7 : 0);
-      if (rank > (picks.get(group)?.rank ?? -Infinity)) picks.set(group, { e, gain, pan, rank });
+      if (rank > (picks.get(group)?.rank ?? -Infinity)) picks.set(group, { e, spatial, rank });
     }
-    for (const { e, gain, pan } of [...picks.values()].sort((a, b) => b.rank - a.rank).slice(0, 3)) {
+    for (const { e, spatial } of [...picks.values()].sort((a, b) => b.rank - a.rank).slice(0, 3)) {
       const variation = ((Math.round(e.at * 100) + e.unit) % 9 - 4) * .009;
-      if (this.play(e.cue, gain, pan, e.cue === "capture" ? 1 : 1 + variation)) this.last.set(mix[e.cue][0], now);
+      if (this.play(e.cue, e.gain, spatial, e.cue === "capture" ? 1 : 1 + variation, e.position)) this.last.set(mix[e.cue][0], now);
     }
   }
 

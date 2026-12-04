@@ -305,7 +305,7 @@ export class ReplayViewer {
     if (map && !scene.zones.length) scene.zones = matchZones(map.info, scene.control, scene.zoneCount);
     this.match = new MatchPlayback(scene, { units: this.units, trails: this.trails, projectiles: this.projectiles, effects: this.effects, zones: this.zones, terrain: this.terrain! });
     const position = this.match.position, terrain = this.terrain!;
-    this.audio.setScene(() => soundEvents(scene, position, (x, z) => terrain.height(x, z)));
+    this.audio.setScene(() => soundEvents(scene, position, (x, z) => terrain.height(x, z)), scene.units);
     this.observerId = scene.players.some(p => p.id === observer) ? observer : scene.players[0]?.id ?? null;
     this.units.selected = null;
     this.units.hovered = null;
@@ -590,9 +590,9 @@ export class ReplayViewer {
     return this.soundSwitch.checked;
   }
 
-  async auditionSound(cue: Cue) {
+  async auditionSound(cue: Cue, distance = 0) {
     if (!this.soundSwitch.checked) return;
-    try { await this.audio.audition(cue); }
+    try { await this.audio.audition(cue, distance); }
     catch { this.audioUnavailable(); }
   }
 

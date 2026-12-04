@@ -32,6 +32,8 @@ export class ReplayStage {
   private blur = 0;
   private tiltShift: TiltShift | null = null;
   get camera() { return this.projection === "perspective" ? this.perspective : this.ortho; }
+  /** Orbit distance for this framing, also used as the listener distance in orthographic view. */
+  get viewDistance() { return this.span / (2 * Math.tan(this.perspective.fov * Math.PI / 360)); }
   readonly focus = new Vector3();
   yaw = -0.36;
   tilt = 0.82;
@@ -98,7 +100,7 @@ export class ReplayStage {
     let distance = DISTANCE;
     if (c instanceof PerspectiveCamera) {
       c.aspect = ratio;
-      distance = this.span / (2 * Math.tan(c.fov * Math.PI / 360));
+      distance = this.viewDistance;
     } else {
       c.left = -this.span * ratio / 2; c.right = this.span * ratio / 2;
       c.top = this.span / 2; c.bottom = -this.span / 2;
