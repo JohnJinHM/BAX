@@ -460,7 +460,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return null;
       }
       case "get_overlay_cover":
-        return params.has("cover") ? { active: true, width: 622 } : { active: false, width: 0 };
+        return params.has("cover") ? { active: true, width: 622, height: 115 } : { active: false, width: 0, height: 0 };
       case "export_diag":
         return "C:\\Users\\example\\AppData\\Local\\BAX\\diag\\export\\bax-diag-20261117-203015.txt";
       case "set_automatic_updates": {

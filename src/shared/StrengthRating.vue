@@ -27,6 +27,8 @@ const basis = computed(() => {
     rating.career ? "生涯数据" : null,
   ].filter(Boolean).join(" + ");
 });
+/** 场数不到二十场时等级不稳，标出来。 */
+const thin = computed(() => (props.rating?.matches ?? 0) < 20);
 const hint = computed(() => {
   const rating = props.rating;
   if (!rating) return "";
@@ -34,13 +36,14 @@ const hint = computed(() => {
     `实力评级 ${rating.grade} · ${rating.score.toFixed(1)} 分（40 及格，50 为活跃玩家中位）`,
     style.value ? `打法：${style.value}` : "打法：战报不足，暂不判定",
     `依据：${basis.value}`,
+    thin.value ? "不到 20 场比赛，等级仅供参考" : null,
     rating.smurf ? "排位场数很少，但生涯数据达到老玩家前列，可能是小号" : null,
   ].filter(Boolean).join("\n");
 });
 </script>
 
 <template>
-  <span v-if="rating" class="strength-rating" :class="{ compact }" :data-tier="tier" :aria-label="hint" :title="hint">
+  <span v-if="rating" class="strength-rating" :class="{ compact, thin }" :data-tier="tier" :aria-label="hint" :title="hint">
     <b class="grade">{{ rating.grade }}</b>
     <span v-if="detailed" class="score">{{ rating.score.toFixed(1) }} 分</span>
     <span v-if="style" class="style">{{ compact ? style[0] : detailed ? style : style.slice(0, 2) }}</span>
@@ -64,6 +67,7 @@ const hint = computed(() => {
   white-space: nowrap;
 }
 .strength-rating.compact { gap: 1px; margin-inline-start: 0; padding-inline: 2px; line-height: 1.25; }
+.strength-rating.thin { border-style: dashed; opacity: .75; }
 .grade { font-weight: 700; font-variant-numeric: tabular-nums; }
 .score { font-variant-numeric: tabular-nums; }
 .basis { color: var(--bax-muted); font-size: .9em; }

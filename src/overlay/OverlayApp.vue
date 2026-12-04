@@ -13,7 +13,7 @@ import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, onUpdated, provide, ref, watch } from "vue";
 
-import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
+import { commands, errorText, useAppStatus, useSnapshot, type HudCover } from "../shared/engine";
 import { fetchText, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
 import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
@@ -271,10 +271,14 @@ const opening = computed(() => {
 const meterVisible = computed(() => (!battle.value || opening.value) && (!expanded.value || oddsShown.value));
 const floatingAlerts = computed(() => battle.value?.alerts ?? []);
 
-// 顶部原版 HUD 覆盖模式：宽度由外壳按游戏客户区换算，背景自动 100% 不透明，不强撑最小高度、不锁死位置。
-const cover = ref<{ active: boolean; width: number }>({ active: false, width: 0 });
+// 顶部原版 HUD 覆盖模式：按 622×115 基准帧自适应等比缩放以完整覆盖原版顶部计分栏，背景自动 100% 不透明，不锁死位置。
+const BASE_COVER_WIDTH = 622;
+const cover = ref<HudCover>({ active: false, width: 0, height: 0 });
 const hudCover = computed(() => cover.value.active && appearance.value.coverTopHud && battle.value != null);
-watch(hudCover, async () => { await nextTick(); relayout(); });
+const hudZoom = computed(() => (hudCover.value && cover.value.width > 0
+  ? cover.value.width / BASE_COVER_WIDTH
+  : appearance.value.scale));
+watch([hudCover, hudZoom], async () => { await nextTick(); relayout(); });
 
 // 空军计时：部署阶段和对局中显示。内容和计时都由外壳给出。
 const airStatus = useAir();
@@ -533,7 +537,7 @@ onMounted(async () => {
   unlistenHover = await win.listen<boolean>("bax://overlay-lock-hover", (event) => {
     lockHot.value = event.payload;
   });
-  unlistenCover = await win.listen<{ active: boolean; width: number }>("bax://overlay-cover", (event) => {
+  unlistenCover = await win.listen<HudCover>("bax://overlay-cover", (event) => {
     cover.value = event.payload;
   });
   commands.getOverlayCover().then((initial) => {
@@ -556,8 +560,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
     ref="root"
     class="overlay-root"
     :style="{
-      zoom: hudCover ? 1 : appearance.scale,
-      width: (hudCover ? cover.width : Math.min(appearance.width, workArea.width / appearance.scale)) + 'px',
+      zoom: hudZoom,
+      width: (hudCover ? BASE_COVER_WIDTH : Math.min(appearance.width, workArea.width / appearance.scale)) + 'px',
     }"
   >
   <div
@@ -569,8 +573,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
       '--bax-opacity': hudCover ? 1 : appearance.opacity,
       '--bax-fade-position': `${hudCover ? 0 : appearance.fadePosition * 100}%`,
       '--bax-edge-opacity': hudCover ? 1 : appearance.opacity * appearance.fadeEndOpacity,
-      top: tipTop / (hudCover ? 1 : appearance.scale) + 'px',
-      maxHeight: workArea.height / (hudCover ? 1 : appearance.scale) + 'px',
+      '--bax-cover-height': hudCover && cover.height ? `${cover.height / hudZoom}px` : undefined,
+      top: tipTop / hudZoom + 'px',
+      maxHeight: workArea.height / hudZoom + 'px',
     }"
   >
     <div v-if="hudCover" class="cover-tools">
@@ -784,14 +789,14 @@ watch(appearance, () => requestAnimationFrame(relayout));
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 2px 12px;
-  padding: 2px 4px 0;
+  gap: 3px 16px;
+  padding: 5px 6px 0;
   background: transparent;
   border: none;
   pointer-events: none;
 }
 .floating-alert {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 800;
   color: #ff2626;
   text-shadow: none;
@@ -802,6 +807,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
   animation: floating-alert-blink 780ms linear infinite;
 }
 .floating-alert.nuke-alert {
+  flex-basis: 100%;
   white-space: normal;
   text-align: center;
 }
@@ -810,12 +816,12 @@ watch(appearance, () => requestAnimationFrame(relayout));
   54.01%, 100% { opacity: 0; }
 }
 .ready-note {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
   color: var(--bax-friend);
-  -webkit-text-stroke: 2px rgb(0 0 0 / .8);
+  -webkit-text-stroke: 2px rgb(0 0 0 / .85);
   paint-order: stroke fill;
   animation: ready-note-in 1500ms ease-in-out both;
 }
@@ -850,43 +856,54 @@ watch(appearance, () => requestAnimationFrame(relayout));
   line-height: 1.35;
   position: relative;
 }
-/* 顶部原版 HUD 覆盖模式：自动 100% 不透明以完整遮盖原版计分栏 */
+/* 顶部原版 HUD 覆盖模式：自动 100% 不透明以完整遮盖原版计分栏，仅顶部保留克制的敌我色细边 */
 .panel.hud-cover {
   --bax-tools-space: 58px;
-  padding: 2px 6px 3px;
-  border-radius: 0 0 5px 5px;
+  min-height: var(--bax-cover-height, 115px);
+  padding: 5px 8px 5px;
+  border-radius: 0 0 7px 7px;
+  border: 1px solid rgb(255 255 255 / 0.12);
   border-top: 0;
-  background: rgb(var(--bax-bg-rgb) / 1);
+  background: linear-gradient(180deg, rgb(var(--bax-bg-rgb) / 1) 0%, color-mix(in srgb, rgb(var(--bax-bg-rgb)) 92%, #000) 100%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.55);
   display: flex;
   flex-direction: column;
   line-height: 1.15;
 }
+.panel.hud-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, var(--bax-friend) 0%, color-mix(in srgb, var(--bax-friend) 35%, transparent) 38%, transparent 50%, color-mix(in srgb, var(--bax-foe) 35%, transparent) 62%, var(--bax-foe) 100%);
+  pointer-events: none;
+}
 .panel.hud-cover.unlocked { --bax-tools-space: 114px; }
-.panel.hud-cover .meter { margin-top: 3px; }
+.panel.hud-cover .meter { margin-top: 5px; }
 .cover-body {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 .cover-tools {
   position: absolute;
-  top: 2px;
-  right: 3px;
+  top: 3px;
+  right: 6px;
   z-index: 4;
   display: flex;
-  gap: 1px;
+  gap: 2px;
 }
 .cover-tools button {
   display: grid;
   place-items: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: var(--bax-muted);
-  font-size: 10px;
+  color: rgb(255 255 255 / 0.58);
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -1221,7 +1238,8 @@ header {
 .row-body.player {
   display: grid;
   grid-template-columns: 40px 38px 34px 38px minmax(0, 1fr) 12px;
-  align-items: center;
+  /* 名字下面可能还有备注、核弹和常带机型几行：数字跟名字那一行对齐，不跟整行的中线对齐 */
+  align-items: first baseline;
   gap: 4px;
   padding: 1px 2px;
   border-radius: var(--bax-radius-xs);
@@ -1234,7 +1252,7 @@ header {
 .panel.unlocked .row.player:hover .row-body, .panel.unlocked .row.player:focus-within .row-body { background: var(--bax-row-hover); }
 
 /* 数据条占前四列，沿用行的列宽；资料到达前留空，行高由昵称决定，所以扫出时行不跳动。 */
-.stats, .stats-in { display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
+.stats, .stats-in { display: grid; grid-template-columns: subgrid; align-items: baseline; min-width: 0; }
 .stats { grid-column: 1 / span 4; }
 .stats-in {
   grid-column: 1 / -1;
@@ -1324,9 +1342,10 @@ header {
   white-space: nowrap;
 }
 
-.name-line { display: flex; align-items: center; gap: 2px; }
+/* 标签多时换到下一行，不把昵称挤成两三个字；昵称本身太长才省略 */
+.name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 2px; }
 .nickname, .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nickname { flex: 0 1 auto; }
+.nickname { flex: 0 1 auto; max-width: 100%; }
 .note {
   display: block;
   color: var(--bax-warn);

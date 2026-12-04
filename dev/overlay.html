@@ -134,7 +134,7 @@
         document.querySelector("#battle").addEventListener("click", () => previewBattleSequence());
         document.querySelector("#toggle-cover").addEventListener("click", () => {
           coverOn = !coverOn;
-          void emit("bax://overlay-cover", coverOn ? { active: true, width: 622 } : { active: false, width: 0 });
+          void emit("bax://overlay-cover", coverOn ? { active: true, width: 622, height: 115 } : { active: false, width: 0, height: 0 });
           window.requestAnimationFrame(centerTopIfAuto);
         });
         document.querySelector("#reset-pos").addEventListener("click", () => {

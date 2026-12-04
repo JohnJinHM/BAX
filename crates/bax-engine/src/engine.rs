@@ -143,6 +143,8 @@ pub struct Engine {
     /// 战后归档任务。
     reports: JoinHandle<()>,
     spec_reports: JoinHandle<()>,
+    /// 为名单上的玩家取比赛摘要、供实力评级使用的任务。
+    strength_feeds: JoinHandle<()>,
     fight_searches: FightSearches,
     archive_events: mpsc::UnboundedSender<crate::reports::ReportEvent>,
     report_notify: Arc<Notify>,
@@ -251,6 +253,9 @@ impl Engine {
         let (report_tx, report_rx) = mpsc::unbounded_channel();
         let spec_store = Store::open(&config.store_path)?;
         let spec_events = report_tx.clone();
+        let strength = Arc::new(crate::strength::Cache::default());
+        let strength_store = Store::open(&config.store_path)?;
+        let strength_events = report_tx.clone();
         let worker = ReportWorker {
             store: Store::open(&config.store_path)?,
             client: client.clone(),
@@ -283,6 +288,14 @@ impl Engine {
             snapshots.clone(),
             spec_events,
         ));
+        let strength_feeds = tokio::spawn(crate::strength_worker::run(
+            strength_store,
+            client.clone(),
+            Arc::clone(&clock),
+            Arc::clone(&strength),
+            snapshots.clone(),
+            strength_events,
+        ));
         tracing::info!(
             store = %config_store.display(),
             log_dir_source = %log_dir_source,
@@ -299,11 +312,12 @@ impl Engine {
             log_zone,
             reports,
             spec_reports,
+            strength_feeds,
             fight_searches: Mutex::default(),
             archive_events: report_tx,
             report_notify,
             reader,
-            strength: Arc::default(),
+            strength,
             clock,
         })
     }
@@ -632,20 +646,23 @@ impl Engine {
     }
 
     /// 实力评级：生涯统计加本地归档的有效排位战报，见 [`crate::StrengthRating`]。
-    /// 取这名玩家的比赛摘要（BATrace，一次请求），与生涯统计和本地战报合在一起重算评级。
+    /// 在玩家档案主动刷新比赛摘要（BATrace，最多两页），与生涯统计和本地战报合在一起重算评级。
     ///
     /// 摘要只留在内存里；之后 [`Engine::strength_ratings`] 给出的评级也包含它。
     pub async fn lookup_strength(
         &self,
         id: PlayerId,
     ) -> Result<Option<crate::StrengthRating>, CommandError> {
-        let feed = self
-            .client
-            .player_matches(id, 0, 100)
+        let cache = Arc::clone(&self.strength);
+        let local_ids = self
+            .read(move |store| {
+                crate::strength::local_sample_ids(store, &cache, id).map_err(|err| err.to_string())
+            })
+            .await?;
+        let (feed, _) = crate::strength::fetch_feed(&self.client, id, &local_ids)
             .await
             .map_err(|error| CommandError::Rejected(error.to_string()))?;
-        self.strength
-            .set_feed(id, crate::strength::feed_performances(id, &feed.data));
+        self.strength.set_feed(id, feed, self.clock.now());
         let cache = Arc::clone(&self.strength);
         self.read(move |store| {
             crate::strength::ratings(store, &cache, vec![id])
@@ -997,6 +1014,7 @@ impl Engine {
             task,
             reports,
             spec_reports,
+            strength_feeds,
             ..
         } = self;
         drop(commands);
@@ -1004,8 +1022,10 @@ impl Engine {
         // 会话停下后归档任务会自己退出；正在等网络的请求不必等完
         reports.abort();
         spec_reports.abort();
+        strength_feeds.abort();
         let _ = reports.await;
         let _ = spec_reports.await;
+        let _ = strength_feeds.await;
     }
 
     async fn send(&self, command: Command) -> Result<(), CommandError> {

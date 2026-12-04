@@ -22,6 +22,12 @@ import type { StrengthRating } from "./bindings/StrengthRating";
 const SNAPSHOT_EVENT = "bax://snapshot";
 const APP_STATUS_EVENT = "bax://app";
 
+export interface HudCover {
+  active: boolean;
+  width: number;
+  height: number;
+}
+
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
   update: {
@@ -116,7 +122,7 @@ export const commands = {
   setUiSetting: (key: string, value: JsonValue) => invoke<void>("set_ui_setting", { key, value }),
   setOverlayLocked: (locked: boolean) => invoke<void>("set_overlay_locked", { locked }),
   dismissEnemyAirTimer: (key: string) => invoke<void>("dismiss_enemy_air_timer", { key }),
-  getOverlayCover: () => invoke<{ active: boolean; width: number }>("get_overlay_cover"),
+  getOverlayCover: () => invoke<HudCover>("get_overlay_cover"),
   /** 锁按钮的位置，物理像素，相对窗口左上角；锁定后鼠标在这里时仍可点击。 */
   setOverlayHotspot: (
     hotspot: { x: number; y: number; width: number; height: number } | null,

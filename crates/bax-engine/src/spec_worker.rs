@@ -18,7 +18,8 @@ const MAX_CONSECUTIVE_ERRORS: u8 = 3;
 /// 两次补取之间的最小间隔。
 const REQUEST_INTERVAL: Duration = Duration::from_millis(450);
 
-fn identity(snapshot: &Snapshot) -> Option<(MatchId, Timestamp)> {
+/// 可以为它补取数据的当前比赛：日志就绪、未结束、不是 PvE 或自定义、连接正常。
+pub(crate) fn identity(snapshot: &Snapshot) -> Option<(MatchId, Timestamp)> {
     let m = snapshot.current.as_ref()?;
     (snapshot.log.ready
         && m.phase != Phase::Ended

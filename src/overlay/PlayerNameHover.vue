@@ -96,7 +96,15 @@ dl > div:first-child dd { color:var(--bax-accent); }
 .radar :deep(tspan) { font-size:calc(13px * var(--bax-font-scale)); fill:var(--bax-soft); }
 .radar:nth-child(2) { --bax-data:var(--bax-unit-preference); }
 p { margin:8px 0 0; grid-column:1/-1; }
+/* 侧栏只有 340 宽：两张雷达图上下叠放。稍微压低、共用一份图例、收紧间距，
+   卡片在名单下半部分（对手那一队）弹出时也不用滚动。再矮的话图里的字会小到难读。 */
 @container (max-width:470px) {
+  .player-overview { padding:10px 12px; }
   .radars { grid-template-columns:minmax(0,1fr); }
+  .radar { margin-top:6px; padding-top:6px; }
+  .radar :deep(svg) { height:155px; }
+  .radar:first-child :deep(.legend) { display:none; }
+  /* 剩下的这份图例管两张图，实线用中性色，不跟某一张的配色 */
+  .radar:last-child :deep(.legend i:not(.base)) { border-top-color:var(--bax-soft); }
 }
 </style>

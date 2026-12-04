@@ -147,7 +147,7 @@ function ownCardTitle(card: AirCard): string {
 
 <style scoped>
 .air { margin-top: 3px; display: grid; gap: 1px; }
-.air.compact { margin-top: 2px; padding-top: 2px; border-top: 1px solid color-mix(in srgb, var(--bax-border) 50%, transparent); gap: 1px; }
+.air.compact { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgb(255 255 255 / 0.09); gap: 3px; }
 .air.minimized { gap: 0; }
 .air-head { display: flex; align-items: baseline; gap: 6px; min-height: 15px; }
 .air-toggle {
@@ -164,31 +164,31 @@ function ownCardTitle(card: AirCard): string {
 .body-reveal.visible { grid-template-rows: 1fr; opacity: 1; }
 .body-reveal > .body { min-height: 0; overflow: hidden; display: grid; gap: 2px; }
 
-.air-line { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.air-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .line-tag {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
-  min-width: 16px; height: 15px; padding: 0 3px; border-radius: 2px;
-  font-size: 10px; font-weight: 700; line-height: 1;
+  min-width: 18px; height: 18px; padding: 0 4px; border-radius: 3px;
+  font-size: 11px; font-weight: 700; line-height: 1;
 }
 .line-tag.mine { background: color-mix(in srgb, var(--bax-friend) 18%, transparent); color: var(--bax-friend); }
 .line-tag.enemy { background: color-mix(in srgb, var(--bax-foe) 18%, transparent); color: var(--bax-foe); }
 
-.chips { display: flex; flex-wrap: wrap; gap: 2px 3px; min-width: 0; flex: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; flex: 1; }
 .chip {
-  position: relative; display: inline-flex; align-items: baseline; gap: 3px; overflow: hidden;
-  padding: 1px 4px 2px; border: 1px solid var(--bax-border); border-radius: 3px;
-  background: color-mix(in srgb, var(--bax-friend) 8%, transparent); color: var(--bax-fg);
-  font-size: 11px; line-height: 1.15; cursor: default; white-space: nowrap;
+  position: relative; display: inline-flex; align-items: baseline; gap: 4px; overflow: hidden;
+  padding: 2px 6px 3px; border: 1px solid var(--bax-border); border-radius: 4px;
+  background: color-mix(in srgb, var(--bax-friend) 10%, transparent); color: var(--bax-fg);
+  font-size: 12px; line-height: 1.2; cursor: default; white-space: nowrap;
   transition: background 180ms ease, border-color 180ms ease;
 }
 .chip.flying { border-color: color-mix(in srgb, var(--bax-friend) 75%, transparent); }
-.chip.own .chip-name { font-weight: 600; color: var(--bax-friend); }
-.chip-time { font-weight: 700; }
-.chip.destroyed .chip-time { color: var(--bax-foe); }
-.chip.returned .chip-time { color: var(--bax-warn); }
+.chip.own .chip-name { font-weight: 700; color: #7cc0ff; }
+.chip-time { font-weight: 800; }
+.chip.destroyed .chip-time { color: #ff7a6b; }
+.chip.returned .chip-time { color: #f7ca45; }
 .chip.empty .chip-name { opacity: .55; }
-.chip-note { font-size: 9px; color: var(--bax-faint); }
-.chip-flying { font-size: 9px; font-weight: 700; color: var(--bax-friend); }
+.chip-note { font-size: 10px; color: var(--bax-soft); }
+.chip-flying { font-size: 10px; font-weight: 700; color: var(--bax-friend); }
 .chip-ready { font-weight: 700; color: var(--bax-friend); animation: air-ready 900ms ease-in-out infinite; }
 .chip-bar {
   position: absolute; inset: auto 0 0; height: 2px; transform-origin: left;

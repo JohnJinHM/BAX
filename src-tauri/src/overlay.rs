@@ -38,7 +38,7 @@ const SNAP_DELAY: Duration = Duration::from_millis(150);
 /// 锁定期间鼠标进入或离开锁按钮。载荷是 `bool`，悬浮窗据此显示按钮的悬停样式：
 /// 窗口恢复穿透后页面收不到鼠标离开的事件，不能靠 CSS 的 `:hover`。
 pub const LOCK_HOVER_EVENT: &str = "bax://overlay-lock-hover";
-/// 顶部原版 HUD 覆盖模式状态与建议宽度（逻辑像素）。不锁死位置、不强撑最小高度，允许自由拖动。
+/// 顶部原版 HUD 覆盖模式状态与建议尺寸（逻辑像素）。
 pub const COVER_EVENT: &str = "bax://overlay-cover";
 /// 标定分辨率（1600p）下覆盖游戏原版顶部计分栏的建议物理宽度。
 const NATIVE_HUD_WIDTH_1600: f64 = 932.0;
@@ -91,12 +91,13 @@ impl Default for Appearance {
     }
 }
 
-/// 通知悬浮窗页面的覆盖模式状态与建议宽度（逻辑像素）。
+/// 通知悬浮窗页面的覆盖模式状态与建议尺寸（逻辑像素，对齐原版顶部计分栏）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudCover {
     pub active: bool,
     pub width: f64,
+    pub height: f64,
 }
 
 /// 锁按钮在窗口里的位置，物理像素，相对窗口左上角。由悬浮窗页面报告。
@@ -590,6 +591,17 @@ pub fn get_cover(app: &AppHandle) -> HudCover {
         .unwrap_or_default()
 }
 
+#[cfg(any(windows, test))]
+fn hud_cover_size(client_width: i32, client_height: i32) -> (i32, i32) {
+    let scale = f64::from(client_height) / f64::from(crate::battle::hud::BASE_HEIGHT);
+    let width = (NATIVE_HUD_WIDTH_1600 * scale).round() as i32;
+    let height = (f64::from(crate::battle::hud::BASE_ROWS) * scale).round() as i32;
+    (
+        width.max(360).min(client_width),
+        height.max(96).min(client_height / 4),
+    )
+}
+
 /// 同步顶部原版 HUD 覆盖模式：通知页面按原版计分栏的宽度排成紧凑横条并自动 100% 不透明；
 /// 首次读到计分栏且用户没有手动拖动过时，放到游戏顶部正中覆盖原版计分栏一次，之后完全自由拖动。
 pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
@@ -603,21 +615,21 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
     #[cfg(windows)]
     let rect = if active {
         crate::win32::game_client_screen_rect().map(|(gx, gy, gw, gh)| {
-            let scale = f64::from(gh) / 1600.0;
-            let width = ((NATIVE_HUD_WIDTH_1600 * scale).round() as i32).clamp(360, gw);
-            (gx + (gw - width) / 2, gy, width)
+            let (width, height) = hud_cover_size(gw, gh);
+            (gx + (gw - width) / 2, gy, width, height)
         })
     } else {
         None
     };
     #[cfg(not(windows))]
-    let rect: Option<(i32, i32, i32)> = None;
+    let rect: Option<(i32, i32, i32, i32)> = None;
 
     let dpr = window.scale_factor().unwrap_or(1.0).max(0.5);
     let next_view = match rect {
-        Some((_, _, width)) => HudCover {
+        Some((_, _, width, height)) => HudCover {
             active: true,
-            width: (f64::from(width) / dpr).round(),
+            width: f64::from(width) / dpr,
+            height: f64::from(height) / dpr,
         },
         None => HudCover::default(),
     };
@@ -636,7 +648,7 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
         let _ = window.emit_to(LABEL, COVER_EVENT, next_view);
     }
 
-    if let Some((x, y, width)) = rect {
+    if let Some((x, y, width, height)) = rect {
         if !overlay.cover_user_moved.load(Ordering::SeqCst)
             && !overlay.cover_placed_once.swap(true, Ordering::SeqCst)
         {
@@ -645,7 +657,10 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
                 let Some(window) = handle.get_webview_window(LABEL) else {
                     return;
                 };
-                let h = window.outer_size().map(|s| s.height as i32).unwrap_or(84);
+                let h = window
+                    .outer_size()
+                    .map(|s| (s.height as i32).max(height))
+                    .unwrap_or(height);
                 #[cfg(windows)]
                 if let Ok(hwnd) = window.hwnd() {
                     crate::win32::set_bounds(hwnd.0, x, y, width, h);
@@ -805,6 +820,15 @@ fn save(app: &AppHandle, settings: WindowSettings) {
 #[cfg(test)]
 mod appearance_tests {
     use super::*;
+
+    #[test]
+    fn hud_cover_fits_small_clients_and_scales_to_4k() {
+        assert_eq!(hud_cover_size(640, 360), (360, 90));
+        assert_eq!(hud_cover_size(640, 383), (360, 95));
+        assert_eq!(hud_cover_size(640, 384), (360, 96));
+        assert_eq!(hud_cover_size(2560, 1600), (932, 172));
+        assert_eq!(hud_cover_size(3840, 2160), (1258, 232));
+    }
 
     #[test]
     fn air_prediction_requires_explicit_opt_in() {
