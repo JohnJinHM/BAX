@@ -19,6 +19,9 @@ import type { JsonValue } from "./bindings/serde_json/JsonValue";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { StrengthRating } from "./bindings/StrengthRating";
 
+export interface AxisDistribution { values: number[]; matches: number; playerGames: number }
+export type RadarDistributions = Partial<Record<string, AxisDistribution>>;
+
 const SNAPSHOT_EVENT = "bax://snapshot";
 const APP_STATUS_EVENT = "bax://app";
 
@@ -141,6 +144,7 @@ export const commands = {
   reportUiError: (kind: string, message: string, stack: string | null) =>
     invoke<void>("report_ui_error", { kind, message, stack }),
   /** 长期库里没有这名玩家时为 null。 */
+  radarDistributions: () => invoke<RadarDistributions>("radar_distributions"),
   playerFights: (id: number) => invoke<import("./bindings/PlayerFightArchive").PlayerFightArchive>("player_fights", { id }),
   maggotScores: (ids: number[]) => invoke<Partial<Record<number, number>>>("maggot_scores", { ids }),
   strengthRatings: (ids: number[]) => invoke<Partial<Record<number, StrengthRating>>>("strength_ratings", { ids }),

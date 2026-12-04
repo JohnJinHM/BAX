@@ -25,13 +25,13 @@ const CLASSES: [UnitClass; 8] = [
 ];
 
 #[derive(Default)]
-struct Shares {
+pub(super) struct Shares {
     sums: [f64; CLASSES.len()],
     games: u32,
 }
 
 impl Shares {
-    fn add_game(&mut self, deployments: impl Iterator<Item = (UnitClass, i64)>) {
+    pub(super) fn add_game(&mut self, deployments: impl Iterator<Item = (UnitClass, i64)>) -> bool {
         let mut values = [0_i128; CLASSES.len()];
         for (class, value) in deployments {
             if let Some(i) = CLASSES.iter().position(|&c| c == class) {
@@ -45,9 +45,10 @@ impl Shares {
                 *sum += value as f64 / total as f64;
             }
         }
+        total > 0
     }
 
-    fn preference(self) -> Option<UnitPreference> {
+    pub(super) fn preference(self) -> Option<UnitPreference> {
         if self.games == 0 {
             return None;
         }

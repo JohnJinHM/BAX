@@ -627,6 +627,11 @@ impl Engine {
         .await
     }
 
+    pub async fn radar_distributions(&self) -> Result<crate::RadarDistributions, CommandError> {
+        self.read(|store| crate::radar_distribution::from_archive(store).map_err(|e| e.to_string()))
+            .await
+    }
+
     pub async fn unit_preferences(
         &self,
         ids: Vec<PlayerId>,

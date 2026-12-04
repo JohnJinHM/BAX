@@ -43,16 +43,12 @@ const tips = computed(() => [
   ...axes.value.map((axis,i) => {
     const rule = combatHints[axis.key] ?? ("每场用"+axis.label+"的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再对有效排位取平均。");
     const reference = "参考基准 "+referenceValue(axis).toLocaleString("zh-CN",{maximumFractionDigits:3})+" "+axis.unit;
-    const range = axis.median != null
-      ? reference+"（P10 "+axis.low.toFixed(2)+"% · P90 "+axis.base.toFixed(2)+"%）"
-      : reference+"（低值 "+axis.low+" · 高值 "+axis.base+"）";
+    const range = reference+"（低值 "+format(axis.low)+" "+axis.unit+" · 高值 "+format(axis.base)+" "+axis.unit+"）";
     const sample = axis.key === "efficiency" ? "有效对局 "+(props.efficiencyGames ?? 0)+" 场。" : "";
     return {key:axis.key,title:axis.label,detail:rule+sample+"\n\n玩家场均 "+displayValue(i)+"  ·  "+range};
   }),
   {key:"average",title:"玩家场均",detail:"实线表示玩家在有效归档对局中的场均值。轴旁标注实际数值。"},
-  {key:"baseline",title:"参考基准",detail:axes.value[0]?.median == null
-    ? "虚线表示各轴低值与高值的平均值。低值及以下位于中心。超过高值时按相同斜率外推，整张图同步扩大量程。上下限可在设置中调整。"
-    : "虚线正八边形连接各兵种的参考值，默认取 P50。玩家占比等于参考值时落在虚线上，高于参考值时落在虚线外。各轴在参考值两侧分别按 P10 和 P90 缩放，超出量程时全图等比缩放。"},
+  {key:"baseline",title:"参考基准",detail:"虚线连接各轴参考值，默认取玩家场均的 P50。参考值对应一半半径，两侧分别按低值与高值缩放。超过高值时全图等比扩展。"},
 ]);
 </script>
 <template>

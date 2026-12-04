@@ -7,7 +7,7 @@ import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
-import { playerAverages, preferenceAxes } from "../shared/player-analysis";
+import { combatAxes, playerAverages, preferenceAxes } from "../shared/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
@@ -473,6 +473,30 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "install_update":
       case "open_releases":
         return null;
+      case "radar_distributions": {
+        const ids = new Set(fixtureMatches.flatMap(m => fixtureReport(m.matchId)?.analysis?.players.map(p => p.id) ?? []));
+        const axes = [...combatAxes, ...preferenceAxes];
+        const series = axes.map(() => ({ values: [] as number[], games: 0, matches: new Set<number>() }));
+        for (const id of ids) {
+          const fights = playerFights(id);
+          const stats = playerAverages(fights);
+          [...stats.combat, ...stats.preferences].forEach((value, i) => {
+            const games = i < 3 ? stats.games : i === 3 ? stats.efficiencyGames : stats.preferenceGames;
+            if (value == null || !games) return;
+            series[i].values.push(value);
+            series[i].games += games;
+          });
+          for (const fight of fights) {
+            const sample = playerAverages([fight]);
+            series.forEach((s, i) => {
+              if (i < 3 ? sample.games : i === 3 ? sample.efficiencyGames : sample.preferenceGames) s.matches.add(fight.matchId);
+            });
+          }
+        }
+        return Object.fromEntries(axes.map((axis, i) => [axis.key, {
+          values: series[i].values.sort((a,b) => a-b), playerGames: series[i].games, matches: series[i].matches.size,
+        }]));
+      }
       case "unit_preferences": {
         const { ids } = args as { ids: number[] };
         return Object.fromEntries(ids.flatMap(id => {

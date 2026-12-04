@@ -78,7 +78,7 @@ test('log scale includes the origin and draws the return ratio in original point
     for (const [x,y] of coords) assert.ok(Math.abs(10**y-1 - slope*(10**x-1)) < 1e-10);
   }
 });
-const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue } = await moduleFrom('../shared/player-analysis.ts');
+const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue, writeRadarAxis } = await moduleFrom('../shared/player-analysis.ts');
 
 test('treemap partitions wide and narrow plots with exact, disjoint tile areas', () => {
   const items = [21, 7, 1, 4, 0, 6].map(value => ({value}));
@@ -173,27 +173,28 @@ test('composition and deployment detail use the same scoped units, including unt
 });
 
 test('effectiveness uses calibrated ranges while preferences keep independent reference shares', () => {
-  assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[10,50],[1,3],[30,70],[200,340]]);
+  assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[18.373348873348874,53.42715617715621],[1.0,4.5],[24.73877775335822,61.51584492988853],[199.09448818897638,305.7284220209258]]);
   assert.ok(preferenceAxes.every(axis => axis.low >= 0 && axis.median >= axis.low && axis.median < axis.base));
   const infantry = preferenceAxes.find(axis => axis.key === 'infantry');
   assert.ok(infantry.low > 0);
   assert.equal(axisRatio(infantry,infantry.low),0);
   assert.equal(referenceValue(calibratedAxes([infantry],{'infantry.valueReference':0})[0]),infantry.median);
-  assert.deepEqual(combatAxes.map(referenceValue),[30,2,50,270]);
+  assert.deepEqual(combatAxes.map(referenceValue),[35.5,2.2283720930232653,44.5933109347034,247.1240661756352]);
   assert.deepEqual(preferenceAxes.map(referenceValue),preferenceAxes.map(a=>a.median));
   for(const axis of combatAxes) {
     assert.equal(axisRatio(axis,axis.low-1),0);
     assert.equal(axisRatio(axis,axis.low),0);
     assert.equal(axisRatio(axis,referenceValue(axis)),.5);
     assert.equal(axisRatio(axis,axis.base),1);
-    assert.equal(axisRatio(axis,axis.base+(axis.base-axis.low)/2),1.5);
+    assert.ok(Math.abs(axisRatio(axis,axis.base+(axis.base-axis.median))-1.5) < 1e-12);
   }
   const saved = {kills:48.25,'kills.low':5,'kills.high':45,'objectives.low':6,'survival.high':101,
     'efficiency.high':Infinity,recon:15.5,jet:0};
   const calibrated = calibratedAxes(combatAxes,saved);
-  assert.deepEqual(calibrated.map(a=>[a.low,a.base]),[[5,45],[1,3],[30,70],[200,340]]);
+  assert.deepEqual(calibrated.map(a=>[a.low,a.base]),[[5,45],...combatAxes.slice(1).map(a=>[a.low,a.base])]);
   assert.equal(referenceValue(calibrated[0]),25);
   const recon = preferenceAxes[0];
+  assert.deepEqual([recon.low, recon.median, recon.base], [4.89690198622153, 11.58972355293363, 17.94029415598852]);
   assert.equal(referenceValue(calibratedAxes(preferenceAxes,saved)[0]),recon.median);
   const custom = calibratedAxes(preferenceAxes,{'recon.valueReference':recon.low})[0];
   assert.equal(referenceValue(custom),recon.low);
@@ -225,7 +226,25 @@ test('all eight preference references share a radius and player values follow bo
   }
 });
 
-test('only shares strictly above their P90 qualify, with ties resolved in axis order', () => {
+test('independent reference and high values round-trip and apply to the preference badge', () => {
+  const settings = { other: 7 };
+  const recon = preferenceAxes[0];
+  writeRadarAxis(settings, recon, { ...recon, median: 12, base: 21 });
+  const custom = calibratedAxes(preferenceAxes, settings);
+  assert.deepEqual([custom[0].median, custom[0].base], [12,21]);
+  assert.equal(leadingPreference({games:1, percents:{recon:21}}, custom), null);
+  assert.equal(leadingPreference({games:1, percents:{recon:22}}, custom).threshold, 21);
+  const kills = combatAxes[0];
+  writeRadarAxis(settings, kills, { ...kills, base: 61 });
+  assert.equal(calibratedAxes([kills], settings)[0].median, kills.median);
+  writeRadarAxis(settings, kills, { ...kills, low:5, median:29, base:55 });
+  assert.equal(calibratedAxes([kills], settings)[0].median, 29);
+  writeRadarAxis(settings, recon, recon);
+  writeRadarAxis(settings, kills, kills);
+  assert.deepEqual(settings, {other:7});
+});
+
+test('only shares strictly above their default high qualify, with ties resolved in axis order', () => {
   const [recon, infantry, ifv] = preferenceAxes;
   const top = percents => leadingPreference({games:1, percents});
   for (const axis of preferenceAxes) {

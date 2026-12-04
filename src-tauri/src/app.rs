@@ -126,6 +126,7 @@ pub fn run() {
             commands::strength_ratings,
             commands::lookup_strength,
             commands::unit_preferences,
+            commands::radar_distributions,
             commands::sync_player_fights,
             commands::stop_player_fights,
             commands::search_players,

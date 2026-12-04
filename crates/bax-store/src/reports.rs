@@ -176,6 +176,19 @@ pub struct FightPerformance {
 }
 
 #[derive(Debug)]
+pub struct RadarGame {
+    pub player: PlayerId,
+    pub match_id: MatchId,
+    pub deployed: i64,
+    pub kills: i64,
+    pub objectives: i64,
+    pub losses: i64,
+    pub spawned_score: Option<i64>,
+    pub duration_secs: Option<i64>,
+    pub model_values: Option<BTreeMap<i64, i64>>,
+}
+
+#[derive(Debug)]
 pub struct StoredPlayerFight {
     pub mode: MatchMode,
     pub roster: Vec<FightMember>,
@@ -204,6 +217,41 @@ fn first_fight_query_key(id: PlayerId) -> String {
 }
 
 impl Store {
+    /// Scan the same ranked participants as player_fights, without reading full reports or rosters.
+    pub fn visit_radar_games(&self, mut visit: impl FnMut(RadarGame)) -> Result<()> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT i.player_id, i.match_id, i.kills, i.objectives, i.losses, i.spawned_score,
+                    r.duration_secs, i.model_values,
+                    (SELECT COALESCE(SUM(json_extract(value, '$[1]')), 0) FROM json_each(i.deployment))
+             FROM report_player_units i JOIN match_reports r USING(match_id)
+             JOIN classified_reports c USING(match_id)
+             LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
+             WHERE c.mode='ranked' AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha'
+                       WHEN 1 THEN 'bravo' END) IN ('alpha','bravo')",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let models: Option<String> = row.get(7)?;
+            let model_values = models
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
+            visit(RadarGame {
+                player: PlayerId(id_from_db(row.get(0)?)),
+                match_id: MatchId(id_from_db(row.get(1)?)),
+                kills: row.get(2)?,
+                objectives: row.get(3)?,
+                losses: row.get(4)?,
+                spawned_score: row.get(5)?,
+                duration_secs: row.get(6)?,
+                model_values,
+                deployed: row.get(8)?,
+            });
+        }
+        Ok(())
+    }
+
     /// 逐场读取参战玩家已完整定价的型号总价值，跳过缺价场次。
     pub fn visit_ranked_values(
         &self,

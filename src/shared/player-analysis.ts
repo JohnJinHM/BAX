@@ -3,55 +3,72 @@ import type { OpeningUnit } from "./bindings/OpeningUnit";
 import type { UnitClass } from "./bindings/UnitClass";
 import type { UnitPreference } from "./bindings/UnitPreference";
 
-// base is the outer radius. Preference axes have an independently measured median.
-export interface RadarAxis { key:string; label:string; base:number; low:number; median?:number; unit:string }
+// 1.3.0.1 player-level P10, P50 and P90: recon uses independent sample B, all other axes use sample A.
+export interface RadarAxis { key:string; label:string; base:number; low:number; median:number; unit:string; symbol?:string }
 export const combatAxes: RadarAxis[] = [
-  {key:"kills", label:"击毁", low:10, base:50, unit:"单位"},
-  {key:"objectives", label:"占领", low:1, base:3, unit:"次"},
-  {key:"survival", label:"存活", low:30, base:70, unit:"%"},
-  {key:"efficiency", label:"效率", low:200, base:340, unit:"分/分钟"},
+  {key:"kills", label:"击毁", low:18.373348873348874, median:35.5, base:53.42715617715621, unit:"单位"},
+  {key:"objectives", label:"占领", low:1.0, median:2.2283720930232653, base:4.5, unit:"次"},
+  {key:"survival", label:"存活", low:24.73877775335822, median:44.5933109347034, base:61.51584492988853, unit:"%"},
+  {key:"efficiency", label:"效率", low:199.09448818897638, median:247.1240661756352, base:305.7284220209258, unit:"分/分钟"},
 ];
 export const preferenceAxes: (RadarAxis & {key:UnitClass; symbol:string; median:number})[] = [
-  {key:"recon", label:"侦察", symbol:"侦", low:4.781706406404668, median:12.195121951219512, base:22.86665379991257, unit:"%"},
-  {key:"infantry", label:"步兵", symbol:"步", low:6.783549361660658, median:15.547703180212014, base:26.33417700510353, unit:"%"},
-  {key:"ifv", label:"步战", symbol:"战", low:0, median:2.949852507374631, base:13.70388713052538, unit:"%"},
-  {key:"tank", label:"装甲", symbol:"装", low:0, median:11.61524500907441, base:24.091661615106798, unit:"%"},
-  {key:"artillery", label:"火炮", symbol:"炮", low:0, median:5.825731222314142, base:15.75657693951047, unit:"%"},
-  {key:"airDefense", label:"防空", symbol:"防", low:3.2090112640801007, median:10.032102728731942, base:19.71939394639825, unit:"%"},
-  {key:"helicopter", label:"直升机", symbol:"直", low:0, median:9.286463798530955, base:19.172324990280956, unit:"%"},
-  {key:"jet", label:"固定翼", symbol:"空", low:4.79708119857165, median:22.779043280182233, base:47.3032252160011, unit:"%"},
+  {key:"recon", label:"侦察", symbol:"侦", low:4.89690198622153, median:11.58972355293363, base:17.94029415598852, unit:"%"},
+  {key:"infantry", label:"步兵", symbol:"步", low:8.43747553776145, median:14.4199541886054, base:23.63725763901285, unit:"%"},
+  {key:"ifv", label:"步战", symbol:"战", low:0.0, median:4.015658079136326, base:10.672498797419555, unit:"%"},
+  {key:"tank", label:"装甲", symbol:"装", low:4.256655356180692, median:12.44204428175483, base:25.524888901797603, unit:"%"},
+  {key:"artillery", label:"火炮", symbol:"炮", low:1.589082450085989, median:6.830829101133344, base:14.283573551201197, unit:"%"},
+  {key:"airDefense", label:"防空", symbol:"防", low:4.493550387716513, median:10.439486461075866, base:17.386953770713202, unit:"%"},
+  {key:"helicopter", label:"直升机", symbol:"直", low:3.7097886760042034, median:10.952882776357733, base:19.35276787492274, unit:"%"},
+  {key:"jet", label:"固定翼", symbol:"空", low:6.7236015178896995, median:23.710260487449894, base:44.493240925745894, unit:"%"},
 ];
 export function validRadarAxis(axis: RadarAxis) {
   const low = axis.low;
   return Number.isFinite(low) && low >= 0 &&
-    (axis.median == null || (Number.isFinite(axis.median) && axis.median >= low && axis.median <= axis.base)) && Number.isFinite(axis.base) && axis.base > low &&
+    (Number.isFinite(axis.median) && axis.median >= low && axis.median <= axis.base) && Number.isFinite(axis.base) && axis.base > low &&
     Number.isFinite(Number.MAX_SAFE_INTEGER / (axis.base-low)) && (axis.unit !== "%" || axis.base <= 100);
 }
 
-export function baseKey(axis: RadarAxis) {
-  return axis.median != null ? axis.key+".valueReference" : axis.key+".high";
+export type RadarField = "low" | "median" | "base";
+
+export function radarFieldKey(axis: RadarAxis, field: RadarField) {
+  if (field === "median") return axis.key + (axis.symbol ? ".valueReference" : ".reference");
+  return axis.key + (field === "low" ? ".low" : axis.symbol ? ".valueHigh" : ".high");
+}
+
+// Existing custom combat ranges keep their midpoint as the reference.
+export function withCombatRange<T extends RadarAxis>(axis: T, low: number, base: number): T {
+  const median = low === axis.low && base === axis.base ? axis.median : (low + base) / 2;
+  return {...axis, low, median, base};
 }
 
 export function calibratedAxes<T extends RadarAxis>(axes: T[], saved: Record<string, number>): T[] {
   return axes.map(axis => {
-    const candidate = {...axis};
-    if (axis.median != null) {
-      candidate.median = saved[baseKey(axis)] ?? axis.median;
-    } else {
-      candidate.base = saved[baseKey(axis)] ?? axis.base;
-      candidate.low = saved[axis.key+".low"] ?? axis.low;
-    }
+    const base = saved[radarFieldKey(axis, "base")] ?? axis.base;
+    const candidate = axis.symbol ? { ...axis, base }
+      : withCombatRange(axis, saved[radarFieldKey(axis, "low")] ?? axis.low, base);
+    candidate.median = saved[radarFieldKey(axis, "median")] ?? candidate.median;
     return validRadarAxis(candidate) ? candidate : axis;
   });
 }
 
+// A legacy combat range derives its reference from its midpoint when no explicit reference exists.
+export function writeRadarAxis(settings: Record<string, number>, axis: RadarAxis, draft: RadarAxis) {
+  const inherited = axis.symbol ? axis : withCombatRange(axis, draft.low, draft.base);
+  for (const field of ["low", "median", "base"] as const) {
+    if (axis.symbol && field === "low") continue;
+    const key = radarFieldKey(axis, field);
+    const fallback = field === "median" ? inherited.median : axis[field];
+    if (draft[field] === fallback) delete settings[key];
+    else settings[key] = draft[field];
+  }
+}
+
 export function referenceValue(axis: RadarAxis) {
-  return axis.median ?? (axis.low + axis.base) / 2;
+  return axis.median;
 }
 
 export function axisRatio(axis: RadarAxis, value: number) {
   const { low, median, base } = axis;
-  if (median == null) return Math.max(0, value - low) / (base - low);
 
   // When two quantiles coincide, a value at the reference belongs on the reference ring.
   if (value === median) return 0.5;
@@ -64,10 +81,10 @@ export function axisRatio(axis: RadarAxis, value: number) {
   return 0.5 + 0.5 * ((value - median) / upperSpan);
 }
 
-export function leadingPreference(stats: UnitPreference | undefined) {
+export function leadingPreference(stats: UnitPreference | undefined, axes = preferenceAxes) {
   if (!stats?.games) return null;
   let best: {symbol: string; label: string; percent: number; threshold: number; ratio: number} | null = null;
-  for (const axis of preferenceAxes) {
+  for (const axis of axes) {
     const percent = stats.percents[axis.key] ?? 0;
     if (!(percent > axis.base)) continue;
     const ratio = percent / axis.base;

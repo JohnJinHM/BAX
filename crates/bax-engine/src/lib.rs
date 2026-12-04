@@ -35,6 +35,7 @@ mod match_mode;
 mod player;
 mod postmatch;
 mod profile;
+mod radar_distribution;
 pub mod replay;
 pub mod replay_scene;
 mod reports;
@@ -63,6 +64,7 @@ pub use match_files::MatchFile;
 pub use player::PlayerDetail;
 pub use postmatch::MatchReportView;
 pub use profile::{ProfileSummary, RankedStats};
+pub use radar_distribution::RadarDistributions;
 pub use snapshot::{
     AlertView, ApiErrorView, ApiStatus, ArchiveStatus, FetchState, LogStatus, MatchView,
     NameStatus, PlayerView, ReminderView, Snapshot, TeamSummary,

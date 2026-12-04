@@ -60,7 +60,7 @@ async function toggle(feature: string, event: Event) {
       </div>
       <div :key="page" class="options">
         <div class="choices">
-          <label title="场均出兵价值占比超过兵种 P90 时显示。多项超过时，取占比与该兵种 P90 比值最高的一项。"><input type="checkbox" :checked="shown(snapshot, page, 'unitPreference')" @change="toggle('unitPreference', $event)" /> 单位偏好</label>
+          <label title="场均出兵价值占比超过兵种高值门槛时显示。多项超过时，取占比与门槛比值最高的一项。"><input type="checkbox" :checked="shown(snapshot, page, 'unitPreference')" @change="toggle('unitPreference', $event)" /> 单位偏好</label>
         </div>
         <fieldset>
           <legend>玩家评级</legend>
