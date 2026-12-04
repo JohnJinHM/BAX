@@ -53,8 +53,8 @@ const curve = computed(() => {
 });
 // Separate grab areas vertically so coincident thresholds can still be dragged independently.
 const markerPositions = {
-  low: { handle: y(.5), from: y(.75), to: y(.25) },
-  median: { handle: bottom, from: y(.25), to: bottom + 6 },
+  low: { handle: bottom, from: y(.25), to: bottom + 6 },
+  median: { handle: y(.5), from: y(.75), to: y(.25) },
   base: { handle: top, from: top - 6, to: y(.75) },
 };
 const markers = computed(() => (["low","median","base"] as const)

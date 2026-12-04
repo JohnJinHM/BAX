@@ -19,10 +19,11 @@ const group = computed(() => selected.value.symbol ? groups[1] : groups[0]);
 const busy = ref(false);
 const message = ref("");
 const failed = ref(false);
-const distributions = shallowRef<RadarDistributions>({});
+const expanded = ref(false);
+const distributions = shallowRef<RadarDistributions>();
 const loading = ref(false);
 const loadError = ref("");
-const sample = computed(() => distributions.value[selectedKey.value]);
+const sample = computed(() => distributions.value?.[selectedKey.value]);
 async function loadArchive() {
   if (loading.value) return;
   loading.value = true;
@@ -31,11 +32,14 @@ async function loadArchive() {
   catch (error) { loadError.value = errorText(error); }
   finally { loading.value = false; }
 }
+function toggleExpanded() {
+  expanded.value = !expanded.value;
+  if (expanded.value && !distributions.value) void loadArchive();
+}
 onMounted(async () => {
-  await loadArchive();
   if (location.hash === "#radar-heading") {
     await nextTick();
-    document.getElementById("radar-heading")?.closest("section")?.scrollIntoView({ block: "center" });
+    document.getElementById("radar-heading")?.closest("section")?.scrollIntoView({ block: "start" });
   }
 });
 
@@ -96,53 +100,68 @@ async function persist(reset: boolean) {
 
 <template>
   <section class="card radar-settings" aria-labelledby="radar-heading">
-    <h2 id="radar-heading">玩家雷达图基准</h2>
-    <div class="switches">
-      <div class="groups" role="group" aria-label="雷达图类型">
-        <button v-for="g in groups" :key="g.title" type="button" :aria-pressed="group === g"
-          @click="group !== g && (selectedKey = g.axes[0].key)">{{ g.title }}</button>
-      </div>
-      <button type="button" class="refresh" :disabled="loading" @click="loadArchive">{{ loading ? '正在读取…' : '刷新本机分布' }}</button>
-    </div>
-    <div class="axes" role="group" :aria-label="group.title+'指标'">
-      <button v-for="axis in group.axes" :key="axis.key" type="button" :aria-pressed="selectedKey===axis.key"
-        @click="selectedKey=axis.key">{{ axis.label }}</button>
-    </div>
-    <form @submit.prevent="persist(false)">
-      <div class="workspace">
-        <div class="plot">
-          <p v-if="loadError" class="error" role="status">读取本机分布失败：{{ loadError }}</p>
-          <RadarDistributionCurve v-if="sample?.values.length" :key="selectedKey" :axis="selected" :draft="draft"
-            :sample="sample" :disabled="busy" @adjust="(field, value) => edit(field,String(value))" />
-          <p v-else-if="!loadError" class="hint empty" role="status">{{ loading ? '正在统计本机排位战报…' : '本机暂无该指标的有效排位战报。' }}</p>
+    <header class="radar-header">
+      <h2 id="radar-heading">玩家雷达图基准</h2>
+      <button type="button" :aria-expanded="expanded" :aria-controls="expanded ? 'radar-baseline-panel' : undefined"
+        aria-labelledby="radar-disclosure-label radar-heading" @click="toggleExpanded">
+        <span id="radar-disclosure-label">{{ expanded ? '收起' : '展开' }}</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </button>
+    </header>
+    <div v-if="expanded" id="radar-baseline-panel">
+      <div class="switches">
+        <div class="groups" role="group" aria-label="雷达图类型">
+          <button v-for="g in groups" :key="g.title" type="button" :aria-pressed="group === g"
+            @click="group !== g && (selectedKey = g.axes[0].key)">{{ g.title }}</button>
         </div>
-        <fieldset :disabled="busy">
-          <legend>{{ selected.label }}基准 <small>{{ selected.unit }}</small></legend>
-          <label v-for="col in columns" :key="col.field">
-            <span>{{ col.label }}</span>
-            <input type="number" required step="any" inputmode="decimal"
-              min="0" :max="selected.unit==='%' ? 100 : undefined" :aria-label="group.title+' · '+selected.label+' · '+col.label"
-              :aria-invalid="!validRadarAxis(draft)" :aria-describedby="!validRadarAxis(draft) ? 'radar-range-error' : undefined"
-              :value="inputValue(selected,col.field)" @input="edit(col.field,($event.target as HTMLInputElement).value)" />
-          </label>
-          <p v-if="!validRadarAxis(draft)" id="radar-range-error" class="error" role="status">低值须 ≥ 0，高值须大于低值，参考线须在两者之间{{ selected.unit==='%' ? '，百分比上限为 100%' : '' }}。</p>
-          <p class="hint default-values">默认 P10 / P50 / P90<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> · 样本 {{ selected.key==='recon' ? 'B' : 'A' }}</p>
-          <button type="button" class="reset-axis" :disabled="columns.every(c => draft[c.field]===selected[c.field])" @click="restoreSelected">还原此轴</button>
-        </fieldset>
+        <button type="button" class="refresh" :disabled="loading" @click="loadArchive">{{ loading ? '正在读取…' : '刷新本机分布' }}</button>
       </div>
-      <p class="hint note">每名玩家按有效排位取场均。拖动三条线上的圆点可预览{{ selected.symbol ? '，保存后的高值门槛也用于单位偏好标签' : '' }}。</p>
-      <div class="actions">
-        <button class="primary" type="submit" :disabled="busy || !changed || !!invalidAxes.length">保存基准</button>
-        <button type="button" :disabled="busy || !canReset" @click="persist(true)">全部恢复默认</button>
-        <span v-if="invalidAxes.length" role="status" class="error">请检查{{ invalidAxes.map(a=>a.label).join('、') }}。</span>
-        <span v-else role="status" :class="failed ? 'error' : 'hint'">{{ message || (changed ? '有未保存的更改' : '') }}</span>
+      <div class="axes" role="group" :aria-label="group.title+'指标'">
+        <button v-for="axis in group.axes" :key="axis.key" type="button" :aria-pressed="selectedKey===axis.key"
+          @click="selectedKey=axis.key">{{ axis.label }}</button>
       </div>
-    </form>
+      <form @submit.prevent="persist(false)">
+        <div class="workspace">
+          <div class="plot">
+            <p v-if="loadError" class="error" role="status">读取本机分布失败：{{ loadError }}</p>
+            <RadarDistributionCurve v-if="sample?.values.length" :key="selectedKey" :axis="selected" :draft="draft"
+              :sample="sample" :disabled="busy" @adjust="(field, value) => edit(field,String(value))" />
+            <p v-else-if="!loadError" class="hint empty" role="status">{{ loading ? '正在统计本机排位战报…' : '本机暂无该指标的有效排位战报。' }}</p>
+          </div>
+          <fieldset :disabled="busy">
+            <legend>{{ selected.label }}基准 <small>{{ selected.unit }}</small></legend>
+            <label v-for="col in columns" :key="col.field">
+              <span>{{ col.label }}</span>
+              <input type="number" required step="any" inputmode="decimal"
+                min="0" :max="selected.unit==='%' ? 100 : undefined" :aria-label="group.title+' · '+selected.label+' · '+col.label"
+                :aria-invalid="!validRadarAxis(draft)" :aria-describedby="!validRadarAxis(draft) ? 'radar-range-error' : undefined"
+                :value="inputValue(selected,col.field)" @input="edit(col.field,($event.target as HTMLInputElement).value)" />
+            </label>
+            <p v-if="!validRadarAxis(draft)" id="radar-range-error" class="error" role="status">低值须 ≥ 0，高值须大于低值，参考线须在两者之间{{ selected.unit==='%' ? '，百分比上限为 100%' : '' }}。</p>
+            <p class="hint default-values">默认 P10 / P50 / P90<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> · 样本 {{ selected.key==='recon' ? 'B' : 'A' }}</p>
+            <button type="button" class="reset-axis" :disabled="columns.every(c => draft[c.field]===selected[c.field])" @click="restoreSelected">还原此轴</button>
+          </fieldset>
+        </div>
+        <p class="hint note">每名玩家按有效排位取场均。拖动三条线上的圆点可预览{{ selected.symbol ? '，保存后的高值门槛也用于单位偏好标签' : '' }}。</p>
+        <div class="actions">
+          <button class="primary" type="submit" :disabled="busy || !changed || !!invalidAxes.length">保存基准</button>
+          <button type="button" :disabled="busy || !canReset" @click="persist(true)">全部恢复默认</button>
+          <span v-if="invalidAxes.length" role="status" class="error">请检查{{ invalidAxes.map(a=>a.label).join('、') }}。</span>
+          <span v-else role="status" :class="failed ? 'error' : 'hint'">{{ message || (changed ? '有未保存的更改' : '') }}</span>
+        </div>
+      </form>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .radar-settings { container-type:inline-size; font-variant-numeric:tabular-nums; }
+.radar-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.radar-header h2 { margin:0; }
+.radar-header button { display:inline-flex; align-items:center; gap:8px; }
+.chevron { width:.5em; height:.5em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-.12em) rotate(45deg); }
+[aria-expanded=true] .chevron { transform:translateY(.12em) rotate(225deg); }
+#radar-baseline-panel { margin-top:calc(12px * var(--bax-density)); }
 .switches,.groups,.axes,.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .switches { justify-content:space-between; padding-bottom:10px; border-bottom:1px solid var(--bax-border); }
 .groups { gap:3px; }
