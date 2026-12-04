@@ -91,12 +91,13 @@ impl Default for Appearance {
     }
 }
 
-/// 通知悬浮窗页面的覆盖模式状态与建议宽度（逻辑像素）。
+/// 通知悬浮窗页面的覆盖模式状态与建议尺寸（逻辑像素，对齐原版顶部计分栏）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudCover {
     pub active: bool,
     pub width: f64,
+    pub height: f64,
 }
 
 /// 锁按钮在窗口里的位置，物理像素，相对窗口左上角。由悬浮窗页面报告。
@@ -605,19 +606,22 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
         crate::win32::game_client_screen_rect().map(|(gx, gy, gw, gh)| {
             let scale = f64::from(gh) / 1600.0;
             let width = ((NATIVE_HUD_WIDTH_1600 * scale).round() as i32).clamp(360, gw);
-            (gx + (gw - width) / 2, gy, width)
+            let height = ((f64::from(crate::battle::hud::BASE_ROWS) * scale).round() as i32)
+                .clamp(96, gh / 4);
+            (gx + (gw - width) / 2, gy, width, height)
         })
     } else {
         None
     };
     #[cfg(not(windows))]
-    let rect: Option<(i32, i32, i32)> = None;
+    let rect: Option<(i32, i32, i32, i32)> = None;
 
     let dpr = window.scale_factor().unwrap_or(1.0).max(0.5);
     let next_view = match rect {
-        Some((_, _, width)) => HudCover {
+        Some((_, _, width, height)) => HudCover {
             active: true,
             width: (f64::from(width) / dpr).round(),
+            height: (f64::from(height) / dpr).round(),
         },
         None => HudCover::default(),
     };
@@ -636,7 +640,7 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
         let _ = window.emit_to(LABEL, COVER_EVENT, next_view);
     }
 
-    if let Some((x, y, width)) = rect {
+    if let Some((x, y, width, height)) = rect {
         if !overlay.cover_user_moved.load(Ordering::SeqCst)
             && !overlay.cover_placed_once.swap(true, Ordering::SeqCst)
         {
@@ -645,7 +649,10 @@ pub fn sync_top_hud_cover(app: &AppHandle, battle_visible: bool) {
                 let Some(window) = handle.get_webview_window(LABEL) else {
                     return;
                 };
-                let h = window.outer_size().map(|s| s.height as i32).unwrap_or(84);
+                let h = window
+                    .outer_size()
+                    .map(|s| (s.height as i32).max(height))
+                    .unwrap_or(height);
                 #[cfg(windows)]
                 if let Ok(hwnd) = window.hwnd() {
                     crate::win32::set_bounds(hwnd.0, x, y, width, h);

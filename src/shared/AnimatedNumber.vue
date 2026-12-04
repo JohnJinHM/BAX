@@ -11,9 +11,10 @@ function update() {
   if (target == null || !Number.isFinite(target)) { shown.value = null; return; }
   if (!props.enabled || reduced.matches) { shown.value = target; return; }
   const from = shown.value ?? 0;
-  const start = performance.now();
+  let start: number | null = null;
   const tick = (now: number) => {
-    const t = Math.min(1, (now - start) / 420);
+    start ??= now;
+    const t = Math.max(0, Math.min(1, (now - start) / 420));
     shown.value = from + (target - from) * (1 - (1 - t) ** 3);
     if (t < 1) frame = requestAnimationFrame(tick);
   };
