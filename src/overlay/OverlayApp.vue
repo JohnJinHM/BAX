@@ -392,6 +392,8 @@ const toggleAir = async () => {
   // 面板的高度是过渡着变的：等它停下来再报一次可点区域。
   window.setTimeout(reportHotspot, 450);
 };
+// 对局中的布局：侧栏，或盖住游戏顶部计分栏的横条。设置页最上方是同一个开关。
+const toggleLayout = () => run(() => saveSetting(appearance.value, "ui.overlay", { coverTopHud: !appearance.value.coverTopHud }));
 const dismissEnemyAir = async (key: string) => {
   await run(() => commands.dismissEnemyAirTimer(key));
   window.setTimeout(reportHotspot, 120);
@@ -577,6 +579,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
           <path class="expand-chevron" :class="{ expanded }" d="M3.5 6L8 10.5L12.5 6" />
         </svg>
       </button>
+      <button v-if="!locked" :title="appearance.coverTopHud ? '对局中的布局：顶部计分栏。点击改为侧栏' : '对局中的布局：侧栏。点击改为顶部计分栏'" :aria-pressed="appearance.coverTopHud" @click="toggleLayout">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path :d="appearance.coverTopHud ? 'M2.5 6.5h11' : 'M9.5 3v10'" /></svg>
+      </button>
       <button v-if="!locked" title="打开主窗口" @click="run(commands.openMainWindow)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10" /></svg>
       </button>
@@ -608,6 +613,9 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path class="expand-chevron" :class="{ expanded }" d="M3.5 6L8 10.5L12.5 6" />
             </svg>
+          </button>
+          <button :title="appearance.coverTopHud ? '对局中的布局：顶部计分栏。点击改为侧栏' : '对局中的布局：侧栏。点击改为顶部计分栏'" :aria-pressed="appearance.coverTopHud" @click="toggleLayout">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path :d="appearance.coverTopHud ? 'M2.5 6.5h11' : 'M9.5 3v10'" /></svg>
           </button>
           <button title="打开主窗口" @click="run(commands.openMainWindow)">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10" /></svg>
@@ -852,7 +860,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
   flex-direction: column;
   line-height: 1.15;
 }
-.panel.hud-cover.unlocked { --bax-tools-space: 96px; }
+.panel.hud-cover.unlocked { --bax-tools-space: 114px; }
 .panel.hud-cover .meter { margin-top: 3px; }
 .cover-body {
   display: flex;

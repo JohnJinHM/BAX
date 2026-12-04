@@ -226,6 +226,23 @@ async function exportDiag() {
     <p v-if="updateError" class="error" role="alert">{{ updateError }}</p>
     <details v-if="update.notes"><summary>版本说明</summary><p class="release-notes">{{ update.notes }}</p></details>
   </section>
+  <section id="overlay-layout" class="card" aria-labelledby="overlay-layout-heading">
+    <h2 id="overlay-layout-heading">对局中的悬浮窗布局</h2>
+    <div class="layout-choice" role="radiogroup" aria-labelledby="overlay-layout-heading">
+      <label class="layout-option" :class="{ chosen: !appearance.coverTopHud }">
+        <input type="radio" name="overlay-layout" :checked="!appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: false }))" />
+        <svg viewBox="0 0 32 22" aria-hidden="true"><rect x="1" y="1" width="30" height="20" rx="2" /><rect class="fill" x="21" y="3.5" width="8" height="15" rx="1" /></svg>
+        <span><b>侧栏</b><small>战况、空军计时和名单都在悬浮窗里，位置、宽度和透明度用下面「悬浮窗」里的设置。</small></span>
+      </label>
+      <label class="layout-option" :class="{ chosen: appearance.coverTopHud }">
+        <input type="radio" name="overlay-layout" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: true }))" />
+        <svg viewBox="0 0 32 22" aria-hidden="true"><rect x="1" y="1" width="30" height="20" rx="2" /><rect class="fill" x="8" y="1" width="16" height="5" rx="1" /></svg>
+        <span><b>顶部计分栏</b><small>悬浮窗变成一条横条，盖住游戏顶部的原版计分栏，背景自动不透明；仍然可以拖动。</small></span>
+      </label>
+    </div>
+    <p class="hint">只在对局进行中、读到游戏计分栏之后生效，开局前和结束后都是侧栏。解锁悬浮窗后，点它右上角的布局按钮也能切换。</p>
+  </section>
+
   <section class="card" aria-labelledby="sources-heading" :aria-busy="sourcesBusy">
     <h2 id="sources-heading">数据源</h2>
     <p>玩家资料、近期比赛和战报来自 STB。BATrace 提供社区标记、昵称搜索和单位目录。</p>
@@ -363,8 +380,8 @@ async function exportDiag() {
       </div>
       <label>吸附边缘</label>
       <label class="check"><input type="checkbox" :checked="appearance.snapEdges" @change="run(() => saveSetting(appearance, 'ui.overlay', { snapEdges: ($event.target as HTMLInputElement).checked }))" />拖动松手后靠近屏幕边缘时贴边，展开收起时保持贴边</label>
-      <label>顶部计分覆盖</label>
-      <label class="check"><input type="checkbox" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: ($event.target as HTMLInputElement).checked }))" />对局中覆盖游戏顶部原版计分栏，并自动将背景不透明度调为 100%（可自由拖动）</label>
+      <label>对局中的布局</label>
+      <div class="row"><span>{{ appearance.coverTopHud ? "顶部计分栏" : "侧栏" }}</span><span class="hint">在本页最上方切换</span></div>
     </div>
     <h3>尺寸与外观</h3>
     <div class="grid">
@@ -545,6 +562,57 @@ input[type="number"]:focus-visible { outline: 2px solid var(--bax-accent); outli
 .grid > label {
   color: var(--bax-muted);
   font-size: calc(13px * var(--bax-font-scale));
+}
+
+.layout-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(240px * var(--bax-font-scale)), 1fr));
+  gap: 10px;
+}
+
+.layout-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bax-border);
+  border-radius: var(--bax-radius-sm);
+  cursor: pointer;
+}
+
+.layout-option.chosen {
+  border-color: var(--bax-accent);
+  background: var(--bax-selected-bg);
+}
+
+.layout-option svg {
+  flex: none;
+  width: 44px;
+  fill: none;
+  stroke: var(--bax-muted);
+  stroke-width: 1.5;
+}
+
+.layout-option svg .fill {
+  fill: var(--bax-muted);
+  stroke: none;
+}
+
+.layout-option.chosen svg {
+  stroke: var(--bax-accent-text);
+}
+
+.layout-option.chosen svg .fill {
+  fill: var(--bax-accent-text);
+}
+
+.layout-option b,
+.layout-option small {
+  display: block;
+}
+
+.layout-option small {
+  color: var(--bax-muted);
 }
 
 .check {
