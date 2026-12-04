@@ -16,6 +16,7 @@ const emit = defineEmits<{ roster: [players: ScenePlayer[]] }>();
 
 const host = ref<HTMLDivElement | null>(null);
 const error = ref("");
+const selectedSupply = ref<string | null>(null);
 let viewer: ReplayViewer | null = null;
 let revision = 0;
 let themeId = "";
@@ -73,6 +74,7 @@ onMounted(() => {
     const theme = skinTheme();
     themeId = theme.id;
     viewer = new ReplayViewer(host.value!, { maps: `${import.meta.env.BASE_URL}replay-maps/`, palette: onMap(props.palette), theme });
+    viewer.onChange = () => { selectedSupply.value = viewer?.selectedSupplyText ?? null; };
     void load();
   } catch (e) {
     host.value?.replaceChildren();
@@ -104,8 +106,9 @@ watch(appearanceRevision, () => {
 <template>
   <div class="match-replay">
     <div ref="host" class="viewer bax-replay" />
+    <p v-if="selectedSupply" class="hint">{{ selectedSupply }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p class="hint">左键拖动旋转，中键或右键拖动平移。默认点选单位或在单位上向上滚轮即可聚焦跟随，向下滚轮或平移可退出。右上角菜单可打开轨迹图或返回回放。F1 隐藏或显示回放界面。点一下画面后，空格播放暂停，← → 前后五秒。</p>
+    <p class="hint">左键拖动旋转，中键或右键拖动平移。默认点选单位或在单位上向上滚轮即可聚焦跟随，向下滚轮或平移可退出。右上角菜单可打开轨迹图，点击底部「返回回放」即可退出。F1 隐藏或显示回放界面。点一下画面后，空格播放暂停，← → 前后五秒。</p>
   </div>
 </template>
 

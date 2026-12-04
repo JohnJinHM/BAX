@@ -38,6 +38,7 @@ export interface SceneFile {
   buildingDestructions?: [number, number][];
   /** 已落地的补给堆；active 是由库存消耗触发的光效时段。 */
   supplies?: SceneSupply[];
+  supplyExplosions?: SupplyExplosion[];
   /** [时间, 击毁者, 被击毁者] */
   deaths: [number, number, number][];
   control: { t: number; zone: number; owner: "alpha" | "bravo" | null; players: number[] }[];
@@ -50,6 +51,12 @@ export interface SceneFile {
 // ---------------------------------------------------------------- 取样用的结构
 
 export interface Point3 { x: number; y: number; z: number }
+
+export interface SupplyExplosion {
+  t: number; x: number; z: number;
+  /** 已落地时使用当前地图的地面高度。 */
+  airY?: number;
+}
 
 export interface SceneSupply {
   id: number; x: number; z: number; born: number; end: number | null;
@@ -114,6 +121,7 @@ export interface ReplayScene {
   ammo: Map<number, SceneAmmo>;
   buildingDestructions: NonNullable<SceneFile["buildingDestructions"]>;
   supplies: SceneSupply[];
+  supplyExplosions: SupplyExplosion[];
   deaths: SceneFile["deaths"];
   control: SceneFile["control"];
   zoneCount: number | null;
@@ -156,6 +164,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
     ammo: new Map(Object.entries(file.ammo).flatMap(([k, v]) => (v ? [[Number(k), v] as const] : []))),
     buildingDestructions: file.buildingDestructions ?? [],
     supplies: file.supplies ?? [],
+      supplyExplosions: file.supplyExplosions ?? [],
     deaths: file.deaths, control: file.control, zoneCount: file.zoneCount ?? null, zones: file.zones ?? [],
   };
 }

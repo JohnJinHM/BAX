@@ -54,6 +54,7 @@ pub struct ReplaySceneFile {
     // [开战后的秒数, 游戏建筑编号]
     pub building_destructions: Vec<(f64, i32)>,
     pub supplies: Vec<SceneSupply>,
+    pub supply_explosions: Vec<SupplyExplosion>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -83,6 +84,18 @@ pub struct SceneSupply {
     pub end: Option<f64>,
     pub weight_kg: Vec<(f64, i64)>,
     pub active: Vec<(f64, f64)>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SupplyExplosion {
+    pub t: f64,
+    pub x: f64,
+    pub z: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub air_y: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -678,6 +691,7 @@ fn assemble(
     let mut offsets: Vec<f64> = Vec::new();
     let mut shots: Vec<Shot> = Vec::new();
     let mut destroyed_buildings = Vec::new();
+    let mut supply_blasts = Vec::new();
     let mut captures: Vec<Capture> = Vec::new();
 
     for (field, value) in Reader::new(stream).fields()?.0 {
@@ -803,9 +817,25 @@ fn assemble(
                 }
             }
             (0xd4, 0x00) => {
-                let net = sized_packet(payload, 2)?.fields()?.need_int(1)?;
+                let removal = sized_packet(payload, 2)?.fields()?;
+                let net = removal.need_int(1)?;
                 if let Some(&i) = index.get(&net) {
-                    entities[i].end = Some(ms);
+                    let entity = &mut entities[i];
+                    // SupplyDestroyReason 是五字节移除负载的首字节。0x14 表示爆炸。
+                    if let EntityKind::Supply(stock) = &entity.kind
+                        && entity.end.is_none()
+                        && matches!(removal.bytes(2), Some([0x14, _, _, _, _]))
+                    {
+                        let sample = if stock.awaiting_landing {
+                            entity.track.last()
+                        } else {
+                            entity.track.first()
+                        };
+                        if let Some(&(_, position)) = sample {
+                            supply_blasts.push((ms, position, stock.awaiting_landing));
+                        }
+                    }
+                    entity.end = Some(ms);
                 }
             }
             (0x02, 0x64) => {
@@ -862,6 +892,16 @@ fn assemble(
     };
     let offset = (high - 1000.0 + low) / 2.0;
     let seconds = |ms: i64| (ms as f64 - offset) / 1000.0;
+    supply_blasts.sort_by_key(|&(ms, _, _)| ms);
+    let supply_explosions = supply_blasts
+        .into_iter()
+        .map(|(ms, [x, y, z], airborne)| SupplyExplosion {
+            t: round_to(seconds(ms), 1000.0),
+            x: r1(x),
+            z: r1(-z),
+            air_y: airborne.then(|| r1(y)),
+        })
+        .collect();
 
     // 同一栋楼只取首次摧毁，时间相同时保留数据流中的顺序。
     destroyed_buildings.sort_by_key(|&(ms, _)| ms);
@@ -1137,6 +1177,7 @@ fn assemble(
         zone_count: stats.total_objective_zones_count,
         building_destructions,
         supplies,
+        supply_explosions,
     })
 }
 

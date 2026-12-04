@@ -121,6 +121,13 @@ fn remove(net: u64) -> Vec<u8> {
     sized(&[0xd4, 0x00], &body)
 }
 
+fn remove_supply(net: u64, reason: &[u8]) -> Vec<u8> {
+    let mut body = Vec::new();
+    int(1, net, &mut body);
+    bytes(2, reason, &mut body);
+    sized(&[0xd4, 0], &body)
+}
+
 fn fire(shooter: i64, ammo: u64, target: Option<u64>, point: Option<[f32; 3]>) -> Vec<u8> {
     let mut envelope = Vec::new();
     int(1, 101, &mut envelope);
@@ -266,7 +273,7 @@ fn stream() -> Vec<u8> {
         frame.extend(points.to_le_bytes());
         record(&mut s, t, &sized(&[0xdd, 0], &frame));
     }
-    record(&mut s, ms(73), &remove(80));
+    record(&mut s, ms(73), &remove_supply(80, &[20, 30, 0, 0, 0]));
     int(7, 1, &mut stock);
     for id in [81, 82] {
         record(
@@ -284,6 +291,20 @@ fn stream() -> Vec<u8> {
     landed.extend([0; 20]);
     record(&mut s, ms(82), &sized(&[2, 5], &landed));
     record(&mut s, ms(82), &remove(82)); // 空中销毁，没有落地圈
+    for (id, reason) in [
+        (83, &[5, 0, 0, 0, 0][..]),
+        (84, &[10, 0, 0, 0, 0]),
+        (85, &[0, 0, 0, 0, 0]),
+        (86, &[20]),
+        (87, &[20, 30, 0, 0, 0]),
+    ] {
+        record(
+            &mut s,
+            ms(83),
+            &spawn(b"Supply", id, 12, &stock, [410.0, 125.0, 800.0]),
+        );
+        record(&mut s, ms(85), &remove_supply(id as u64, reason));
+    }
     record(&mut s, ms(90), &capture(7, 4, 12, false));
     s
 }
@@ -489,6 +510,18 @@ fn supply_landing_inventory_and_consumption_follow_the_match_clock() {
         (81, 480.0, -811.0, 82.5)
     );
     assert!(landed.active.is_empty());
+}
+
+#[test]
+fn only_confirmed_supply_explosions_get_replay_effects() {
+    let blasts = serde_json::to_value(scene().supply_explosions).expect("补给爆炸记录应能序列化");
+    assert_eq!(
+        blasts,
+        json!([
+            {"t": 73.5, "x": 106.0, "z": -206.0},
+            {"t": 85.5, "x": 410.0, "z": -800.0, "airY": 125.0}
+        ])
+    );
 }
 
 #[test]

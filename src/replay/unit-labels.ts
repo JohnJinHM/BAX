@@ -107,6 +107,10 @@ export class UnitLabels {
     return this.visible.find(b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)?.entity.id ?? null;
   }
 
+  showsSupplyTitle(id: number) {
+    return this.visible.some(b => b.entity.id === id && b.supplyTitle !== undefined);
+  }
+
   show(frame: LabelFrame, reserved: LabelRect[]) {
     if (this.opacity === 0) return;
     this.canvas.hidden = false;
@@ -155,7 +159,7 @@ export class UnitLabels {
       const badge = { entity: unit, selected, x, y, scale: labelScale, left: x - half, right: x + half, top: y - labelScale * (selected ? 73 : 58), bottom: y };
       if (fits(badge)) candidates.push(badge);
     }
-    for (const { data, anchor } of supplies.visibleLabels()) {
+    for (const { data, anchor } of supplies.visibleEntries()) {
       const p = stage.toScreen(anchor);
       if (!p) continue;
       const selected = data.id === units.selected;

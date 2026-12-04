@@ -7,6 +7,7 @@ import type { ScenePlayer } from "./ScenePlayer";
 import type { SceneSide } from "./SceneSide";
 import type { SceneSupply } from "./SceneSupply";
 import type { SceneUnit } from "./SceneUnit";
+import type { SupplyExplosion } from "./SupplyExplosion";
 
 /**
  * 一场对局的回放场景。
@@ -27,4 +28,4 @@ deaths: Array<[number, number, number]>, control: Array<SceneControl>,
 /**
  * 这局启用的目标区个数，前端据此挑开局布局。
  */
-zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, };
+zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, supplyExplosions: Array<SupplyExplosion>, };

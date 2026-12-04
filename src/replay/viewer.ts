@@ -14,7 +14,7 @@ import { projectileModelKinds, unitModel } from "./models";
 import { ObjectiveLayer } from "./objectives";
 import { clock, MatchPlayback, type MatchOptions } from "./playback";
 import { ProjectileLayer } from "./projectiles";
-import { prepareScene, sampleTrack, type ReplayScene, type SceneFile } from "./scene";
+import { prepareScene, sampleTrack, supplyLabelAt, type ReplayScene, type SceneFile } from "./scene";
 import { ReplayStage, type Projection } from "./stage";
 import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
 import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
@@ -52,7 +52,7 @@ export interface ViewerPalette {
   stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
 
-export type ViewerLayers = MatchOptions & { pads: boolean; focus: boolean; captions: boolean; unitLabels: boolean; autoHideLabels: boolean };
+export type ViewerLayers = MatchOptions & { pads: boolean; supplies: boolean; focus: boolean; captions: boolean; unitLabels: boolean; autoHideLabels: boolean };
 export type ViewName = "local" | "wide" | "top";
 
 export interface UnitCard {
@@ -108,7 +108,7 @@ function percentOption(label: string, initial: number, onInput: (fraction: numbe
 export class ReplayViewer {
   readonly root: HTMLDivElement;
   readonly stage: ReplayStage;
-  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: true, captions: true, unitLabels: false, autoHideLabels: false };
+  readonly layers: ViewerLayers = { pads: true, supplies: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: true, captions: true, unitLabels: false, autoHideLabels: false };
   /** 观察者、选中单位或载入的对局变化时调用。 */
   onChange: (() => void) | null = null;
 
@@ -126,7 +126,6 @@ export class ReplayViewer {
   private mapIndex: Promise<MapEntry[]> | null = null;
   private match: MatchPlayback | null = null;
   private audio = new ReplayAudio();
-  private soundSwitch = html("input");
   private skipAudioTick = false;
   private styles = new Map<number, PlayerStyle>();
   private observerId: number | null = null;
@@ -139,7 +138,8 @@ export class ReplayViewer {
   /** 画面层配色（viewer.css 的 --rv-hud-*），供画布上的读数使用；换主题或调用 refreshStyle() 时重新读取。 */
   private hud: HudStyle = defaultHudStyle;
   private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  private trailAction = html("button", "rv-trail-action", "预览轨迹图");
+  private trailBack = html("button", "rv-trail-back", "返回回放");
+  private trailOpener: HTMLElement | null = null;
   private trailContainer: HTMLElement | null = null;
   private trailMap: { dispose(): void; refreshColors(theme: ReplayTheme): void } | null = null;
   private resumeAfterTrails = false;
@@ -220,7 +220,13 @@ export class ReplayViewer {
     const exportButton = html("button", "rv-export-open", "导出视频");
     exportButton.type = "button";
     exportButton.onclick = () => { if (!this.trailContainer) this.openExport(); };
-    transport.append(play, time, end, speed, timeline, this.volumeControl(), exportButton);
+    this.trailBack.type = "button";
+    this.trailBack.onclick = () => {
+      const opener = this.trailOpener;
+      this.closeTrailMap();
+      (opener?.isConnected ? opener : scene).focus({ preventScroll: true });
+    };
+    transport.append(this.trailBack, play, time, end, speed, timeline, this.volumeControl(), exportButton);
     this.root.append(scene, transport);
     host.append(this.root);
 
@@ -255,7 +261,7 @@ export class ReplayViewer {
       onClick: (x, y) => {
         if (!this.match) return;
         const id = this.pickEntity(x, y);
-        if (id !== null && id !== this.units.selected && this.soundSwitch.checked) {
+        if (id !== null && id !== this.units.selected) {
           void this.auditionSound("select");
         }
         this.select(id);
@@ -352,7 +358,7 @@ export class ReplayViewer {
     this.units.selected = null;
     this.units.hovered = null;
     this.zones.build(scene.zones.map(z => ({ id: z.uid, name: z.name, outline: z.outline })), this.terrain!.height);
-    this.supplies.build(scene.supplies, this.terrain!.height);
+    this.supplies.build(scene.supplies, scene.supplyExplosions, this.terrain!.height);
     this.buildZoneLabels();
     this.t = 0;
     this.el.seek.max = String(scene.duration);
@@ -437,6 +443,10 @@ export class ReplayViewer {
     const input = this.layerInputs.get(key);
     if (input) input.checked = on;
     if (key === "unitLabels" && !on) this.badges.hide();
+    if (key === "supplies" && !on) {
+      this.badges.hide();
+      if (this.match?.scene.supplies.some(s => s.id === this.selected)) this.select(null);
+    }
     if (key === "autoHideLabels") this.badges.autoHide = on;
     if (key === "focus") {
       if (on && this.selected !== null) this.startFollowing(this.selected);
@@ -447,12 +457,6 @@ export class ReplayViewer {
 
   private mountOptions() {
     const panel = html("div", "rv-options");
-    const soundRow = html("label");
-    this.soundSwitch.type = "checkbox";
-    this.soundSwitch.checked = true;
-    this.soundSwitch.onchange = () => { void this.setSoundEnabled(this.soundSwitch.checked); };
-    soundRow.append(this.soundSwitch, "回放音效");
-    panel.append(soundRow);
     const layerOption = (key: keyof ViewerLayers, label: string) => {
       const row = html("label");
       const box = html("input");
@@ -463,7 +467,7 @@ export class ReplayViewer {
       row.append(box, label);
       return row;
     };
-    for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦并跟随选中单位"], ["captions", "击毁报幕"]] as const) {
+    for (const [key, label] of [["pads", "脚下光斑"], ["supplies", "显示补给"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦并跟随选中单位"], ["captions", "击毁报幕"]] as const) {
       panel.append(layerOption(key, label));
     }
     panel.append(this.captionControl("sizePercent", "报幕大小"), this.captionControl("opacityPercent", "报幕不透明度"));
@@ -476,28 +480,24 @@ export class ReplayViewer {
     panel.append(layerOption("unitLabels", "游戏单位标签"), layerOption("autoHideLabels", "自动隐藏重叠标签"),
       percentOption("标签不透明度", 100, value => this.badges.setOpacity(value)));
 
+    if (this.options.optionsHost) {
+      this.options.optionsHost.append(panel);
+      this.disposers.push(() => panel.remove());
+      return;
+    }
     const menu = html("details", "rv-menu");
     const toggle = html("summary");
     toggle.setAttribute("aria-label", "选项");
     toggle.title = "选项";
-    let menuPanel = panel;
-    if (this.options.optionsHost) {
-      this.options.optionsHost.append(panel);
-      this.disposers.push(() => panel.remove());
-      menuPanel = html("div", "rv-options");
-      menu.classList.add("rv-return-menu");
-    }
-    this.trailAction.type = "button";
-    this.trailAction.onclick = () => {
+    const openTrail = html("button", "rv-trail-action", "预览轨迹图");
+    openTrail.type = "button";
+    openTrail.onclick = () => {
       menu.open = false;
-      if (this.trailContainer) this.closeTrailMap();
-      else void this.openTrailMap();
-      if (menu.getClientRects().length) toggle.focus({ preventScroll: true });
-      else this.el.scene.focus({ preventScroll: true });
+      void this.openTrailMap(toggle);
     };
-    menuPanel.prepend(html("strong", "", "选项"));
-    menuPanel.append(this.trailAction);
-    menu.append(toggle, menuPanel);
+    panel.prepend(html("strong", "", "选项"));
+    panel.append(openTrail);
+    menu.append(toggle, panel);
     this.el.scene.append(menu);
     const outside = (e: PointerEvent) => { if (menu.open && !menu.contains(e.target as Node)) menu.open = false; };
     document.addEventListener("pointerdown", outside);
@@ -528,17 +528,18 @@ export class ReplayViewer {
       styles: this.options.palette?.teamColorsOnly ? undefined : this.styles };
   }
 
-  async openTrailMap() {
+  async openTrailMap(opener = document.activeElement instanceof HTMLElement ? document.activeElement : null) {
     if (!this.match || this.trailContainer) return;
     const holder = html("div", "rv-trail-container");
     const save = this.el.exportButton;
     this.trailContainer = holder;
+    this.trailOpener = opener;
     this.el.scene.append(holder);
     this.resumeAfterTrails = this.playing;
     this.setPlaying(false);
     this.root.classList.remove("rv-ui-hidden");
     this.root.classList.add("rv-trail-mode");
-    this.trailAction.textContent = "返回回放";
+    this.trailBack.focus({ preventScroll: true });
     save.textContent = "导出轨迹图 PNG";
     save.disabled = true;
     try {
@@ -558,8 +559,7 @@ export class ReplayViewer {
     this.trailMap = null;
     this.trailContainer.remove();
     this.trailContainer = null;
-    this.trailAction.textContent = "预览轨迹图";
-    this.trailAction.closest("details")?.removeAttribute("open");
+    this.trailOpener = null;
     this.root.classList.remove("rv-trail-mode");
     this.el.exportButton.textContent = "导出视频";
     this.el.exportButton.disabled = false;
@@ -697,7 +697,10 @@ export class ReplayViewer {
       label.title = `回放音量 ${slider.value}%`;
     };
     apply();
-    slider.oninput = apply;
+    slider.oninput = () => {
+      apply();
+      if (this.playing && slider.valueAsNumber > 0) void this.prepareAudio();
+    };
     slider.onchange = () => {
       try { localStorage.setItem(key, slider.value); } catch { /* 仅在本次生效。 */ }
     };
@@ -705,30 +708,20 @@ export class ReplayViewer {
     return label;
   }
 
-  private audioUnavailable() {
-    this.soundSwitch.checked = false;
-    this.soundSwitch.title = "音效载入失败，重新勾选可重试";
-  }
-
-  async setSoundEnabled(on: boolean) {
-    this.soundSwitch.checked = on;
-    this.soundSwitch.title = "";
-    if (!on) { this.audio.stop(); return false; }
-    try { await this.audio.unlock(); }
-    catch { this.audioUnavailable(); }
-    return this.soundSwitch.checked;
+  async prepareAudio() {
+    try { await this.audio.unlock(); return true; }
+    catch { return false; }
   }
 
   async auditionSound(cue: Cue, distance = 0) {
-    if (!this.soundSwitch.checked) return;
     try { await this.audio.audition(cue, distance); }
-    catch { this.audioUnavailable(); }
+    catch { /* 下次播放或试听可重新载入音效。 */ }
   }
 
   setPlaying(on: boolean) {
     this.playing = on && this.match !== null;
     if (!this.playing) this.audio.stop();
-    else if (this.soundSwitch.checked) void this.setSoundEnabled(true);
+    else void this.prepareAudio();
     this.lastTick = 0;
     this.stage.setAnimating(this.playing);
     this.stage.invalidate();
@@ -789,7 +782,8 @@ export class ReplayViewer {
 
   private pickEntity(x: number, y: number) {
     const label = this.root.classList.contains("rv-ui-hidden") ? null : this.badges.pick(x, y);
-    return label ?? this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height);
+    return label ?? this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height)
+      ?? (this.layers.supplies ? this.supplies.pick(this.stage, x, y) : null);
   }
 
   private zoomOnUnit(factor: number, x: number, y: number) {
@@ -803,6 +797,11 @@ export class ReplayViewer {
     if (!follow || !Number.isFinite(follow.wheelX) || Math.hypot(x - follow.wheelX, y - follow.wheelY) > 4) {
       const id = this.pickEntity(x, y);
       if (id !== null && id !== follow?.id) {
+        // 补给堆位置固定：滚轮选中后继续围绕指针缩放。
+        if (!this.match.scene.byId.has(id)) {
+          if (id !== this.selected) this.select(id);
+          return false;
+        }
         this.startFollowing(id, x, y);
         follow = this.follow;
       }
@@ -872,7 +871,7 @@ export class ReplayViewer {
     if (this.playing && this.lastTick && match) {
       const from = this.t;
       this.t += (now - this.lastTick) / 1000 * this.speed;
-      if (this.soundSwitch.checked && !this.skipAudioTick && now - this.lastTick < 900) {
+      if (!this.skipAudioTick && now - this.lastTick < 900) {
         this.audio.tick(from, Math.min(this.t, match.scene.duration), this.stage, this.layers.shots, this.layers.bullets, this.selected);
       }
       if (this.t >= match.scene.duration) { this.t = match.scene.duration; this.setPlaying(false); }
@@ -908,7 +907,7 @@ export class ReplayViewer {
     this.projectiles.begin(wpp);
     this.effects.begin(wpp);
     this.terrain?.frame(wpp);
-    this.supplies.draw(time);
+    this.supplies.draw(time, this.layers.supplies, this.effects);
     this.match?.draw(time, wpp, this.theme, this.layers);
     this.units.end();
     this.trails.end();
@@ -1083,17 +1082,23 @@ export class ReplayViewer {
     const hover = this.el.hover;
     hover.hidden = true;
     const id = this.units.hovered;
-    if (this.pointer && id !== null && id !== this.units.selected) {
-      const card = this.unitCard(id);
-      if (card) {
-        hover.replaceChildren(Object.assign(html("b"), { textContent: card.name }), ` ${card.owner?.label ?? ""} · ${card.playerName} · ${card.status}`);
-        hover.style.setProperty("--rv-tag", card.owner?.color ?? this.theme.players.neutral);
-        hover.hidden = false;
-        const x = Math.min(this.pointer.x + 14, this.stage.width - hover.offsetWidth - 4);
-        const y = Math.max(4, this.pointer.y - hover.offsetHeight - 12);
-        hover.style.transform = `translate(${x}px, ${y}px)`;
-      }
+    if (!this.pointer || id === null) return;
+    const card = this.unitCard(id);
+    if (card) {
+      if (id === this.selected) return;
+      hover.replaceChildren(Object.assign(html("b"), { textContent: card.name }), ` ${card.owner?.label ?? ""} · ${card.playerName} · ${card.status}`);
+      hover.style.setProperty("--rv-tag", card.owner?.color ?? this.theme.players.neutral);
+    } else {
+      if (this.badges.showsSupplyTitle(id)) return;
+      const stock = this.supplyText(id);
+      if (!stock) return;
+      hover.textContent = stock;
+      hover.style.setProperty("--rv-tag", this.theme.players.neutral);
     }
+    hover.hidden = false;
+    const x = Math.min(this.pointer.x + 14, this.stage.width - hover.offsetWidth - 4);
+    const y = Math.max(4, this.pointer.y - hover.offsetHeight - 12);
+    hover.style.transform = `translate(${x}px, ${y}px)`;
   }
 
   private drawKillFeed() {
@@ -1116,6 +1121,14 @@ export class ReplayViewer {
   // ---------------------------------------------------------------- 选中单位
 
   get selected() { return this.units.selected; }
+
+  private supplyText(id: number | null) {
+    if (id === null || !this.layers.supplies) return null;
+    const supply = this.match?.scene.supplies.find(s => s.id === id);
+    return supply ? supplyLabelAt(supply, this.t) : null;
+  }
+
+  get selectedSupplyText() { return this.supplyText(this.selected); }
 
   select(id: number | null) {
     if (this.layers.focus) {

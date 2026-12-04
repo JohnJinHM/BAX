@@ -22,6 +22,7 @@ import type { ReplayTheme } from "./theme";
 export const PULSE_SECONDS = 1.65;
 export const FLASH_SECONDS = 0.36;
 export const IMPACT_SECONDS = 1.2;
+export const SUPPLY_BLAST_SECONDS = 1.4;
 
 interface Point3 { x: number; y: number; z: number }
 
@@ -65,6 +66,7 @@ export class EffectLayer {
   private pulses;
   private impacts;
   private marks;
+  private supplyBlasts;
   private flashes: Points;
   private flashPos: Float32BufferAttribute;
   private flashPower: Float32BufferAttribute;
@@ -74,6 +76,17 @@ export class EffectLayer {
   private worldPerPixel = 1;
 
   constructor(scene: Scene, theme: ReplayTheme, pixelRatio: number | { value: number }, capacity = 1024) {
+    this.supplyBlasts = groundQuads(scene, capacity, /* glsl */ `
+      varying vec2 vUv;
+      varying float vProgress;
+      void main() {
+        float radius = mix(0.15, 0.95, 1.0 - pow(1.0 - vProgress, 2.0));
+        float r = length(vUv);
+        float aa = max(0.006, fwidth(r));
+        float ring = 1.0 - smoothstep(0.013, 0.013 + aa, abs(r - radius));
+        gl_FragColor = vec4(1.0, 0.24, 0.012, ring * (1.0 - vProgress));
+        #include <colorspace_fragment>
+      }`, {}, 6);
     this.pulses = groundQuads(scene, capacity, /* glsl */ `
       uniform vec3 uRing;
       uniform vec3 uCore;
@@ -169,6 +182,7 @@ export class EffectLayer {
     this.pulses.count = 0;
     this.impacts.count = 0;
     this.marks.count = 0;
+    this.supplyBlasts.count = 0;
     this.flashCount = 0;
   }
 
@@ -181,6 +195,15 @@ export class EffectLayer {
     this.matrix.makeScale(r, 1, r).setPosition(position.x, position.y + 1, position.z);
     q.mesh.setMatrixAt(q.count, this.matrix);
     q.progress.setX(q.count++, p);
+  }
+
+  supplyExplosion(position: Point3, age: number) {
+    const q = this.supplyBlasts;
+    if (age < 0 || age >= SUPPLY_BLAST_SECONDS || q.count >= q.mesh.instanceMatrix.count) return;
+    const radius = Math.max(54, 15 * this.worldPerPixel);
+    this.matrix.makeScale(radius, 1, radius).setPosition(position.x, position.y + 1, position.z);
+    q.mesh.setMatrixAt(q.count, this.matrix);
+    q.progress.setX(q.count++, age / SUPPLY_BLAST_SECONDS);
   }
 
   /** 落点圈：radius 为杀伤半径（世界单位），屏幕上至少 6 像素。 */
@@ -213,7 +236,7 @@ export class EffectLayer {
   }
 
   end() {
-    for (const q of [this.pulses, this.impacts, this.marks]) {
+    for (const q of [this.pulses, this.impacts, this.marks, this.supplyBlasts]) {
       q.mesh.count = q.count;
       q.mesh.visible = q.count > 0;
       q.mesh.instanceMatrix.needsUpdate = true;

@@ -59,6 +59,7 @@ export class ReplayAudio {
   }
 
   async unlock() {
+    if (this.volume === 0) return;
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.output = this.ctx.createDynamicsCompressor();
