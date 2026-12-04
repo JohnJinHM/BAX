@@ -30,7 +30,7 @@ test('recon aircraft are drones, not ground recon vehicles', () => {
   assert.equal(modelKindOf('recon', Rotary, 70), 'rotorDrone');
   assert.equal(modelKindOf('jet', FixedWing, 100), 'drone');
   assert.equal(modelKindOf('jet', FixedWing, 164), 'jet');
-  assert.equal(modelKindOf('helicopter', Rotary, 73), 'helicopter');
+  assert.equal(modelKindOf('helicopter', Rotary, 71), 'helicopter');
   // 气象气球：“其他”类的固定翼无人机角色，保留通用标记
   assert.equal(modelKindOf('other', FixedWing, 100), 'other');
 });
@@ -41,6 +41,31 @@ test('other-category vehicles borrow the closest vehicle shape by role', () => {
   assert.equal(modelKindOf('other', Vehicle, 14), 'transport');
   assert.equal(modelKindOf('other', Vehicle, 0), 'other');
   assert.equal(modelKindOf('other', Ship, 0), 'other');
+});
+
+test('artillery, air defense, anti-tank, helicopters and bombers split by role', () => {
+  // 火炮：火箭炮、迫击炮；自行榴弹炮与战术导弹车仍是火炮
+  assert.equal(modelKindOf('artillery', Vehicle, 130), 'mlrs');
+  assert.equal(modelKindOf('artillery', Vehicle, 131), 'mortar');
+  assert.equal(modelKindOf('artillery', Vehicle, 132), 'artillery');
+  assert.equal(modelKindOf('artillery', Vehicle, 133), 'artillery');
+  // 防空：近程一个新模型，远程沿用原来的防空模型
+  assert.equal(modelKindOf('airDefense', Vehicle, 16), 'shorad');
+  assert.equal(modelKindOf('airDefense', Vehicle, 15), 'airDefense');
+  // 步战类里的反坦克车
+  assert.equal(modelKindOf('ifv', Vehicle, 13), 'atgmCarrier');
+  assert.equal(modelKindOf('ifv', Vehicle, 10), 'ifv');
+  // 武装直升机与侦察直升机；通用、运输直升机不变
+  assert.equal(modelKindOf('helicopter', Rotary, 73), 'attackHeli');
+  assert.equal(modelKindOf('helicopter', Rotary, 70), 'attackHeli');
+  assert.equal(modelKindOf('helicopter', Rotary, 72), 'helicopter');
+  // 轰炸机；运输机、攻击机仍是固定翼
+  assert.equal(modelKindOf('jet', FixedWing, 162), 'bomber');
+  assert.equal(modelKindOf('jet', FixedWing, 163), 'jet');
+  assert.equal(modelKindOf('jet', FixedWing, 160), 'jet');
+  // 旧场景没有 Role 时按兵种
+  assert.equal(modelKindOf('artillery', Vehicle, -1), 'artillery');
+  assert.equal(modelKindOf('helicopter', Rotary, -1), 'helicopter');
 });
 
 test('ordinary classes pass through unchanged', () => {

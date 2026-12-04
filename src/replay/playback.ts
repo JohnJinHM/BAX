@@ -159,7 +159,7 @@ export class MatchPlayback {
         trailFloor = Math.max(u.born, lastBreak(u, t));
         trailAir = air;
         trailTerrain = terrain;
-        const seconds = u.model === "jet" ? theme.trail.jetSeconds : air ? theme.trail.airSeconds : theme.trail.groundSeconds;
+        const seconds = u.model === "jet" || u.model === "bomber" ? theme.trail.jetSeconds : air ? theme.trail.airSeconds : theme.trail.groundSeconds;
         const width = theme.trail.glowPx * wpp * (selected ? 1.45 : 1);
         appendTrail(this.layers.trails, unitAt, t, seconds, color, width, theme.trail.gain * (focusing && !selected ? 0.3 : 1) * (1 - 0.35 * cover), 12, air ? 0 : 1.5 + 2 * wpp, size * theme.trail.head);
       }

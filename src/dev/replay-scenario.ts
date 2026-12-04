@@ -310,21 +310,25 @@ export function stressUnits(count: number): DemoUnit[] {
 }
 
 /**
- * 列阵的模型与所属兵种：上下两组，每组八列；形态变体紧挨着它借用的底盘，方便对比
- * （坦克与侦察坦克、步战与侦察步战、侦察车与徒步侦察、直升机与旋翼无人机、固定翼与无人机）。
+ * 列阵的模型与所属兵种：上下两组，每组十一列；形态变体紧挨着它借用的底盘或同一兵种，方便对比
+ * （坦克与侦察坦克、步战与侦察步战和反坦克车、侦察车与徒步侦察、火炮与火箭炮和迫击炮、远程与近程防空、
+ * 直升机与武装直升机和旋翼无人机、固定翼与轰炸机和无人机）。
  */
 export const lineupKinds: { model: ModelKind; kind: UnitClass }[] = [
   { model: "tank", kind: "tank" }, { model: "reconTank", kind: "recon" },
-  { model: "ifv", kind: "ifv" }, { model: "reconIfv", kind: "recon" },
+  { model: "ifv", kind: "ifv" }, { model: "reconIfv", kind: "recon" }, { model: "atgmCarrier", kind: "ifv" },
   { model: "recon", kind: "recon" }, { model: "reconFoot", kind: "recon" },
   { model: "infantry", kind: "infantry" }, { model: "other", kind: "other" },
   { model: "transport", kind: "transport" }, { model: "supply", kind: "supply" },
-  { model: "artillery", kind: "artillery" }, { model: "airDefense", kind: "airDefense" },
-  { model: "helicopter", kind: "helicopter" }, { model: "rotorDrone", kind: "recon" },
-  { model: "jet", kind: "jet" }, { model: "drone", kind: "recon" },
+  { model: "artillery", kind: "artillery" }, { model: "mlrs", kind: "artillery" }, { model: "mortar", kind: "artillery" },
+  { model: "airDefense", kind: "airDefense" }, { model: "shorad", kind: "airDefense" },
+  { model: "helicopter", kind: "helicopter" }, { model: "attackHeli", kind: "helicopter" }, { model: "rotorDrone", kind: "recon" },
+  { model: "jet", kind: "jet" }, { model: "bomber", kind: "jet" }, { model: "drone", kind: "recon" },
 ];
-const LINEUP_COLUMNS = 8;
-const lineupAltitude: Partial<Record<ModelKind, number>> = { helicopter: 40, rotorDrone: 25, jet: 60, drone: 60 };
+const LINEUP_COLUMNS = 11;
+/** 列阵的中心与间距（米）：放在 Delta 区西侧的空地上，十一列也不压到目标区的建筑。 */
+export const LINEUP = { cx: 2800, cz: 4700, spacing: 64 } as const;
+const lineupAltitude: Partial<Record<ModelKind, number>> = { helicopter: 40, attackHeli: 40, rotorDrone: 25, jet: 60, bomber: 70, drone: 60 };
 
 /** 列阵里第 index 个模型、第 row 行（本机、队友、对手）的位置；labelRow 为 true 时给出该组名称标签的位置。 */
 export function lineupSlot(index: number, row: number, cx: number, cz: number, spacing: number, labelRow = false): [number, number] {

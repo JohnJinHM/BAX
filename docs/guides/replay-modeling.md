@@ -12,7 +12,7 @@
 | 存放 | 随代码进仓库 | 导出在 `.local/replay-maps/<地图>/<地图>-lowpoly.glb`；`pack_maps.py` 打包成 `public/replay-maps/<地图>/terrain.glb` 入库，属于游戏素材（`NOTICE.md`） |
 | 外观 | 半透明全息体，玩家色 | 不透明的浅灰体块，受光；有人驻守的建筑染成驻守方颜色并描边 |
 | 一个模型对应 | 一个模型种类：兵种（`UnitClass`）或变体（`UnitVariant`） | 地图里的一个建筑或地物模板，按场景里的位置实例化 |
-| 现状 | 11 个兵种加 5 种变体，共 16 个 | 22 张正式地图均由游戏场景自动生成 |
+| 现状 | 11 个兵种加 11 种变体，共 22 个 | 22 张正式地图均由游戏场景自动生成 |
 
 ## 单位模型
 
@@ -32,7 +32,7 @@
 | 能否搭车、进楼 | `Type`（2 为徒步）、`InfantrySlots` | 搭载隐藏和驻守判定只对徒步单位生效 |
 | 同一分派条件下还有哪些单位 | 单位表里按同样的 `Type`、`Role`、`CategoryType` 筛 | 确认一个模型能代表它们，避免把别的单位画错 |
 | 实物尺寸（长、宽、高，米） | 单位资料 | 最小世界尺寸 `minWorld` 约等于实物长边 |
-| 远看最先认出来的一个部件 | 设计决定 | 提亮的识别部件，必须和已有 16 个模型的都不同 |
+| 远看最先认出来的一个部件 | 设计决定 | 提亮的识别部件，必须和已有 22 个模型的都不同 |
 | 侧视、俯视参考图各一张 | 游戏内截图或公开资料 | 定比例；放在设计稿目录，不进仓库 |
 
 单位名称和单位表编号属于游戏数据（`fixtures/batrace/units.json` 里已有），可以写进文档和测试；玩家名和玩家 ID 仍只用虚构的。
@@ -50,7 +50,7 @@
 
 1. 变体：在 [`unit-kinds.ts`](../../src/replay/unit-kinds.ts) 的 `UnitVariant` 和 `modelKindOf` 里加分派，在 `tests/replay-unit-kinds.test.mjs` 补一条。
 2. 在 `models.ts` 里写 `modelSpecs` 的一项（名称、识别特征、部件、是否空中、屏幕尺寸、最小尺寸），在 `partsOf` 里给出部件，加进 `unitModelKinds`。
-3. 加进列阵对照 [`src/dev/replay-scenario.ts`](../../src/dev/replay-scenario.ts) 的 `lineupKinds`，放在它的母体旁边（侦察坦克挨着坦克）；空中模型在 `lineupAltitude` 给一个展示高度。列阵每组 8 个，超过 16 个会排出第三组，这时检查预览的取景是否还放得下。
+3. 加进列阵对照 [`src/dev/replay-scenario.ts`](../../src/dev/replay-scenario.ts) 的 `lineupKinds`，放在它的母体旁边（侦察坦克挨着坦克）；空中模型在 `lineupAltitude` 给一个展示高度。列阵每组 11 个，超过 22 个会排出第三组，这时检查预览的取景是否还放得下，列阵也不要压到目标区（中心与间距见 `LINEUP`）。
 4. 打开 `dev/replay.html?tab=models` 和 `?scenario=lineup` 核对：三种配色下都能和相邻模型分开；转到正侧面、俯视都能认出；全图拉远到最小时仍能认出兵种。有真实对局时用 `?match=` 找一个这种单位看一眼。
 5. 更新[回放画面](../reference/replay-visuals.md)的模型表和分派表，以及设计稿目录 `references/visual-language.md` 的模型表。
 6. `npm run typecheck`、`npm run test:ui`、`npm run build`。

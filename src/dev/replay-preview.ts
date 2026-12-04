@@ -5,7 +5,7 @@ import { activeKills } from "../replay/kill-feed";
 
 import "./replay-preview.css";
 
-import { Color, OrthographicCamera, Scene, Vector3, WebGLRenderer } from "three";
+import { Color, Vector3 } from "three";
 
 import {
   appendTrail,
@@ -31,7 +31,6 @@ import {
   sampleTrack,
   TrailLayer,
   unitModel,
-  unitModelKinds,
   UnitLayer,
   type MapEntry,
   type ModelKind,
@@ -53,6 +52,7 @@ import {
   demoZones,
   heightAt,
   lapOf,
+  LINEUP,
   lineupKinds,
   lineupSlot,
   lineupUnits,
@@ -64,6 +64,7 @@ import {
   unitAt,
   type DemoUnit,
 } from "./replay-scenario";
+import { mountUnitGallery, type UnitGallery } from "./unit-gallery";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
@@ -316,7 +317,7 @@ async function setScenario(next: Scenario) {
     byId = new Map();
     el<HTMLSelectElement>("map-source").value = mapId;
   } else if (next === "skirmish") list = demoUnits();
-  else if (next === "lineup") list = lineupUnits(3000, 4700, 64);
+  else if (next === "lineup") list = lineupUnits(LINEUP.cx, LINEUP.cz, LINEUP.spacing);
   else list = stressUnits(Number(el<HTMLSelectElement>("stress-count").value));
   if (next !== "match") byId = new Map(list.map(u => [u.id, u]));
   units.selected = next === "skirmish" ? list.find(u => u.player === SELF_ID && u.kind === "tank")?.id ?? null : null;
@@ -358,7 +359,7 @@ function setView(view: "local" | "wide" | "top") {
     stage.invalidate();
     return;
   }
-  const at = new Vector3(3000, 0, scenario === "lineup" ? 4700 : 3080);
+  const at = scenario === "lineup" ? new Vector3(LINEUP.cx, 0, LINEUP.cz) : new Vector3(3000, 0, 3080);
   toWorld(at);
   stage.focus.copy(at);
   stage.span = scenario === "lineup" ? 820 : 1650;
@@ -544,9 +545,10 @@ function placeLabels() {
   });
   for (const tag of lineupTags) tag.remove();
   lineupTags = [];
-  if (scenario === "lineup") {
+  // 场景切换时地形异步载入，载入前不放标签
+  if (scenario === "lineup" && terrain) {
     lineupKinds.forEach(({ model: kind }, index) => {
-      const [x, z] = lineupSlot(index, 0, 3000, 4700, 64, true);
+      const [x, z] = lineupSlot(index, 0, LINEUP.cx, LINEUP.cz, LINEUP.spacing, true);
       const p = toWorld(new Vector3(x, 0, z));
       const s = stage.toScreen(p);
       if (!s) return;
@@ -724,6 +726,11 @@ const themeSelect = el<HTMLSelectElement>("theme");
 for (const th of replayThemes) themeSelect.append(new Option(th.label, th.id, false, th.id === theme.id));
 themeSelect.onchange = () => applyTheme(replayThemes.find(th => th.id === themeSelect.value)!);
 window.addEventListener("keydown", e => {
+  // 图鉴打开时方向键与翻页键滚动卡片，不控制回放；Esc 回到地图场景
+  if (document.body.classList.contains("gallery")) {
+    if (e.key === "Escape") { setTab(false); el("tab-scene").focus(); }
+    return;
+  }
   if ((e.target as HTMLElement).closest("input,select,button")) return;
   if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
   const step = isMatch() ? 5 : 1;
@@ -732,119 +739,7 @@ window.addEventListener("keydown", e => {
 
 // ---------------------------------------------------------------- 模型图鉴
 
-interface Gallery { setTheme(theme: ReplayTheme): void; show(on: boolean): void }
-let gallery: Gallery | null = null;
-
-const isProjectile = (kind: ModelKind): kind is (typeof projectileModelKinds)[number] =>
-  (projectileModelKinds as readonly string[]).includes(kind);
-
-function createGallery(): Gallery {
-  const canvas = el<HTMLCanvasElement>("model-canvas");
-  const grid = el("model-grid");
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(0, 0);
-  renderer.setScissorTest(true);
-  const scene = new Scene();
-  const layer = new UnitLayer(scene, theme, renderer.getPixelRatio());
-  const shots = new ProjectileLayer(scene, layer.light, theme, 4);
-  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
-  let role: "self" | "ally" | "enemy" = "self";
-  let visible = false;
-  let raf = 0;
-  const cards = new Map<ModelKind, HTMLElement>();
-  const group = (title: string, note: string) => {
-    const head = document.createElement("header");
-    head.className = "model-group";
-    head.append(Object.assign(document.createElement("h3"), { textContent: title }), Object.assign(document.createElement("p"), { textContent: note }));
-    grid.append(head);
-  };
-  group("单位", "十一个兵种，另按单位表的 Type 与 Role 分出徒步侦察、侦察坦克、侦察步战、无人机和旋翼无人机。玩家色的半透明全息体，亮色部件是远看时的识别特征。");
-  for (const kind of [...unitModelKinds, ...projectileModelKinds]) {
-    if (kind === projectileModelKinds[0]) group("射弹", "白色弹体，弹头或尾焰发亮，颜色区分弹种。枪弹只画一段曳光，没有模型。");
-    const model = unitModel(kind);
-    const card = document.createElement("article");
-    card.className = "model-card";
-    const view = document.createElement("div");
-    view.className = "model-view";
-    const title = document.createElement("h3");
-    title.textContent = model.spec.label;
-    const key = document.createElement("code");
-    key.textContent = kind;
-    title.append(key);
-    const cue = document.createElement("p");
-    cue.textContent = model.spec.cue;
-    const parts = document.createElement("ul");
-    for (const part of model.spec.parts) parts.append(Object.assign(document.createElement("li"), { textContent: part }));
-    const meta = document.createElement("small");
-    meta.textContent = `${model.triangles} 个三角面 · 地图上约 ${model.spec.screenPx} px · 近看 ${model.spec.minWorld} m`;
-    card.append(view, title, cue, parts, meta);
-    grid.append(card);
-    cards.set(kind, view);
-  }
-  const color = new Color();
-  const origin = new Vector3();
-  const heading = new Vector3();
-  const started = performance.now();
-  function render(now: number) {
-    raf = 0;
-    const host = canvas.parentElement!;
-    const w = host.clientWidth, h = host.clientHeight;
-    if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
-    renderer.setScissor(0, 0, w, h);
-    renderer.clear();
-    const box = canvas.getBoundingClientRect(), clip = grid.getBoundingClientRect();
-    color.set(role === "self" ? theme.players.self : role === "ally" ? theme.players.allies[0] : theme.players.enemies[0]);
-    for (const [kind, view] of cards) {
-      const r = view.getBoundingClientRect();
-      if (r.bottom < clip.top || r.top > clip.bottom || r.width < 2) continue;
-      const model = unitModel(kind);
-      const shot = isProjectile(kind);
-      const air = model.spec.airborne && !shot;
-      // 模型按“近看”尺寸绘制；镜头按包围盒取景，空中单位下方留出高度引线
-      const scale = model.spec.minWorld / model.extent;
-      const bbox = model.geometry.boundingBox!;
-      const lift = air ? model.spec.minWorld * 0.3 : 0;
-      const top = bbox.max.y * scale + lift, bottom = air ? 0 : bbox.min.y * scale;
-      const centerY = (top + bottom) / 2;
-      const span = Math.max(model.radius * scale * 2.1, (top - bottom) * 1.5);
-      const aspect = r.width / r.height;
-      camera.left = -span * aspect / 2; camera.right = span * aspect / 2;
-      camera.top = span / 2; camera.bottom = -span / 2;
-      const tilt = 0.6, spin = 0.75 + (now - started) / 6500;
-      camera.position.set(Math.sin(spin) * Math.cos(tilt) * 1000, centerY + Math.sin(tilt) * 1000, Math.cos(spin) * Math.cos(tilt) * 1000);
-      camera.lookAt(0, centerY, 0);
-      camera.updateProjectionMatrix();
-      layer.begin(span / r.height);
-      shots.begin(span / r.height);
-      if (shot) shots.add(kind, origin.set(0, 0, 0), heading.set(0, kind === "bomb" ? -0.5 : 0, 1));
-      else layer.add({ id: 1, kind, position: origin.set(0, lift, 0), ground: 0, yaw: 0, color });
-      layer.end();
-      shots.end();
-      const x = r.left - box.left, y = box.bottom - r.bottom;
-      renderer.setViewport(x, y, r.width, r.height);
-      const visibleTop = Math.max(r.top, clip.top), visibleBottom = Math.min(r.bottom, clip.bottom);
-      renderer.setScissor(x, box.bottom - visibleBottom, r.width, visibleBottom - visibleTop);
-      renderer.render(scene, camera);
-    }
-    if (visible) raf = requestAnimationFrame(render);
-  }
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-role]")) {
-    button.onclick = () => {
-      role = button.dataset.role as typeof role;
-      for (const other of document.querySelectorAll<HTMLButtonElement>("[data-role]")) other.setAttribute("aria-pressed", String(other === button));
-    };
-  }
-  return {
-    setTheme(next) { layer.setTheme(next); shots.setTheme(next); },
-    show(on) {
-      visible = on;
-      if (on && !raf) raf = requestAnimationFrame(render);
-    },
-  };
-}
+let gallery: UnitGallery | null = null;
 
 function setTab(models: boolean) {
   el("tab-scene").setAttribute("aria-selected", String(!models));
@@ -852,10 +747,9 @@ function setTab(models: boolean) {
   el("scene-view").hidden = models;
   document.querySelector<HTMLElement>(".panel")!.hidden = models;
   el("transport").hidden = models;
-  el("models-view").hidden = !models;
   document.body.classList.toggle("gallery", models);
-  gallery ??= createGallery();
-  gallery.show(models);
+  if (models) gallery ??= mountUnitGallery(document.querySelector("main")!, theme, () => { setTab(false); el("tab-scene").focus(); });
+  gallery?.show(models);
   if (!models) { stage.resize(); setPlaying(playing); }
   else stage.setAnimating(false);
   const url = new URL(location.href);
