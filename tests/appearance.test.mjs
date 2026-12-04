@@ -18,6 +18,23 @@ const {
 } = await import(dataUrl(appearanceCode));
 const { skins } = await import(skinsUrl);
 
+test('player rating modes require an explicit choice on each page after an upgrade', async () => {
+  const { ratingMode } = await import(dataUrl(await compile('player-display.ts')));
+  const snapshot = { ui: {
+    'ui.playerDisplay.match.rating': true,
+    'ui.playerDisplay.history.rating': false,
+    'ui.playerDisplay.history.ratingMode': 'unknown',
+    'ui.playerDisplay.sidebar.ratingMode': 'maggot',
+    'ui.playerDisplay.profile.ratingMode': 'strength',
+  } };
+  assert.equal(ratingMode(null, 'match'), 'off');
+  assert.equal(ratingMode(snapshot, 'match'), 'off');
+  assert.equal(ratingMode(snapshot, 'overlay'), 'off');
+  assert.equal(ratingMode(snapshot, 'history'), 'off');
+  assert.equal(ratingMode(snapshot, 'sidebar'), 'maggot');
+  assert.equal(ratingMode(snapshot, 'profile'), 'strength');
+});
+
 test('missing, old or damaged settings normalize to a usable appearance', () => {
   for (const value of [undefined, null, 'default', 3, [], { id: 'missing' }]) {
     assert.deepEqual(normalizeAppearance(value), defaultAppearance);

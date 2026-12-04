@@ -89,6 +89,18 @@ pub async fn lookup_strength(
 }
 
 #[tauri::command]
+pub async fn maggot_scores(
+    state: State<'_, AppState>,
+    ids: Vec<PlayerId>,
+) -> Result<BTreeMap<PlayerId, f64>, String> {
+    state
+        .engine
+        .maggot_scores(ids)
+        .await
+        .map_err(rejected("maggot_scores"))
+}
+
+#[tauri::command]
 pub async fn strength_ratings(
     state: State<'_, AppState>,
     ids: Vec<PlayerId>,

@@ -29,6 +29,7 @@ pub mod history;
 mod label_worker;
 mod labels;
 mod logthread;
+mod maggot;
 mod match_files;
 mod match_mode;
 mod player;

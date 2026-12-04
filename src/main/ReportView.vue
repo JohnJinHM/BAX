@@ -26,7 +26,8 @@ import MatchTag from "../shared/MatchTag.vue";
 import SupplyAnalysis from "./SupplyAnalysis.vue";
 import SortieExplorer from "./SortieExplorer.vue";
 import { openPlayer } from "./navigation";
-import StrengthRating from "../shared/StrengthRating.vue";
+import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import { usePlayerRatings } from "../shared/usePlayerRatings";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
 import { shown } from "../shared/player-display";
@@ -43,7 +44,7 @@ const snapshot = useSnapshot();
 const view = ref<MatchReportView | null>(null);
 const preferences = usePlayerValues(() => shown(snapshot.value, "history", "unitPreference")
   ? view.value?.analysis?.players.map(p => p.id) ?? [] : [], commands.unitPreferences);
-const strengthRatings = usePlayerValues(() => shown(snapshot.value, "history", "rating") ? view.value?.analysis?.players.map(p => p.id) ?? [] : [], commands.strengthRatings);
+const playerRatings = usePlayerRatings("history", () => view.value?.analysis?.players.map(p => p.id) ?? []);
 const loading = ref(false);
 const failure = ref<string | null>(null);
 const expanded = ref<number | null>(null);
@@ -473,7 +474,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                 <span class="swatch" :style="{ background: playerColor(p.id) }" />
                 <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                 <UnitPreferenceBadge :preference="preferences[p.id]" />
-                <StrengthRating :rating="strengthRatings[p.id]" />
+                <PlayerRatingBadge :rating="playerRatings[p.id]" />
                 <span v-if="p.deserter" class="flag" title="游戏记录的离场">离场</span>
               </td>
               <td class="num">

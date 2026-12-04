@@ -25,7 +25,8 @@ import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
-import StrengthRating from "../shared/StrengthRating.vue";
+import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { shown } from "../shared/player-display";
 import { OverlayAutomation } from "../shared/overlay-automation";
 
@@ -190,8 +191,7 @@ onUpdated(() => {
 
 const preferences = usePlayerValues(() => shown(snapshot.value, "overlay", "unitPreference")
   ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
-const strengthRatings = usePlayerValues(() => shown(snapshot.value, "overlay", "rating")
-  ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.strengthRatings,
+const playerRatings = usePlayerRatings("overlay", () => teams.value.flatMap(group => group.players.map(p => p.id)),
   // 评级用到生涯统计：名单上的资料陆续取回后重算。
   () => current.value?.players.map(p => p.profileFetchedAt ?? 0).join(","));
 
@@ -694,7 +694,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
                   </PlayerNameHover>
                   <UnitPreferenceBadge :preference="preferences[item.player.id]" />
                   <PlayerBadges page="overlay" :row="item.player" />
-                  <StrengthRating compact v-if="shown(snapshot, 'overlay', 'rating')" :rating="strengthRatings[item.player.id]" />
+                  <PlayerRatingBadge compact :rating="playerRatings[item.player.id]" />
                 </template>
                 <template v-else>
                   <span class="nickname">{{ item.name }}</span>

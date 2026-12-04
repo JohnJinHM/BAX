@@ -623,6 +623,14 @@ impl Engine {
         .await
     }
 
+    pub async fn maggot_scores(
+        &self,
+        ids: Vec<PlayerId>,
+    ) -> Result<BTreeMap<PlayerId, f64>, CommandError> {
+        self.read(move |store| crate::maggot::scores(store, ids).map_err(|err| err.to_string()))
+            .await
+    }
+
     /// 实力评级：生涯统计加本地归档的有效排位战报，见 [`crate::StrengthRating`]。
     /// 取这名玩家的比赛摘要（BATrace，一次请求），与生涯统计和本地战报合在一起重算评级。
     ///

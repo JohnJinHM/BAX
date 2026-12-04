@@ -8,7 +8,8 @@ import { shown } from "../shared/player-display";
 import { archiveBadges } from "../shared/roster";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
-import StrengthRating from "../shared/StrengthRating.vue";
+import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { usePlayerValues } from "../shared/usePlayerValues";
 
 const props = defineProps<{ initialQuery: string; selected: number | null; profileRevision: number }>();
@@ -21,8 +22,8 @@ const snapshot = useSnapshot();
 const preferences = usePlayerValues(() => shown(snapshot.value, "sidebar", "unitPreference")
   ? result.value?.players.map(hit => hit.id) ?? [] : [], commands.unitPreferences);
 // 搜索结果里已有本地资料或已查询过的玩家带上评级；选中一名玩家会查询并重算他的评级。
-const strengthRatings = usePlayerValues(() => shown(snapshot.value, "sidebar", "rating")
-  ? result.value?.players.map(hit => hit.id) ?? [] : [], commands.strengthRatings, () => props.profileRevision);
+const playerRatings = usePlayerRatings("sidebar", () => result.value?.players.map(hit => hit.id) ?? [],
+  () => props.profileRevision);
 const profiles = ref<Record<number, BadgeProfile>>({});
 const profileError = ref("");
 watch([result, () => props.profileRevision], async ([rows], _, cleanup) => {
@@ -86,7 +87,7 @@ async function search() {
           <button type="button" class="nickname" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button>
           <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, profiles[hit.id], profiles[hit.id]?.traceCount)" />
-          <StrengthRating :rating="strengthRatings[hit.id]" />
+          <PlayerRatingBadge :rating="playerRatings[hit.id]" />
           <small v-if="hit.level != null" class="hint">等级 {{ hit.level }}</small>
         </span>
         <small class="hint">ID {{ hit.id }}</small>

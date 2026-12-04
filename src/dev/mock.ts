@@ -482,6 +482,12 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           return [[id, { percents, games: preferenceGames }]];
         }));
       }
+      case "maggot_scores": {
+        const { ids } = args as { ids: number[] };
+        const sample: Record<number, number> = { 101: 2.0, 102: 4.3, 201: 7.6, 202: 6.1, 204: 9.2 };
+        return params.has("maggotDemo") && reportMode === "ranked"
+          ? Object.fromEntries(ids.filter(id => id in sample).map(id => [id, sample[id]])) : {};
+      }
       case "strength_ratings": {
         const { ids } = args as { ids: number[] };
         const sample: Record<number, StrengthRating> = {

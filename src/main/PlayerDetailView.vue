@@ -21,11 +21,11 @@ import PlayerBadges from "../shared/PlayerBadges.vue";
 import { countries } from "../../crates/bax-engine/src/spec-units.json";
 import Sparkline from "./Sparkline.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
-import StrengthRating from "../shared/StrengthRating.vue";
-import { shown } from "../shared/player-display";
-import type { StrengthRating as StrengthRatingValue } from "../shared/bindings/StrengthRating";
+import { ratingMode } from "../shared/player-display";
+import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import type { PlayerRating } from "../shared/usePlayerRatings";
 
-const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; strengthRating?: StrengthRatingValue; preference?: UnitPreference }>();
+const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; playerRating?: PlayerRating; preference?: UnitPreference }>();
 const emit = defineEmits<{ profileSaved: [] }>();
 
 const archiveReady = ref(false);
@@ -53,6 +53,7 @@ const noteDraft = computed({
 const refreshingPlayers = reactive(new Set<number>());
 const refreshing = computed(() => refreshingPlayers.has(props.id));
 const snapshot = useSnapshot();
+const showStrength = computed(() => ratingMode(snapshot.value, "profile") === "strength");
 let loadSequence = 0;
 
 async function load() {
@@ -174,7 +175,7 @@ async function refresh(id: number) {
       if (props.id === id) await load();
     });
     // 评级：取一次比赛摘要，与刚刷新的生涯统计和战报合起来重算。评级不显示时不发请求。
-    const ratingRequest = shown(snapshot.value, "profile", "rating")
+    const ratingRequest = showStrength.value
       ? commands.lookupStrength(id).then(() => { emit("profileSaved"); })
       : Promise.resolve();
     const [profile, archive, strength] = await Promise.allSettled([profileRequest, syncFights(id), ratingRequest]);
@@ -209,8 +210,8 @@ async function refresh(id: number) {
           </svg>
         </button>
       </div>
-      <StrengthRating detailed :rating="strengthRating" />
-      <span v-if="refreshing && shown(snapshot, 'profile', 'rating')" class="hint" role="status">{{ strengthRating ? "正在更新评级…" : "正在计算评级…" }}</span>
+      <PlayerRatingBadge detailed :rating="playerRating" />
+      <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating ? "正在更新评级…" : "正在计算评级…" }}</span>
       <span v-if="detail?.isSelf" class="tag">本机</span>
       <span class="hint">ID {{ id }}</span>
       <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">日志名 {{ detail.logName }}</span>

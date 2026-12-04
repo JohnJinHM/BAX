@@ -1,11 +1,27 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { commands, errorText, useSnapshot } from "../shared/engine";
-import { badgeNames, displayKey, displayPages, shown, type DisplayPage } from "../shared/player-display";
+import { badgeNames, displayKey, displayPages, ratingMode, ratingModes, shown, type DisplayPage, type RatingMode } from "../shared/player-display";
 
 const snapshot = useSnapshot();
 const page = ref<DisplayPage>("match");
 const failure = ref("");
+const savingMode = ref<Partial<Record<DisplayPage, RatingMode>>>({});
+const selectedMode = computed(() => savingMode.value[page.value] ?? ratingMode(snapshot.value, page.value));
+
+async function selectRating(mode: RatingMode) {
+  const target = page.value;
+  savingMode.value[target] = mode;
+  failure.value = "";
+  try {
+    await commands.setUiSetting(displayKey(target, "ratingMode"), mode);
+  } catch (error) {
+    failure.value = errorText(error);
+  } finally {
+    delete savingMode.value[target];
+  }
+}
+
 const badgeHints: Record<string, string> = {
   作: "标出 BAX 作者的游戏账号。",
   挂: "标出战报中出现出兵分或单位冷却超限的玩家。",
@@ -45,8 +61,18 @@ async function toggle(feature: string, event: Event) {
       <div :key="page" class="options">
         <div class="choices">
           <label title="场均出兵价值占比超过兵种 P90 时显示。多项超过时，取占比与该兵种 P90 比值最高的一项。"><input type="checkbox" :checked="shown(snapshot, page, 'unitPreference')" @change="toggle('unitPreference', $event)" /> 单位偏好</label>
-          <label title="ABCD± 等级与打法类型（前线 / 综合 / 支援）。根据生涯数据和本地已归档的排位战报，在开局前算出；数据不足时隐藏。"><input type="checkbox" :checked="shown(snapshot, page, 'rating')" @change="toggle('rating', $event)" /> 实力评级</label>
         </div>
+        <fieldset>
+          <legend>玩家评级</legend>
+          <div class="rating-modes">
+            <label v-for="(name, mode) in ratingModes" :key="mode">
+              <input type="radio" :name="`rating-mode-${page}`" :value="mode" :checked="selectedMode === mode"
+                :disabled="savingMode[page] !== undefined && savingMode[page] !== mode" @change="selectRating(mode)" />{{ name }}
+            </label>
+          </div>
+          <p v-if="selectedMode === 'maggot'" class="hint">按最近 12 场有效排位战报的队内表现排名计算，分数越低越靠前。未满 12 场时隐藏。</p>
+          <p v-else-if="selectedMode === 'strength'" class="hint">根据排位生涯和本地战报显示 A+ 到 D- 的等级，有足够出兵记录时也显示打法。</p>
+        </fieldset>
         <fieldset v-if="page !== 'history'">
           <legend>玩家标签</legend>
           <div class="choices labels">
@@ -69,5 +95,11 @@ label { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; }
 input { accent-color: var(--bax-accent); }
 fieldset { border: 0; border-top: 1px solid var(--bax-border); margin: 12px 0 0; padding: 8px 0 0; }
 legend { color: var(--bax-muted); padding-right: 8px; }
+.rating-modes { display: inline-flex; flex-wrap: wrap; max-width: 100%; overflow: hidden; border: 1px solid var(--bax-border); border-radius: var(--bax-radius-sm); }
+.rating-modes label { padding: 2px 9px; color: var(--bax-muted); cursor: pointer; }
+.rating-modes label + label { border-inline-start: 1px solid var(--bax-border); }
+.rating-modes label:has(:checked) { color: var(--bax-fg); background: var(--bax-selected-bg); }
+.rating-modes label:has(:focus-visible) { outline: 2px solid var(--bax-selected-edge); outline-offset: -2px; }
+.rating-modes + .hint { margin: 5px 0 0; }
 .labels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
 </style>

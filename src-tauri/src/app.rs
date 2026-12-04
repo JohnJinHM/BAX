@@ -122,6 +122,7 @@ pub fn run() {
             commands::export_diag,
             commands::player_detail,
             commands::player_fights,
+            commands::maggot_scores,
             commands::strength_ratings,
             commands::lookup_strength,
             commands::unit_preferences,

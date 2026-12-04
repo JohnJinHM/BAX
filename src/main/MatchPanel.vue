@@ -21,7 +21,8 @@ import { usePlayerValues } from "../shared/usePlayerValues";
 import { useCurrentReport } from "../shared/useCurrentReport";
 import { matchSpecs, rosterSummary, waitingSummary } from "../shared/match-presentation";
 import LogDirectory from "./LogDirectory.vue";
-import StrengthRating from "../shared/StrengthRating.vue";
+import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { shown } from "../shared/player-display";
 
 const snapshot = useSnapshot();
@@ -60,8 +61,7 @@ const clockLine = computed(() => {
 });
 const preferences = usePlayerValues(() => shown(snapshot.value, "match", "unitPreference")
   ? groups.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
-const strengthRatings = usePlayerValues(() => shown(snapshot.value, "match", "rating")
-  ? groups.value.flatMap(group => group.players.map(p => p.id)) : [], commands.strengthRatings,
+const playerRatings = usePlayerRatings("match", () => groups.value.flatMap(group => group.players.map(p => p.id)),
   // 评级用到生涯统计：名单上的资料陆续取回后重算。
   () => current.value?.players.map(p => p.profileFetchedAt ?? 0).join(","));
 
@@ -133,7 +133,7 @@ async function refresh() {
                   <a class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
                   <UnitPreferenceBadge :preference="preferences[p.id]" />
                   <PlayerBadges page="match" :row="p" />
-                  <StrengthRating :rating="strengthRatings[p.id]" />
+                  <PlayerRatingBadge :rating="playerRatings[p.id]" />
                 </div>
                 <div v-if="p.logName && p.logName !== p.name" class="hint">{{ p.logName }}</div>
                 <div v-if="p.note" class="note" :title="p.note">✎ {{ p.note }}</div>

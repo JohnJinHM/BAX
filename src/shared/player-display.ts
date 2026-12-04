@@ -5,6 +5,14 @@ export const displayPages = {
 } as const;
 
 export type DisplayPage = keyof typeof displayPages;
+export const ratingModes = { off: "关闭", maggot: "蛆指数", strength: "实力评级" } as const;
+export type RatingMode = keyof typeof ratingModes;
+
+export function ratingMode(snapshot: Snapshot | null, page: DisplayPage): RatingMode {
+  const mode = snapshot?.ui[displayKey(page, "ratingMode")];
+  return mode === "maggot" || mode === "strength" ? mode : "off";
+}
+
 export const badgeNames: Record<string, string> = {
   作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵分异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
   小: "疑似小号", 空: "固定翼补给占比", 车: "疑似组排",

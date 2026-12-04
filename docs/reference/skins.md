@@ -61,7 +61,7 @@
 | `--bax-glyph`、`--bax-glyph-filter` | 出兵时间线标记里的文字与单色剪影 | 白色；把图片压成白色 |
 | `--bax-badge`、`--bax-danger`、`--bax-info` | 玩家标签的默认色、“挂”、“车” | `#f2c14e`；`#ff7575`；`#77baff` |
 | `--bax-draw`、`--bax-caution` | 平局标签、玩家档案的样本不足提示 | `#f2c14e`；`#f4a261` |
-| `--bax-tier-1` ～ `--bax-tier-5` | 实力评级五档（A、B、C、D+、D 与 D-） | 原来写死的五个颜色 |
+| `--bax-tier-1` ～ `--bax-tier-5` | 实力评级五档（A、B、C、D+、D 与 D-）与蛆指数五档共用 | 原来写死的五个颜色 |
 | `--bax-color-scheme` | 原生下拉列表的 `color-scheme` | dark |
 | `--bax-replay-hud-bg`、`--bax-replay-hud-surface`、`--bax-replay-hud-fg`、`--bax-replay-hud-soft`、`--bax-replay-hud-border`、`--bax-replay-hud-warn` | 对局回放画面上的读数与菜单（地图名、图例、跟随、单位名、击毁报幕、右上角选项、时间轴上弹出的摧毁列表）的底板、控件、文字、线与提醒色。它们叠在深色的回放地图上，浅色皮肤要另给一组深色值，见下文[对局回放](#对局回放) | 同全局的那一套 |
 | `--bax-replay-friend`、`--bax-replay-foe`、`--bax-replay-alpha`、`--bax-replay-bravo` | 回放画面上的队伍色：单位、轨迹、目标区与读数里的名字 | 同 `--bax-friend` 等 |
