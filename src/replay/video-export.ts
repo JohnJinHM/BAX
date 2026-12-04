@@ -145,7 +145,7 @@ export function openVideoExport(options: ExportOptions) {
       controller.signal.addEventListener("abort", capture.end, { once: true });
       let blob: Blob;
       try {
-        blob = await encodeClip(clip, controller.signal, (ctx, time) => capture.draw(ctx, time, clip.captions), fraction => {
+        blob = await encodeClip(clip, controller.signal, (ctx, time) => capture.draw(ctx, time, clip.captions, (time - clip.start) / clip.speed), fraction => {
           if (controller.signal.aborted) return;
           progress.value = fraction;
           status.textContent = `正在导出 ${Math.floor(fraction * 100)}%`;

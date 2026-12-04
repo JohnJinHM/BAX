@@ -98,6 +98,8 @@ SOFTWARE.
 
 ## 回放单位与弹药表
 
+单位标签贴图和剪影图集（`src/replay/unit-label-assets/`）取自《Broken Arrow》1.3.0 的 GUI 资源包及 BA-DeckEditor 的单位剪影。血量和压制上限（`crates/bax-engine/src/replay_scene/status-limits.json`）取自 BA-Units 的游戏数据表。两项资源与 BA-Briefing 共用，权利归原权利人所有。
+
 `crates/bax-engine/src/replay-tables.json` 由 BA-Units 的游戏 1.3.0 导出表（Units、Ammunitions）生成，更新命令为 `node scripts/import-replay-tables.mjs`。表里的英文名称与数值取自游戏数据，权利归原权利人所有。
 
 ## 战报改型目录

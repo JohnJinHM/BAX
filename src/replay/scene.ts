@@ -5,6 +5,7 @@
 // 目标区的轮廓不在回放里，由查看器按地图资源补上（maps.ts 的 matchZones）。
 
 import type { UnitClass } from "../shared/bindings/UnitClass";
+import type { UnitStatusTrack } from "./unit-status";
 import type { ModelKind, ProjectileKind } from "./models";
 import { smoothTrack } from "./tracks";
 import { isAirborneType, maxSpeedOf, modelKindOf, UnitType } from "./unit-kinds";
@@ -25,6 +26,8 @@ export interface SceneFile {
     id: number; player: number; unit: number; kind: UnitClass; name: string; foot?: boolean;
     /** 单位表的 Type（2 徒步、4 车辆、8 旋翼、16 固定翼、32 舰船）与 Role；单位表里查不到时为空。 */
     type?: number | null; role?: number | null;
+    status?: UnitStatusTrack;
+    options?: number[];
     born: number; end: number | null; death: number | null; track: number[]; carried?: [number, number, number][];
   }[];
   missiles: { id: number; player: number; ammo: number; source: number | null; target: number | null; born: number; end: number | null; track: number[] }[];
@@ -59,6 +62,8 @@ export interface SceneUnit {
   air: boolean;
   /** 画哪个模型：兵种之外再按 Type 与 Role 细分（无人机、侦察坦克等）。 */
   model: ModelKind;
+  options?: number[];
+  status?: UnitStatusTrack;
   born: number;
   /** 回放流移除对象的时刻；可能比击毁晚几十秒。 */
   end: number | null;
@@ -110,7 +115,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
     return {
       id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, foot: !!u.foot,
       type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role),
-      born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks,
+      born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks, status: u.status, options: u.options,
     } satisfies SceneUnit;
   });
   const missiles = file.missiles

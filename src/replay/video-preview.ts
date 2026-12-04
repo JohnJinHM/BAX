@@ -4,7 +4,7 @@ import type { ClipRange, VideoSize } from "./video-export";
 export const VIDEO_FPS = 30;
 
 export interface VideoCapture {
-  draw(ctx: CanvasRenderingContext2D, time: number, captions: boolean): void;
+  draw(ctx: CanvasRenderingContext2D, time: number, captions: boolean, animationTime: number): void;
   end(): void;
 }
 
@@ -64,7 +64,7 @@ export function mountVideoPreview(host: HTMLFieldSetElement, capture: (size: Vid
       Math.ceil((clip.end - clip.start) * VIDEO_FPS / clip.speed - 1e-8) - 1);
     const sample = clip.start + Math.max(0, frame) * clip.speed / VIDEO_FPS;
     const current = session ?? capture(canvas);
-    try { current.draw(ctx, sample, clip.captions); }
+    try { current.draw(ctx, sample, clip.captions, frame / VIDEO_FPS); }
     finally { if (!session) current.end(); }
     seek.value = String(position);
     time.textContent = clock(sample);

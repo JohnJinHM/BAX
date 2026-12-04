@@ -340,6 +340,10 @@ export class UnitLayer {
     return null;
   }
 
+  *anchors() {
+    for (let i = 0; i < this.drawnIndex; i++) yield this.drawn[i];
+  }
+
   get stats() {
     let units = 0;
     for (const b of this.batches.values()) units += b.count;

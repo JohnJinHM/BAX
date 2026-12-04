@@ -161,10 +161,12 @@ fn ms(seconds: u64) -> u64 {
 fn stream() -> Vec<u8> {
     let mut s = Vec::new();
     // 11 号玩家：BMP-3（可载 7 人）和一队摩托化步兵；12 号玩家：T-72B
+    let mut bmp = unit(3);
+    float(6, 18.0, &mut bmp);
     record(
         &mut s,
         ms(10),
-        &spawn(b"Unit", 20, 11, &unit(3), [100.0, 10.0, 200.0]),
+        &spawn(b"Unit", 20, 11, &bmp, [100.0, 10.0, 200.0]),
     );
     record(
         &mut s,
@@ -190,6 +192,28 @@ fn stream() -> Vec<u8> {
             },
         ));
         record(&mut s, ms(t), &moves(&entries));
+    }
+    // BMP 同时掉血、受压制，装填和机动受损；三秒后修复。
+    let mut values = vec![0xa2, 1, 4];
+    values.extend(11.5_f32.to_le_bytes());
+    values.extend([5, 4]);
+    values.extend(850_f32.to_le_bytes());
+    let mut frame = vec![1, 4, 1];
+    varint(zigzag(20), &mut frame);
+    varint(values.len() as u64, &mut frame);
+    frame.extend(values);
+    record(&mut s, ms(45), &sized(&[0xdd, 0], &frame));
+    for (t, json) in [
+        (45, r#"{"Mobility":2,"Targeting":0,"Loading":1,"Optics":0}"#),
+        (48, ""),
+    ] {
+        let mut packet = Vec::new();
+        varint(zigzag(20), &mut packet);
+        varint(0, &mut packet);
+        varint(json.len() as u64 + 2, &mut packet);
+        varint(json.len() as u64, &mut packet);
+        packet.extend(json.bytes());
+        record(&mut s, ms(t), &sized(&[2, 24], &packet));
     }
     // T-72B 发射一枚炮射导弹打 BMP，导弹飞两秒后移除；随后炮击一个地点
     record(
@@ -273,6 +297,21 @@ fn scene() -> ReplaySceneFile {
     let path = tmp.path().join("fight.replay.zip");
     archive(&path, MATCH);
     build(&path, MATCH).expect("场景")
+}
+
+#[test]
+fn status_tracks_damage_and_repair_on_the_match_clock() {
+    let s = scene();
+    let bmp = &s.units[0];
+    let status = bmp.status.as_ref().expect("BMP 状态");
+    assert_eq!(bmp.options.as_deref(), Some(&[471][..]));
+    assert_eq!(status.health, [(10.5, 18.0), (45.5, 11.5)]);
+    assert_eq!(status.stress, [(10.5, 0.0), (45.5, 850.0)]);
+    assert_eq!(
+        status.components,
+        [(10.5, 0, 0, 0, 0), (45.5, 0, 1, 0, 2), (48.5, 0, 0, 0, 0)]
+    );
+    assert!(s.units[1].status.is_none());
 }
 
 #[test]

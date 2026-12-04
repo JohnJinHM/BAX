@@ -33,6 +33,7 @@
 .rv-stage { cursor: grab; }
 .rv-stage:active { cursor: grabbing; }
 .rv-labels { pointer-events: none; overflow: hidden; }
+.rv-game-labels { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* 四角压暗：把注意力收在画面中部，固定读数下面也更干净 */
 .rv-scene::after {
   content: "";

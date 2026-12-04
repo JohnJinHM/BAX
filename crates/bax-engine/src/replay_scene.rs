@@ -19,6 +19,9 @@ use zip::ZipArchive;
 
 use bax_batrace::client::replay::MAX_ARCHIVE_BYTES;
 
+mod status;
+pub use status::UnitStatusTrack;
+
 // ---------------------------------------------------------------- 输出
 
 /// 一场对局的回放场景。
@@ -81,6 +84,12 @@ pub struct SceneUnit {
     #[cfg_attr(feature = "ts", ts(rename = "type"))]
     pub unit_type: Option<i64>,
     pub role: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub status: Option<UnitStatusTrack>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub options: Option<Vec<i64>>,
     pub born: f64,
     pub end: Option<f64>,
     pub death: Option<f64>,
@@ -526,6 +535,7 @@ enum EntityKind {
     Unit {
         unit: i64,
         info: Option<usize>,
+        status: UnitStatusTrack,
     },
     Missile {
         ammo: Option<i64>,
@@ -650,7 +660,8 @@ fn assemble(
                         .get(&net.to_string())
                         .ok_or("回放里的单位不在对局模型中")?;
                     let info = instance.info_index.and_then(|i| details.unit_infos.get(i));
-                    let unit = info.map(|i| i.unit_id).ok_or("回放里的单位缺少型号")?;
+                    let info = info.ok_or("回放里的单位缺少型号")?;
+                    let unit = info.unit_id;
                     if Some(unit) != descriptor.int(1) || Some(player) != instance.client_id {
                         return Err(format!("回放里的单位 {net} 与对局模型不符"));
                     }
@@ -666,6 +677,7 @@ fn assemble(
                     EntityKind::Unit {
                         unit,
                         info: instance.info_index,
+                        status: UnitStatusTrack::initial(&descriptor, unit, &info.options, ms)?,
                     }
                 } else {
                     let shot =
@@ -693,6 +705,8 @@ fn assemble(
                     }
                 }
             }
+            (0xdd, 0x00) => status::read_values(payload, ms, &index, &mut entities)?,
+            (0x02, 0x18) => status::read_components(payload, ms, &index, &mut entities)?,
             (214, _) => {
                 for (net, change) in transforms(payload)? {
                     let Some(&i) = index.get(&net) else { continue };
@@ -798,7 +812,7 @@ fn assemble(
         let born = r2(seconds(e.born));
         let end = e.end.map(|ms| r2(seconds(ms)));
         match e.kind {
-            EntityKind::Unit { unit, info } => {
+            EntityKind::Unit { unit, info, status } => {
                 let row = units_table.get(&unit);
                 let options = info
                     .and_then(|i| details.unit_infos.get(i))
@@ -820,6 +834,8 @@ fn assemble(
                         foot: row.is_some_and(|r| r.unit_type == 2),
                         unit_type: row.map(|r| r.unit_type),
                         role: row.map(|r| r.role),
+                        status: status.aligned(seconds),
+                        options: (!options.is_empty()).then(|| options.to_vec()),
                         born,
                         end,
                         death: death_of.get(&e.id).copied(),
