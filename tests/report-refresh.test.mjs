@@ -23,7 +23,7 @@ function component(file, engine, extra = {}) {
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
   const modules = { ...extra };
-  const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus' }[file];
+  const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus', PlayerDetailView: 'player-fight-sync' }[file];
   if (composable) {
     const replay = {};
     const source = readFileSync(new URL(`../src/main/${composable}.ts`, import.meta.url), 'utf8');
@@ -78,7 +78,7 @@ test('saving a note preserves edits made in flight and ignores completion on ano
     commands: {
       setNote: (id, body) => new Promise(resolve => pending.push(() => { saved.set(id, body); resolve(); })),
       playerFights: async () => [],
-      playerDetail: async id => ({ note: { body: saved.get(id) ?? '' } }),
+      playerDetail: async id => ({ profile: {}, fetchedAt: Date.now(), note: { body: saved.get(id) ?? '' } }),
     },
   }, { '../shared/useNow': { useNow: () => ref(0) } });
   const app = renderer.createApp({ render: () => h(panel, { id: player.value }) });
@@ -107,6 +107,54 @@ test('saving a note preserves edits made in flight and ignores completion on ano
     player.value = 102; await flush();
     assert.equal(state.noteDraft, 'another player');
     assert.equal(state.noteDirty, true);
+  } finally { app.unmount(); }
+});
+
+test('opening a player refreshes missing or day-old data once and keeps manual refresh available', async () => {
+  const player = ref(101);
+  const hit = ref(null);
+  const snapshot = shallowRef(snapshotData());
+  const profiles = new Map([[101, Date.now()], [102, Date.now() - 86_400_000]]);
+  const requested = [], archived = [], summaries = [], saved = [], pending = new Map();
+  const panel = component('PlayerDetailView', {
+    useSnapshot: () => snapshot, errorText: String,
+    commands: {
+      playerDetail: async id => profiles.has(id) ? { profile: {}, fetchedAt: profiles.get(id) } : null,
+      saveBatracePlayer: async entry => { saved.push(entry.id); },
+      refreshPlayer: id => new Promise(resolve => {
+        requested.push(id);
+        pending.set(id, () => { profiles.set(id, Date.now()); resolve(); });
+      }),
+      syncPlayerFights: async (id, limit) => { archived.push([id, limit]); },
+      lookupStrength: async id => { summaries.push(id); },
+    },
+  }, { '../shared/useNow': { useNow: () => ref(0) }, '../shared/player-display': { ratingMode: () => 'strength' } });
+  const mount = () => {
+    const app = renderer.createApp({ render: () => h(panel, { id: player.value, searchHit: hit.value }) });
+    app.mount({});
+    return app;
+  };
+  let app = mount();
+  try {
+    await flush();
+    hit.value = { id: 101 }; await flush();
+    assert.deepEqual(saved, [101]);
+    assert.deepEqual(requested, [], 'fresh local and online selections reuse the cached profile');
+    player.value = 102; hit.value = null; await flush();
+    assert.deepEqual(requested, [102]);
+    snapshot.value = { ...snapshot.value, archive: { seq: 2 } }; await flush();
+    app.unmount(); app = mount(); await flush();
+    assert.deepEqual(requested, [102], 'reopening joins the same pending refresh');
+    pending.get(102)(); await flush();
+    player.value = 103; await flush();
+    assert.deepEqual(requested, [102, 103]);
+    pending.get(103)(); await flush();
+    player.value = 102; await flush();
+    assert.deepEqual(requested, [102, 103], 'successful refresh updates the freshness window');
+    const manual = app._instance.subTree.component.setupState.refresh(102);
+    pending.get(102)(); await manual;
+    assert.deepEqual(archived, [[102, 20], [103, 20], [102, 20]]);
+    assert.deepEqual(summaries, [102, 103, 102]);
   } finally { app.unmount(); }
 });
 

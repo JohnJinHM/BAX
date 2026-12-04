@@ -19,18 +19,19 @@ import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
 import { useNow } from "../shared/useNow";
 import { useCurrentReport } from "../shared/useCurrentReport";
-import { logStatus, matchSpecs, rosterSummary, waitingSummary, showOverlaySpecs } from "../shared/match-presentation";
+import { logStatus, rosterSummary, waitingSummary } from "../shared/match-presentation";
 import AnimatedNumber from "../shared/AnimatedNumber.vue";
-import SpecIcon from "../shared/SpecIcon.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
-import { shown } from "../shared/player-display";
+import { displaySettings, placement, shown } from "../shared/player-display";
 import { OverlayAutomation } from "../shared/overlay-automation";
 
 const snapshot = useSnapshot();
+const playerDisplay = computed(() => displaySettings(snapshot.value));
+const preferencePlace = computed(() => placement(playerDisplay.value, "overlay", "unitPreference"));
 const status = useAppStatus();
 useSkin(snapshot);
 const appearance = useSetting(snapshot, "ui.overlay");
@@ -53,8 +54,6 @@ const { report: result, failure: reportFailure } = useCurrentReport(snapshot, ()
 const displayMap = computed(() => replay.value
   ? replay.value.map ?? (result.value?.matchId === replay.value.matchId ? result.value.map : null)
   : current.value?.map);
-const specsVisible = computed(() => showOverlaySpecs(current.value, result.value));
-const specsFor = (p: RosterRow) => matchSpecs(p, current.value, result.value);
 const ratingResults = computed(() => new Map(result.value?.analysis?.players.map(p => [p.id, p]) ?? []));
 const selfResult = computed(() => ratingResults.value.get(result.value?.selfId ?? snapshot.value?.selfId ?? -1));
 const selfDelta = computed(() => {
@@ -695,12 +694,14 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="name">
               <span class="name-line">
                 <template v-if="item.player">
-                  <PlayerNameHover :id="item.player.id" :name="item.name" :profile="item.player.profile" v-slot="{ bind }">
+                  <PlayerNameHover :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
+                    :card-preference="preferencePlace === 'hover' ? preferences[item.player.id] : undefined"
+                    :card-rating="playerDisplay.overlay === 'compact' ? playerRatings[item.player.id] : undefined" v-slot="{ bind }">
                     <a v-bind="bind" class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" title="" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
                   </PlayerNameHover>
-                  <UnitPreferenceBadge :preference="preferences[item.player.id]" />
+                  <UnitPreferenceBadge v-if="preferencePlace === 'row'" :preference="preferences[item.player.id]" />
                   <PlayerBadges page="overlay" :row="item.player" />
-                  <PlayerRatingBadge compact :rating="playerRatings[item.player.id]" />
+                  <PlayerRatingBadge compact :grade-only="playerDisplay.overlay === 'compact'" :rating="playerRatings[item.player.id]" />
                 </template>
                 <template v-else>
                   <span class="nickname">{{ item.name }}</span>
@@ -709,9 +710,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
               </span>
               <template v-if="item.player">
                 <span v-if="item.player.note" class="note" :title="item.player.note">{{ item.player.note }}</span>
-                <span class="spec-reveal" :class="{ visible: specsVisible && specsFor(item.player).length }" :aria-hidden="!specsVisible || !specsFor(item.player).length">
-                  <span class="spec-hint" :title="specsFor(item.player).map(s => s.name).join(' + ')"><span>本局专精</span><SpecIcon v-for="spec in specsFor(item.player).slice(0, 2)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /></span>
-                </span>
                 <span v-if="airHabits[item.player.id]" class="air-habit" :title="habitTitle(item.player.id)">
                   <span v-if="airHabits[item.player.id].nuke" class="habit-nuke">☢ 可能带核 {{ airHabits[item.player.id].nuke!.planes.map(shortPlane).join("/") }}<small class="num">{{ airHabits[item.player.id].nuke!.seenGames }}/{{ airHabits[item.player.id].nuke!.totalGames }}</small></span>
                   <span v-if="airHabits[item.player.id].planes.length" class="habit-planes"><span class="habit-k">常带</span><template v-for="plane in airHabits[item.player.id].planes" :key="plane.name"><span class="habit-plane">{{ shortPlane(plane.name) }}<small class="num">{{ plane.seenGames }}/{{ airHabits[item.player.id].games }}</small></span></template></span>
@@ -834,10 +832,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
   .floating-alert, .ready-note { animation: none; }
 }
 .match-context { margin-top: 4px; color: var(--bax-muted); font-size: 11px; }
-.spec-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms cubic-bezier(.16, 1, .3, 1), opacity 160ms ease-out; }
-.spec-reveal.visible { grid-template-rows: 1fr; opacity: 1; }
-.spec-hint { display: flex; align-items: center; min-height: 0; overflow: hidden; gap: 4px; color: var(--bax-muted); font-size: 10px; }
-.spec-hint .spec-icon { width: 22px; height: 22px; }
 .panel {
   --reveal-duration: 240ms;
   --reveal-easing: cubic-bezier(.16, 1, .3, 1);

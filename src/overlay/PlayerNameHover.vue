@@ -5,10 +5,20 @@ import { commands, useAppStatus, useSnapshot } from "../shared/engine";
 import { percent, rating, ratio } from "../shared/format";
 import HoverTip from "../shared/HoverTip.vue";
 import PlayerRadar from "../shared/PlayerRadar.vue";
-import { combatAxes, playerAverages, preferenceAxes } from "../shared/player-analysis";
+import { calibratedAxes, combatAxes, leadingPreference, playerAverages, preferenceAxes, unitPreferenceSections } from "../shared/player-analysis";
+import { useRadarBaselines } from "../shared/settings";
+import PlayerUnitPreferences from "../main/PlayerUnitPreferences.vue";
+import PlayerBadges from "../shared/PlayerBadges.vue";
+import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import type { PlayerRating } from "../shared/usePlayerRatings";
+import type { RosterRow } from "../shared/roster";
+import type { UnitPreference } from "../shared/bindings/UnitPreference";
 
-const props = defineProps<{ id: number; name: string; profile?: ProfileSummary | null }>();
+const props = defineProps<{ id: number; name: string; profile?: ProfileSummary | null; row?: RosterRow;
+  cardPreference?: UnitPreference; cardRating?: PlayerRating }>();
 const snapshot = useSnapshot();
+const baselines = useRadarBaselines(snapshot);
+const preferredClass = computed(() => leadingPreference(props.cardPreference, calibratedAxes(preferenceAxes, baselines.value)));
 const status = useAppStatus();
 const items = computed(() => status.value?.overlayLocked ? [] : [{ key: "player", title: props.name, detail: "" }]);
 const visible = ref(false);
@@ -16,10 +26,14 @@ const storedProfile = shallowRef<ProfileSummary | null>(null);
 const profile = computed(() => props.profile ?? storedProfile.value);
 const profileStatus = ref("");
 const archiveStatus = ref("");
-type Averages = ReturnType<typeof playerAverages>;
-const averages = shallowRef<Averages>();
+async function readOverview(id: number) {
+  const { fights } = await commands.playerFights(id);
+  return { averages: playerAverages(fights), preferences: unitPreferenceSections(fights) };
+}
+const overview = shallowRef<Awaited<ReturnType<typeof readOverview>>>();
+const averages = computed(() => overview.value?.averages);
 // Keep the small aggregate for this roster entry, including an in-flight read on a quick revisit.
-let archive: { id: number; revision: number | undefined; result: Promise<Averages> } | undefined;
+let archive: { id: number; revision: number | undefined; result: ReturnType<typeof readOverview> } | undefined;
 
 watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, revision], _, cleanup) => {
   if (!open) return;
@@ -35,16 +49,15 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
       profileStatus.value = storedProfile.value ? "" : "暂无排位资料";
     }).catch(() => { if (current) profileStatus.value = "排位资料读取失败"; });
   }
-  averages.value = undefined;
+  overview.value = undefined;
   archiveStatus.value = "正在读取本地战报…";
   if (archive?.id !== id || archive.revision !== revision) {
-    const result = commands.playerFights(id).then(data => playerAverages(data.fights));
-    archive = { id, revision, result };
+    archive = { id, revision, result: readOverview(id) };
   }
   const request = archive;
   request.result.then(value => {
     if (!current) return;
-    averages.value = value;
+    overview.value = value;
     archiveStatus.value = "";
   }).catch(() => {
     if (archive === request) archive = undefined;
@@ -59,6 +72,9 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
     <template #panel>
       <div class="player-overview">
         <header class="identity"><strong>{{ name }}</strong><small>ID {{ id }}</small></header>
+        <PlayerRatingBadge v-if="cardRating" detailed :rating="cardRating" />
+        <div v-if="preferredClass" class="class-preference">单位偏好 · {{ preferredClass.label }} {{ preferredClass.percent.toFixed(1) }}%</div>
+        <PlayerBadges v-if="row" page="overlay" :row="row" in-card />
         <dl>
           <div><dt>ELO</dt><dd>{{ rating(profile?.rating) }}</dd></div>
           <div><dt>等级</dt><dd>{{ profile?.level ?? "–" }}</dd></div>
@@ -73,6 +89,9 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
           <p v-if="!averages.games && !averages.preferenceGames">本地暂无有效排位战报。</p>
           <p v-else-if="Math.min(averages.efficiencyGames, averages.preferenceGames) < 5">部分指标的有效对局不足 5 场。</p>
         </div>
+        <div v-if="overview" class="unit-lists">
+          <PlayerUnitPreferences compact :sections="overview.preferences" />
+        </div>
       </div>
     </template>
   </HoverTip>
@@ -83,12 +102,14 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
 .identity { display:flex; align-items:baseline; gap:10px; }
 .identity strong { font-size:1.28em; overflow-wrap:anywhere; line-height:1.3; }
 .identity small { flex:none; margin-left:auto; }
+.class-preference { margin-top:4px; color:var(--bax-unit-preference); }
 small, dt, p { color:var(--bax-muted); }
 dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:10px 0 0; gap:5px; }
 dt { font-size:.92em; }
 dd { margin:0; font-size:1.38em; line-height:1.3; font-weight:600; }
 dl > div:first-child dd { color:var(--bax-accent); }
-.radars { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
+.radars, .unit-lists { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
+.unit-lists { margin-top:10px; row-gap:8px; }
 .radar { margin-top:10px; padding-top:8px; border-top:1px solid var(--bax-border); }
 .radar :deep(header) { justify-content:space-between; }
 .radar :deep(svg) { height:175px; }
@@ -96,11 +117,10 @@ dl > div:first-child dd { color:var(--bax-accent); }
 .radar :deep(tspan) { font-size:calc(13px * var(--bax-font-scale)); fill:var(--bax-soft); }
 .radar:nth-child(2) { --bax-data:var(--bax-unit-preference); }
 p { margin:8px 0 0; grid-column:1/-1; }
-/* 侧栏只有 340 宽：两张雷达图上下叠放。稍微压低、共用一份图例、收紧间距，
-   卡片在名单下半部分（对手那一队）弹出时也不用滚动。再矮的话图里的字会小到难读。 */
+/* 窄侧栏内纵向排列雷达图，共用图例，为下方的偏好排行留出空间。 */
 @container (max-width:470px) {
   .player-overview { padding:10px 12px; }
-  .radars { grid-template-columns:minmax(0,1fr); }
+  .radars, .unit-lists { grid-template-columns:minmax(0,1fr); }
   .radar { margin-top:6px; padding-top:6px; }
   .radar :deep(svg) { height:155px; }
   .radar:first-child :deep(.legend) { display:none; }

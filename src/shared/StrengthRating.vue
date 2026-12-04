@@ -4,7 +4,7 @@ import type { PlayStyle } from "./bindings/PlayStyle";
 import type { StrengthRating } from "./bindings/StrengthRating";
 
 /** `compact` 用在悬浮窗的名字行；`detailed` 用在玩家档案，把分数和依据直接写出来。 */
-const props = defineProps<{ rating?: StrengthRating; compact?: boolean; detailed?: boolean }>();
+const props = defineProps<{ rating?: StrengthRating; compact?: boolean; detailed?: boolean; gradeOnly?: boolean }>();
 
 const styleNames: Record<PlayStyle, string> = { frontline: "前线型", mixed: "综合型", support: "支援型" };
 
@@ -46,8 +46,8 @@ const hint = computed(() => {
   <span v-if="rating" class="strength-rating" :class="{ compact, thin }" :data-tier="tier" :aria-label="hint" :title="hint">
     <b class="grade">{{ rating.grade }}</b>
     <span v-if="detailed" class="score">{{ rating.score.toFixed(1) }} 分</span>
-    <span v-if="style" class="style">{{ compact ? style[0] : detailed ? style : style.slice(0, 2) }}</span>
-    <span v-if="rating.smurf" class="smurf">{{ compact ? "小" : "小号?" }}</span>
+    <span v-if="style && !gradeOnly" class="style">{{ compact ? style[0] : detailed ? style : style.slice(0, 2) }}</span>
+    <span v-if="rating.smurf && !gradeOnly" class="smurf">{{ compact ? "小" : "小号?" }}</span>
     <span v-if="detailed" class="basis">{{ basis }}</span>
   </span>
 </template>

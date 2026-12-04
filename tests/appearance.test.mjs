@@ -18,7 +18,7 @@ const {
 } = await import(dataUrl(appearanceCode));
 const { skins } = await import(skinsUrl);
 
-test('player rating modes require an explicit choice on each page after an upgrade', async () => {
+test('existing player rating choices survive migration, ignoring legacy boolean switches', async () => {
   const { ratingMode } = await import(dataUrl(await compile('player-display.ts')));
   const snapshot = { ui: {
     'ui.playerDisplay.match.rating': true,
@@ -33,6 +33,45 @@ test('player rating modes require an explicit choice on each page after an upgra
   assert.equal(ratingMode(snapshot, 'history'), 'off');
   assert.equal(ratingMode(snapshot, 'sidebar'), 'maggot');
   assert.equal(ratingMode(snapshot, 'profile'), 'strength');
+});
+
+test('global display inherits old common choices and saves only effective page differences', async () => {
+  const { displaySettings, displaySettingsKey, displayPages, ratingMode, shown } = await import(dataUrl(await compile('player-display.ts')));
+  const ui = {};
+  for (const page of Object.keys(displayPages)) {
+    ui[`ui.playerDisplay.${page}.ratingMode`] = page === 'overlay' ? 'maggot' : 'strength';
+    ui[`ui.playerDisplay.${page}.unitPreference`] = page === 'history';
+  }
+  ui['ui.playerDisplay.sidebar.标'] = false;
+  const migrated = displaySettings({ ui });
+  assert.equal(migrated.rating, 'strength');
+  assert.equal(migrated.overlay, 'custom');
+  assert.deepEqual(migrated.hidden, ['unitPreference']);
+  assert.deepEqual(Object.keys(migrated.pages).sort(), ['history', 'overlay', 'sidebar']);
+  const restored = { ui: { [displaySettingsKey]: JSON.parse(JSON.stringify(migrated)) } };
+  for (const p of Object.keys(displayPages)) {
+    assert.equal(ratingMode(restored, p), ratingMode({ ui }, p));
+    for (const key of ['unitPreference', '标', '车']) assert.equal(shown(restored, p, key), shown({ ui }, p, key));
+  }
+});
+
+test('compact mode moves only enabled labels, and custom overrides are confined to their page', async () => {
+  const { displaySettings, displaySettingsKey, placement, pageRating } = await import(dataUrl(await compile('player-display.ts')));
+  const saved = { rating: 'strength', hidden: ['标'], overlay: 'compact',
+    pages: { overlay: { rating: 'maggot', placements: { 车: 'hidden', 疑: 'hover' } },
+      history: { placements: { 车: 'row' } }, match: { placements: { 车: 'hover' } } } };
+  const config = mode => displaySettings({ ui: { [displaySettingsKey]: { ...saved, overlay: mode } } });
+  const compact = config('compact');
+  assert.equal(pageRating(compact, 'overlay'), 'strength');
+  for (const k of ['挂', '疑']) assert.equal(placement(compact, 'overlay', k), 'row');
+  for (const k of ['效', '车', 'unitPreference']) assert.equal(placement(compact, 'overlay', k), 'hover');
+  assert.equal(placement(compact, 'overlay', '标'), 'hidden');
+  assert.equal(placement(compact, 'history', '车'), 'hidden');
+  assert.equal(placement(compact, 'match', '车'), 'row');
+  assert.equal(placement(config('global'), 'overlay', '车'), 'row');
+  assert.equal(pageRating(config('custom'), 'overlay'), 'maggot');
+  assert.equal(placement(config('custom'), 'overlay', '车'), 'hidden');
+  assert.equal(placement(config('custom'), 'overlay', '疑'), 'hover');
 });
 
 test('missing, old or damaged settings normalize to a usable appearance', () => {

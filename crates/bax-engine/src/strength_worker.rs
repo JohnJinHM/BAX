@@ -26,6 +26,23 @@ const ROSTER_PAGES: [&str; 2] = ["match", "overlay"];
 
 /// 设置 → 玩家信息显示里，当前对局或悬浮窗选了「实力评级」。
 fn wanted(snapshot: &Snapshot) -> bool {
+    if let Some(display) = snapshot
+        .ui
+        .get("ui.playerDisplay")
+        .filter(|v| v.is_object())
+    {
+        let global = display["rating"].as_str() == Some("strength");
+        return ROSTER_PAGES.iter().any(|&page| {
+            if page == "overlay" && display["overlay"].as_str() != Some("custom") {
+                return global;
+            }
+            match display["pages"][page]["rating"].as_str() {
+                Some("strength") => true,
+                Some("off" | "maggot") => false,
+                _ => global,
+            }
+        });
+    }
     ROSTER_PAGES.iter().any(|page| {
         snapshot
             .ui
@@ -328,6 +345,35 @@ mod tests {
             serde_json::json!("strength"),
         );
         assert_eq!(targets(&s).len(), 5);
+    }
+
+    #[test]
+    fn roster_uses_global_rating_and_only_active_page_overrides() {
+        use serde_json::json;
+        let mut s = snapshot(); // 旧格式曾启用悬浮窗评级。
+        for (display, expected) in [
+            (json!({ "rating": "off" }), false),
+            (json!({ "rating": "strength" }), true),
+            (
+                json!({ "rating": "off", "pages": { "match": { "rating": "strength" } } }),
+                true,
+            ),
+            (
+                json!({ "overlay": "compact", "pages": { "overlay": { "rating": "strength" } } }),
+                false,
+            ),
+            (
+                json!({ "overlay": "custom", "pages": { "overlay": { "rating": "strength" } } }),
+                true,
+            ),
+            (
+                json!({ "rating": "strength", "overlay": "custom", "pages": { "match": { "rating": "maggot" }, "overlay": { "rating": "off" } } }),
+                false,
+            ),
+        ] {
+            s.ui.insert("ui.playerDisplay".into(), display.clone());
+            assert_eq!(wanted(&s), expected, "{display}");
+        }
     }
 
     #[test]

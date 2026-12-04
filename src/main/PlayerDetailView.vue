@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, watch } from "vue";
 
 import type { PlayerDetail } from "../shared/bindings/PlayerDetail";
 import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
@@ -7,8 +7,8 @@ import { commands, errorText, useSnapshot } from "../shared/engine";
 import { ago, minutes, percent, rating, ratio } from "../shared/format";
 import { useNow } from "../shared/useNow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
-import { playerAverages, combatAxes, preferenceAxes } from "../shared/player-analysis";
-import { syncFights } from "./player-fight-sync";
+import { playerAverages, combatAxes, preferenceAxes, unitPreferenceSections } from "../shared/player-analysis";
+import { profileRefreshes, refreshProfile } from "./player-fight-sync";
 import { goBack, openPlayer, openPlayerPreview, playerPreview as preview } from "./navigation";
 import PlayerRadar from "../shared/PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
@@ -32,6 +32,7 @@ const archiveReady = ref(false);
 const hasSyncedFights = ref(false);
 const fights = ref<PlayerFight[]>([]);
 const averages = computed(() => playerAverages(fights.value));
+const preferenceSections = computed(() => unitPreferenceSections(fights.value));
 const now = useNow(60_000);
 const detail = ref<PlayerDetail | null>(null);
 const loading = ref(false);
@@ -54,7 +55,10 @@ const refreshingPlayers = reactive(new Set<number>());
 const refreshing = computed(() => refreshingPlayers.has(props.id));
 const snapshot = useSnapshot();
 const showStrength = computed(() => ratingMode(snapshot.value, "profile") === "strength");
+const pageActive = ref(true);
+const profileMaxAge = 24 * 60 * 60 * 1000;
 let loadSequence = 0;
+let checkFreshness = false;
 
 async function load() {
   const sequence = ++loadSequence;
@@ -66,6 +70,13 @@ async function load() {
     if (sequence === loadSequence && requestedId === props.id) {
       detail.value = result;
       missing.value = result == null;
+      if (checkFreshness) {
+        checkFreshness = false;
+        if (profileRefreshes.has(requestedId) || !result?.profile || result.fetchedAt == null
+          || Date.now() - result.fetchedAt >= profileMaxAge) {
+          void refresh(requestedId);
+        }
+      }
     }
   } catch (error) {
     if (sequence === loadSequence) failure.value = errorText(error);
@@ -81,20 +92,27 @@ watch(() => props.id, () => {
   fights.value = [];
   archiveReady.value = false;
   hasSyncedFights.value = false;
-  void load();
 }, { immediate: true });
 
-watch(() => props.searchHit, async hit => {
-  if (!hit) return;
-  try {
-    await commands.saveBatracePlayer(hit);
-  } catch (error) {
-    if (props.id === hit.id) failure.value = `保存玩家失败：${errorText(error)}`;
-    return;
+onActivated(() => { pageActive.value = true; });
+onDeactivated(() => { pageActive.value = false; });
+onBeforeUnmount(() => { pageActive.value = false; });
+watch([() => props.id, () => props.searchHit, pageActive], async ([id, hit, active], _, cleanup) => {
+  if (!active) return;
+  let current = true;
+  cleanup(() => { current = false; checkFreshness = false; ++loadSequence; });
+  if (hit?.id === id) {
+    try {
+      await commands.saveBatracePlayer(hit);
+    } catch (error) {
+      if (current) failure.value = `保存玩家失败：${errorText(error)}`;
+      return;
+    }
+    if (!current) return;
+    emit("profileSaved");
   }
-  emit("profileSaved");
-  if (props.id === hit.id) void load();
-  await refresh(hit.id);
+  checkFreshness = true;
+  await load();
 }, { immediate: true });
 watch(() => snapshot.value?.archive.seq, (next, previous) => {
   if (previous != null && next !== previous) void load();
@@ -166,22 +184,20 @@ async function toggleFavorite() {
 
 async function refresh(id: number) {
   if (refreshingPlayers.has(id)) return;
+  checkFreshness = false;
   refreshingPlayers.add(id);
   if (props.id === id) failure.value = null;
   try {
-    // A failed profile lookup must still allow the archive request to finish.
-    const profileRequest = commands.refreshPlayer(id).then(async () => {
+    const job = refreshProfile(id, showStrength.value);
+    void job.profile.then(() => {
       emit("profileSaved");
-      if (props.id === id) await load();
-    });
-    // 评级：取一次比赛摘要，与刚刷新的生涯统计和战报合起来重算。评级不显示时不发请求。
-    const ratingRequest = showStrength.value
-      ? commands.lookupStrength(id).then(() => { emit("profileSaved"); })
-      : Promise.resolve();
-    const [profile, archive, strength] = await Promise.allSettled([profileRequest, syncFights(id), ratingRequest]);
-    if (props.id === id) {
+      if (pageActive.value && props.id === id) void load();
+    }, () => {});
+    if (showStrength.value) void job.strength.then(() => emit("profileSaved"), () => {});
+    const [profile, archive, strength] = await job.done;
+    if (pageActive.value && props.id === id) {
       await load();
-      if (props.id === id) {
+      if (pageActive.value && props.id === id) {
         const errors = [
           profile.status === "rejected" ? "资料刷新失败："+errorText(profile.reason) : "",
           archive.status === "rejected" ? "对局刷新失败："+errorText(archive.reason) : "",
@@ -289,7 +305,7 @@ async function refresh(id: number) {
       </ul>
       <p v-else class="hint">暂无可识别的多人战报。</p>
 
-      <PlayerUnitPreferences :fights="fights" />
+      <PlayerUnitPreferences :sections="preferenceSections" />
 
       <div class="archive-summary">
         <section>

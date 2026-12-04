@@ -18,3 +18,22 @@ export function syncFights(id:number, limit = DEFAULT_FIGHT_LIMIT): Promise<void
   active.set(id,job);
   return job;
 }
+
+// A profile may be reopened while its previous view's requests are still running.
+function startProfileRefresh(id: number, withStrength: boolean) {
+  const profile = commands.refreshPlayer(id);
+  const archive = syncFights(id);
+  const strength = withStrength ? commands.lookupStrength(id) : Promise.resolve();
+  return { profile, strength, done: Promise.allSettled([profile, archive, strength] as const) };
+}
+
+export const profileRefreshes = new Map<number, ReturnType<typeof startProfileRefresh>>();
+
+export function refreshProfile(id: number, withStrength: boolean) {
+  const running = profileRefreshes.get(id);
+  if (running) return running;
+  const job = startProfileRefresh(id, withStrength);
+  profileRefreshes.set(id, job);
+  void job.done.then(() => profileRefreshes.delete(id));
+  return job;
+}

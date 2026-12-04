@@ -3,11 +3,11 @@ import { computed } from "vue";
 import HoverTip from "./HoverTip.vue";
 import type { RosterRow } from "./roster";
 
-import { badgeNames as names, shown, type DisplayPage } from "./player-display";
+import { badgeNames as names, displaySettings, placement, type DisplayPage } from "./player-display";
 import { useSnapshot } from "./engine";
 
 const snapshot = useSnapshot();
-const props = defineProps<{ page: DisplayPage; row: Pick<RosterRow, "labels" | "traceCount"> & {
+const props = defineProps<{ page: DisplayPage; inCard?: boolean; row: Pick<RosterRow, "labels" | "traceCount"> & {
   profile: Pick<NonNullable<RosterRow["profile"]>, "level" | "rating"> | null;
 } }>();
 const order = "作挂疑标远效小空车";
@@ -31,7 +31,9 @@ const badges = computed(() => {
       ].join("\n"),
     });
   }
-  return list.filter(b => shown(snapshot.value, props.page, b.symbol)).sort((a, b) => order.indexOf(a.symbol) - order.indexOf(b.symbol));
+  const settings = displaySettings(snapshot.value);
+  return list.filter(b => placement(settings, props.page, b.symbol) === (props.inCard ? "hover" : "row"))
+    .sort((a, b) => order.indexOf(a.symbol) - order.indexOf(b.symbol));
 });
 
 const tips = computed(() => badges.value.map(b => ({
@@ -39,7 +41,13 @@ const tips = computed(() => badges.value.map(b => ({
 })));
 </script>
 <template>
-  <HoverTip v-slot="{ trigger }" :items="tips" footer="标记仅供参考，请结合实际对局判断。">
+  <div v-if="inCard && badges.length" class="card-labels">
+    <details v-for="b in badges" :key="b.symbol">
+      <summary><span class="badge" :data-symbol="b.symbol">{{ b.symbol }}</span> {{ names[b.symbol] }}</summary>
+      <p>{{ b.detail }}</p>
+    </details>
+  </div>
+  <HoverTip v-else-if="!inCard" v-slot="{ trigger }" :items="tips" footer="标记仅供参考，请结合实际对局判断。">
     <span v-for="b in badges" :key="b.symbol" class="badge" :data-symbol="b.symbol"
       :aria-label="names[b.symbol]" v-bind="trigger(b.symbol)">{{ b.symbol }}</span>
   </HoverTip>
@@ -49,4 +57,8 @@ const tips = computed(() => badges.value.map(b => ({
 .badge[data-symbol="作"] { color: #2b2005; background: #edc462; border-color: #ffdf8a; font-weight: 700; }
 .badge[data-symbol="挂"] { color:var(--bax-danger); }
 .badge[data-symbol="车"] { color:var(--bax-info); }
+.card-labels { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:6px; }
+.card-labels summary { cursor:pointer; }
+.card-labels details[open] { width:100%; }
+.card-labels p { white-space:pre-line; overflow-wrap:anywhere; color:var(--bax-muted); margin:4px 0; }
 </style>

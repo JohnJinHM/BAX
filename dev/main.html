@@ -10,6 +10,7 @@
       import { installMock } from "/src/dev/mock.ts";
       installMock();
       await import("/src/main/main.ts");
+      if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
     </script>
   </body>
 </html>

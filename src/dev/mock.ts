@@ -8,6 +8,7 @@ import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
 import { combatAxes, playerAverages, preferenceAxes } from "../shared/player-analysis";
+import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
@@ -283,7 +284,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   }
   const airState = params.has("noair") ? null : previewAir();
   const emptyPlayers = params.has("emptyPlayers");
-  const fetchedPlayers = new Set<number>();
+  const knownPlayers = new Set<number>();
+  const refreshedAt = new Map<number, number>();
   if (emptyPlayers) {
     fixtureSnapshot.current = null;
     fixtureSnapshot.selfId = null;
@@ -298,6 +300,16 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   }
   const saved = localStorage.getItem("bax.dev.ui");
   if (saved) fixtureSnapshot.ui = { ...fixtureSnapshot.ui, ...JSON.parse(saved) };
+  // Separate preview tabs emulate the native app's window-wide settings snapshot.
+  window.addEventListener("storage", event => {
+    if (event.key !== "bax.dev.ui") return;
+    const incoming = JSON.parse(event.newValue ?? "{}")[displaySettingsKey];
+    if (JSON.stringify(incoming) === JSON.stringify(fixtureSnapshot.ui[displaySettingsKey])) return;
+    if (incoming == null) delete fixtureSnapshot.ui[displaySettingsKey];
+    else fixtureSnapshot.ui[displaySettingsKey] = incoming;
+    fixtureSnapshot.revision++;
+    void emit("bax://snapshot", structuredClone(fixtureSnapshot));
+  });
   // ?skin=broken-arrow 直接用某个皮肤预览
   const skin = params.get("skin");
   // ?appearance={"fontScale":1.2,"density":"compact"} 叠加个人调整，字段见 src/shared/appearance.ts
@@ -438,7 +450,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         const { key, value } = args as { key: string; value: JsonValue };
         fixtureSnapshot.ui[key] = value;
         fixtureSnapshot.revision++;
-        localStorage.setItem("bax.dev.ui", JSON.stringify(fixtureSnapshot.ui));
+        const savedUi = JSON.parse(localStorage.getItem("bax.dev.ui") ?? "{}");
+        savedUi[key] = value;
+        localStorage.setItem("bax.dev.ui", JSON.stringify(savedUi));
         void emit("bax://snapshot", structuredClone(fixtureSnapshot));
         return null;
       }
@@ -536,18 +550,23 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         localStorage.setItem(`bax.dev.fightQuery.${(args as { id: number }).id}`, String(Date.now()));
         return "查询完成 · 预览战报已收录";
       case "refresh_player": {
-        fetchedPlayers.add((args as { id: number }).id);
+        const { id } = args as { id: number };
+        knownPlayers.add(id);
+        refreshedAt.set(id, Date.now());
         return null;
       }
       case "save_batrace_player": {
-        fetchedPlayers.add((args as { hit: { id: number } }).hit.id);
+        knownPlayers.add((args as { hit: { id: number } }).hit.id);
         return null;
       }
       case "player_detail": {
         const { id } = args as { id: number };
         const detail = fixtureDetail(id);
-        if (!emptyPlayers || !detail) return detail;
-        return fetchedPlayers.has(id) ? { ...detail, firstSeenAt: null, lastSeenAt: null, logName: null } : null;
+        if (!detail || (emptyPlayers && !knownPlayers.has(id))) return null;
+        const at = refreshedAt.get(id);
+        if (!emptyPlayers) return { ...detail, fetchedAt: at ?? detail.fetchedAt };
+        return { ...detail, firstSeenAt: null, lastSeenAt: null, logName: null,
+          fetchedAt: at ?? null, profile: at == null ? null : detail.profile };
       }
       case "match_history": {
         const { query = "", player, limit = 100, offset = 0 } = args as { query?: string; player?: number; limit?: number; offset?: number };
@@ -626,7 +645,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "search_players": {
         const { query = "", sort = "recent", filter = "all", limit = 80, offset = 0 } = args as { query?: string; sort?: string; filter?: string; limit?: number; offset?: number };
-        const hits = fixtureHits(query).filter(p => !emptyPlayers || fetchedPlayers.has(p.id))
+        const hits = fixtureHits(query).filter(p => !emptyPlayers || knownPlayers.has(p.id))
           .filter(p => {
             switch (filter) {
               case "favorite": return p.isFavorite;
@@ -660,7 +679,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "cached_badge_profiles": {
         const { ids } = args as { ids: number[] };
-        return Object.fromEntries(fixtureHits("").filter(p => ids.includes(p.id) && (!emptyPlayers || fetchedPlayers.has(p.id)))
+        return Object.fromEntries(fixtureHits("").filter(p => ids.includes(p.id) && (!emptyPlayers || knownPlayers.has(p.id)))
           .map(p => [p.id, { level: p.level, rating: p.rating, traceCount: p.traceCount }]));
       }
       case "search_batrace_players": {

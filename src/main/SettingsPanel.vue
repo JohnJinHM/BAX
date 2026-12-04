@@ -226,23 +226,6 @@ async function exportDiag() {
     <p v-if="updateError" class="error" role="alert">{{ updateError }}</p>
     <details v-if="update.notes"><summary>版本说明</summary><p class="release-notes">{{ update.notes }}</p></details>
   </section>
-  <section id="overlay-layout" class="card" aria-labelledby="overlay-layout-heading">
-    <h2 id="overlay-layout-heading">对局中的悬浮窗布局</h2>
-    <div class="layout-choice" role="radiogroup" aria-labelledby="overlay-layout-heading">
-      <label class="layout-option" :class="{ chosen: !appearance.coverTopHud }">
-        <input type="radio" name="overlay-layout" :checked="!appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: false }))" />
-        <svg viewBox="0 0 32 22" aria-hidden="true"><rect x="1" y="1" width="30" height="20" rx="2" /><rect class="fill" x="21" y="3.5" width="8" height="15" rx="1" /></svg>
-        <span><b>侧栏</b><small>战况、空军计时和名单都在悬浮窗里，位置、宽度和透明度用下面「悬浮窗」里的设置。</small></span>
-      </label>
-      <label class="layout-option" :class="{ chosen: appearance.coverTopHud }">
-        <input type="radio" name="overlay-layout" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: true }))" />
-        <svg viewBox="0 0 32 22" aria-hidden="true"><rect x="1" y="1" width="30" height="20" rx="2" /><rect class="fill" x="8" y="1" width="16" height="5" rx="1" /></svg>
-        <span><b>顶部计分栏</b><small>悬浮窗变成一条横条，盖住游戏顶部的原版计分栏，背景自动不透明；仍然可以拖动。</small></span>
-      </label>
-    </div>
-    <p class="hint">只在对局进行中、读到游戏计分栏之后生效，开局前和结束后都是侧栏。解锁悬浮窗后，点它右上角的布局按钮也能切换。</p>
-  </section>
-
   <section class="card" aria-labelledby="sources-heading" :aria-busy="sourcesBusy">
     <h2 id="sources-heading">数据源</h2>
     <p>玩家资料、近期比赛和战报来自 STB。BATrace 提供社区标记、昵称搜索和单位目录。</p>
@@ -359,8 +342,22 @@ async function exportDiag() {
     </div>
   </section>
 
-  <section class="card">
-    <h2>悬浮窗</h2>
+  <section id="overlay-layout" class="card" aria-labelledby="overlay-settings-heading">
+    <h2 id="overlay-settings-heading">悬浮窗</h2>
+    <h3 id="overlay-layout-heading">对局中的布局</h3>
+    <div class="layout-choice" role="radiogroup" aria-labelledby="overlay-layout-heading">
+      <label class="layout-option" :class="{ chosen: !appearance.coverTopHud }">
+        <input type="radio" name="overlay-layout" :checked="!appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: false }))" />
+        <svg viewBox="0 0 32 22" aria-hidden="true"><rect x="1" y="1" width="30" height="20" rx="2" /><rect class="fill" x="21" y="3.5" width="8" height="15" rx="1" /></svg>
+        <span><b>侧栏</b><small>在可移动的侧栏中显示战况、空军计时和玩家名单，可调整宽度和透明度。</small></span>
+      </label>
+      <label class="layout-option" :class="{ chosen: appearance.coverTopHud }">
+        <input type="radio" name="overlay-layout" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: true }))" />
+        <svg viewBox="0 0 32 22" aria-hidden="true"><rect x="1" y="1" width="30" height="20" rx="2" /><rect class="fill" x="8" y="1" width="16" height="5" rx="1" /></svg>
+        <span><b>顶部计分栏</b><small>用不透明的横条覆盖游戏顶部的计分栏，解锁后可拖动。</small></span>
+      </label>
+    </div>
+    <p class="hint">只在对局进行中、读到游戏计分栏之后生效，开局前和结束后都是侧栏。解锁悬浮窗后，点它右上角的布局按钮也能切换。</p>
     <h3>窗口</h3>
     <div class="grid">
       <label>显示</label>
@@ -380,8 +377,6 @@ async function exportDiag() {
       </div>
       <label>吸附边缘</label>
       <label class="check"><input type="checkbox" :checked="appearance.snapEdges" @change="run(() => saveSetting(appearance, 'ui.overlay', { snapEdges: ($event.target as HTMLInputElement).checked }))" />拖动松手后靠近屏幕边缘时贴边，展开收起时保持贴边</label>
-      <label>对局中的布局</label>
-      <div class="row"><span>{{ appearance.coverTopHud ? "顶部计分栏" : "侧栏" }}</span><span class="hint">在本页最上方切换</span></div>
       <label for="overlay-air-prediction">空军预测</label>
       <label class="check">
         <input id="overlay-air-prediction" type="checkbox" :checked="appearance.airPredictionEnabled" @change="run(() => saveSetting(appearance, 'ui.overlay', { airPredictionEnabled: ($event.target as HTMLInputElement).checked }))" />

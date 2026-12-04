@@ -205,3 +205,10 @@ export function preferredModels(fights: PlayerFight[], opening: boolean) {
     || a.unit.name.localeCompare(b.unit.name) || a.unit.id-b.unit.id).slice(0,5);
   return { samples, totalScore, top };
 }
+
+export function unitPreferenceSections(fights: PlayerFight[]) {
+  return [
+    { title: "偏好单位", opening: false, scope: "全场", ...preferredModels(fights, false) },
+    { title: "开局偏好", opening: true, scope: "前 3 分钟", ...preferredModels(fights, true) },
+  ];
+}

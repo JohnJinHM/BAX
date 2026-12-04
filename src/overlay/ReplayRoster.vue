@@ -6,7 +6,7 @@ import type { Team } from "../shared/bindings/Team";
 import { commands, useSnapshot } from "../shared/engine";
 import { matchModeNames } from "../shared/match-presentation";
 import { rating } from "../shared/format";
-import { shown } from "../shared/player-display";
+import { displaySettings, placement } from "../shared/player-display";
 import { usePlayerValues } from "../shared/usePlayerValues";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
@@ -18,7 +18,8 @@ const snapshot = useSnapshot();
 const archived = computed(() => props.report?.matchId === props.replay.matchId ? props.report : null);
 const ratings = computed(() => new Map(archived.value?.analysis?.players.map(p => [p.id, p]) ?? []));
 const hasRating = computed(() => [...ratings.value.values()].some(p => p.oldRating != null));
-const preferences = usePlayerValues(() => shown(snapshot.value, "overlay", "unitPreference")
+const preferencePlace = computed(() => placement(displaySettings(snapshot.value), "overlay", "unitPreference"));
+const preferences = usePlayerValues(() => preferencePlace.value !== "hidden"
   ? props.replay.players.map(p => p.id) : [], commands.unitPreferences);
 const selfTeam = computed(() => props.replay.players.find(p => p.id === props.selfId)?.team);
 const groups = computed(() => {
@@ -45,10 +46,11 @@ const size = computed(() => {
         <div class="team-title">{{ g.title }} <small>{{ g.players.length }} 人</small></div>
         <ul>
           <li v-for="p in g.players" :key="p.id" :class="{ self: p.id === selfId }">
-            <PlayerNameHover :id="p.id" :name="p.name || ratings.get(p.id)?.name || `ID ${p.id}`" v-slot="{ bind }">
+            <PlayerNameHover :id="p.id" :name="p.name || ratings.get(p.id)?.name || `ID ${p.id}`"
+              :card-preference="preferencePlace === 'hover' ? preferences[p.id] : undefined" v-slot="{ bind }">
               <a v-bind="bind" :href="`https://dash.batrace.top/player/${p.id}`" @click.prevent="$emit('player', p.id)">{{ p.name || ratings.get(p.id)?.name || `ID ${p.id}` }}</a>
             </PlayerNameHover>
-            <UnitPreferenceBadge :preference="preferences[p.id]" />
+            <UnitPreferenceBadge v-if="preferencePlace === 'row'" :preference="preferences[p.id]" />
             <span class="specs"><SpecIcon v-for="spec in archived?.specs[p.id]" :key="spec.ids.join('-')" :id="spec.ids[0]!" :label="spec.name" /></span>
             <span v-if="hasRating" class="elo">{{ rating(ratings.get(p.id)?.oldRating) }}</span>
           </li>

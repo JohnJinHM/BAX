@@ -25,7 +25,7 @@ h2 {
 /* 皮肤可以在分区标题前加一道短竖线（--bax-heading-mark），默认宽度为 0；
    也可以放一个编号（--bax-heading-index），默认是空串，竖线的尺寸不受影响 */
 h2::before {
-  content: var(--bax-heading-index);
+  content: "";
   display: inline-block;
   min-width: var(--bax-heading-mark);
   height: 0.8em;
@@ -39,6 +39,12 @@ h2::before {
   font-stretch: normal;
   line-height: 0.8em;
   white-space: pre;
+}
+
+/* 只有同级还有其他带标题的面板时才显示分区编号。 */
+.card:has(~ .card h2) h2::before,
+.card:has(h2) ~ .card h2::before {
+  content: var(--bax-heading-index);
 }
 
 /* 只改列标题；表体里的 th 是玩家名这类行标题，不跟着变 */
