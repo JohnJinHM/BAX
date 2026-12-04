@@ -59,10 +59,14 @@
   z-index: 2;
   max-width: calc(100% - 36px);
 }
+.rv-menu[open] { max-height: calc(100% - 36px); overflow-y: auto; }
 .rv-menu summary { margin-left: auto; display: grid; place-items: center; width: 36px; height: 34px; cursor: pointer; list-style: none; }
 .rv-menu summary::-webkit-details-marker { display: none; }
 .rv-menu summary::before { content: ""; width: 16px; height: 12px; background: linear-gradient(to bottom, currentColor 0 2px, transparent 2px 5px, currentColor 5px 7px, transparent 7px 10px, currentColor 10px); }
 .rv-menu summary, .rv-menu .rv-options { color: var(--rv-fg); background: rgb(13 19 27 / 0.96); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 4px; }
+.rv:not(.rv-trail-mode) .rv-return-menu { display: none; }
+.rv-trail-action { width: 100%; text-align: left; padding: 6px 9px; background: var(--rv-surface-2); border: 1px solid var(--rv-border); border-radius: 3px; }
+.rv-trail-action:hover { border-color: var(--rv-accent); }
 .rv-menu summary:focus-visible { outline: 2px solid var(--rv-accent); }
 .rv-menu .rv-options { margin-top: 4px; width: 214px; max-width: 100%; padding: 12px; }
 .rv-options { display: grid; gap: 8px; }
@@ -123,17 +127,7 @@
 .rv-legend .rv-shot i { box-shadow: 0 0 5px currentColor; }
 .rv-legend .rv-zone i { width: 9px; height: 9px; border-radius: 1px; border: 1.5px solid; background: none; }
 
-.rv-caption {
-  justify-self: center;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 8px 14px;
-  background: rgb(13 19 27 / 0.9);
-  border-left: 3px solid #ffb98a;
-  font-size: 14px;
-  white-space: nowrap;
-}
+.rv-caption { justify-self: end; display: block; max-width: 100%; }
 .rv-caption[hidden] { display: none; }
 .rv-status { color: #ffcf91; font-size: 12px; }
 .rv-status:empty { display: none; }
@@ -223,18 +217,28 @@
 .rv-export-actions [type=submit], .rv-export-actions a { background: #edbb95; color: #1b2024; }
 .rv-export-actions button:disabled { opacity: .5; cursor: default; }
 .rv-export-dialog [hidden] { display: none; }
-.rv-timeline { position: relative; flex: 1; min-width: 80px; height: 30px; margin-left: 8px; }
-.rv-pins { position: absolute; inset: 0 0 auto; height: 10px; }
-.rv-pins i { position: absolute; top: 0; width: 2px; height: 9px; border-radius: 1px; opacity: 0.85; }
-.rv-pins i.rv-death { width: 1px; opacity: 0.55; }
-.rv-pins i.rv-capture { width: 7px; height: 7px; top: 1px; transform: translateX(-3px) rotate(45deg); border-radius: 0; }
-.rv-seek { position: absolute; left: 0; right: 0; bottom: 2px; width: 100%; margin: 0; appearance: none; background: transparent; height: 16px; cursor: pointer; }
+.rv-timeline { position: relative; flex: 1; min-width: 80px; height: 38px; margin-left: 8px; }
+.rv-pins { position: absolute; inset: 0 3.5px 16px; }
+.rv-pins .rv-capture { position: absolute; z-index: 1; width: 7px; height: 7px; top: 0; transform: translateX(-50%) rotate(45deg); box-shadow: 0 0 0 1px #111a22; }
+.rv-pins:has(.rv-death-popover) .rv-capture { pointer-events: none; }
+.rv-death-bin { position: absolute; inset-block: 0; }
+.rv-death { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: transparent; }
+.rv-death::before { content: ""; position: absolute; bottom: 0; left: 0; width: 84%; height: var(--bar-height); background: var(--rv-heat-color, #a7c1d0); opacity: .52; }
+.rv-death:is(:hover, :focus-visible, [aria-expanded=true])::before { background: var(--rv-accent); opacity: .92; }
+.rv-death-popover { position: absolute; bottom: 100%; z-index: 3; width: min(322px, calc(100cqw - 12px)); padding: 8px; color: var(--rv-fg); background: var(--rv-surface); border: 1px solid var(--rv-border); border-radius: 4px; box-shadow: 0 4px 16px #0006; }
+.rv-death-popover strong { display: block; padding: 1px 4px 6px; font-size: 12px; font-weight: 600; }
+.rv-death-list { max-height: min(200px, 32vh); overflow: auto; overscroll-behavior: contain; }
+.rv-death-list button { display: grid; grid-template-columns: 4.2ch minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 7px; width: 100%; padding: 4px; text-align: left; background: none; border: 0; border-radius: 2px; font-size: 12px; }
+.rv-death-list button:is(:hover, :focus-visible) { background: var(--rv-surface-2); }
+.rv-death-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-death-list time { color: var(--rv-soft); font-variant-numeric: tabular-nums; }
+.rv-seek { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; appearance: none; background: transparent; height: 16px; cursor: pointer; }
 .rv-seek:disabled { cursor: default; }
-.rv-seek::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(to right, #f2b993 var(--pct, 0%), #4b5a66 var(--pct, 0%)); }
-.rv-seek::-webkit-slider-thumb { appearance: none; width: 7px; height: 17px; margin-top: -7px; background: #f5c29e; border-radius: 1px; }
-.rv-seek::-moz-range-track { height: 3px; background: #4b5a66; }
-.rv-seek::-moz-range-progress { height: 3px; background: #f2b993; }
-.rv-seek::-moz-range-thumb { width: 7px; height: 17px; border: 0; background: #f5c29e; border-radius: 1px; }
+.rv-seek::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(to right, var(--rv-seek-fill, #f2b993) var(--pct, 0%), var(--rv-seek-track, #4b5a66) var(--pct, 0%)); }
+.rv-seek::-webkit-slider-thumb { appearance: none; width: 7px; height: 17px; margin-top: -7px; background: var(--rv-seek-fill, #f5c29e); border-radius: 1px; }
+.rv-seek::-moz-range-track { height: 3px; background: var(--rv-seek-track, #4b5a66); }
+.rv-seek::-moz-range-progress { height: 3px; background: var(--rv-seek-fill, #f2b993); }
+.rv-seek::-moz-range-thumb { width: 7px; height: 17px; border: 0; background: var(--rv-seek-fill, #f5c29e); border-radius: 1px; }
 
 /* 窄容器（嵌在应用的比赛记录里）：地图名和读数缩小，图例只留玩家 */
 @container (max-width: 760px) {
@@ -243,7 +247,6 @@
   .rv-menu { top: 12px; right: 12px; }
   .rv-footer { left: 12px; right: 12px; bottom: 12px; }
   .rv-legend .rv-shot, .rv-legend .rv-zone { display: none; }
-  .rv-caption { font-size: 13px; }
   .rv-transport { gap: 8px; padding: 8px 12px; }
   .rv-clock { font-size: 18px; }
 }

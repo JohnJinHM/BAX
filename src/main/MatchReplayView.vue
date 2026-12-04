@@ -59,7 +59,7 @@ watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); })
   <div class="match-replay">
     <div ref="host" class="viewer" />
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p class="hint">左键拖动旋转，中键或右键拖动平移。在单位上向上滚轮可跟随，向下滚轮退出。F1 隐藏或显示回放界面。点一下画面后，空格播放暂停，← → 前后五秒。</p>
+    <p class="hint">左键拖动旋转，中键或右键拖动平移。默认点选单位或在单位上向上滚轮即可聚焦跟随，向下滚轮或平移可退出。右上角菜单可打开轨迹图或返回回放。F1 隐藏或显示回放界面。点一下画面后，空格播放暂停，← → 前后五秒。</p>
   </div>
 </template>
 
@@ -70,6 +70,20 @@ watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); })
   border-radius: var(--bax-radius-sm);
   overflow: hidden;
   border: 1px solid var(--bax-border);
+}
+.viewer :deep(.rv-transport) {
+  --rv-bg: var(--bax-surface);
+  --rv-surface: var(--bax-surface);
+  --rv-surface-2: var(--bax-surface-2);
+  --rv-fg: var(--bax-fg);
+  --rv-muted: var(--bax-muted);
+  --rv-soft: var(--bax-soft);
+  --rv-border: var(--bax-border);
+  --rv-accent: var(--bax-accent);
+  --rv-heat-color: var(--bax-accent);
+  --rv-seek-fill: var(--bax-accent);
+  --rv-seek-track: var(--bax-faint);
+  color: var(--rv-fg);
 }
 .match-replay p { margin: 6px 0 0; }
 .match-replay:has(.rv-ui-hidden) .hint { visibility: hidden; }

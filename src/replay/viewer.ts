@@ -23,7 +23,9 @@ import { UnitLayer } from "./unit-layer";
 import { UnitLabels } from "./unit-labels";
 import { statusAt } from "./unit-status";
 import { openVideoExport, type VideoSize } from "./video-export";
-import { drawKillCaption, type VideoCapture } from "./video-preview";
+import { addDeathBars } from "./death-timeline";
+import { KillFeed } from "./kill-feed";
+import type { VideoCapture } from "./video-preview";
 
 export interface ViewerOptions {
   /** 地图资源目录（pack_maps.py 的输出），末尾斜杠可有可无。 */
@@ -38,9 +40,12 @@ export interface ViewerOptions {
   globalKeys?: boolean;
   /** 网页把选项常驻侧栏；嵌入战报时默认收在画面右上角。 */
   optionsHost?: HTMLElement;
+  trailFilePrefix?: string;
 }
 
 export interface ViewerPalette {
+  /** 默认战报只区分阵营；轨迹图的玩家模式需要独立的玩家色。 */
+  teamColorsOnly?: boolean;
   teams: Record<"alpha" | "bravo", string>;
   stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
@@ -101,7 +106,7 @@ function percentOption(label: string, initial: number, onInput: (fraction: numbe
 export class ReplayViewer {
   readonly root: HTMLDivElement;
   readonly stage: ReplayStage;
-  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: false, captions: true, unitLabels: false };
+  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: true, captions: true, unitLabels: false };
   /** 观察者、选中单位或载入的对局变化时调用。 */
   onChange: (() => void) | null = null;
 
@@ -127,7 +132,12 @@ export class ReplayViewer {
   private closeExport: (() => void) | null = null;
   private speed = 4;
   private lastTick = 0;
-  private caption = "";
+  private feed = new KillFeed();
+  private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private trailAction = html("button", "rv-trail-action", "预览轨迹图");
+  private trailContainer: HTMLElement | null = null;
+  private trailMap: { dispose(): void; refreshColors(theme: ReplayTheme): void } | null = null;
+  private resumeAfterTrails = false;
   private pointer: { x: number; y: number } | null = null;
   private follow: UnitFollow | null = null;
   private zoneTags: HTMLSpanElement[] = [];
@@ -137,9 +147,9 @@ export class ReplayViewer {
   private layerInputs = new Map<keyof ViewerLayers, HTMLInputElement>();
   private el: {
     scene: HTMLDivElement; labels: HTMLDivElement; hover: HTMLDivElement; kicker: HTMLParagraphElement; title: HTMLDivElement;
-    note: HTMLSpanElement; legend: HTMLDivElement; caption: HTMLDivElement;
+    note: HTMLSpanElement; legend: HTMLDivElement; caption: HTMLCanvasElement;
     status: HTMLParagraphElement; empty: HTMLDivElement; play: HTMLButtonElement; clock: HTMLTimeElement; end: HTMLSpanElement;
-    speed: HTMLButtonElement; pins: HTMLDivElement; seek: HTMLInputElement;
+    exportButton: HTMLButtonElement; speed: HTMLButtonElement; pins: HTMLDivElement; seek: HTMLInputElement;
     follow: HTMLDivElement; followName: HTMLElement;
   };
 
@@ -177,7 +187,8 @@ export class ReplayViewer {
     follow.append(html("span", "", "跟随中"), followName, stop);
     const readouts = html("div", "rv-readouts");
     readouts.append(legend, follow);
-    const caption = html("div", "rv-caption");
+    const caption = html("canvas", "rv-caption");
+    caption.setAttribute("role", "img");
     caption.hidden = true;
     const status = html("p", "rv-status");
     status.setAttribute("role", "status");
@@ -203,13 +214,16 @@ export class ReplayViewer {
     timeline.append(pins, seek);
     const exportButton = html("button", "rv-export-open", "导出视频");
     exportButton.type = "button";
-    exportButton.onclick = () => this.openExport();
+    exportButton.onclick = () => { if (!this.trailContainer) this.openExport(); };
     transport.append(play, time, end, speed, timeline, this.volumeControl(), exportButton);
     this.root.append(scene, transport);
     host.append(this.root);
 
-    this.el = { scene, labels, hover, kicker, title, note, legend, caption, status, empty, play, clock: time, end, speed, pins, seek, follow, followName };
+    this.el = { scene, labels, hover, kicker, title, note, legend, caption, status, empty, play, exportButton, clock: time, end, speed, pins, seek, follow, followName };
 
+    const timelineResize = new ResizeObserver(() => this.buildPins());
+    timelineResize.observe(pins);
+    this.disposers.push(() => timelineResize.disconnect());
     this.stage = new ReplayStage(stageHost, this.theme);
     this.mountOptions();
     const ratio = this.stage.pixelRatio;
@@ -253,7 +267,7 @@ export class ReplayViewer {
     };
     seek.oninput = () => this.seek(Number(seek.value));
     const keys = (e: KeyboardEvent) => {
-      if (this.closeExport || !this.match || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (this.closeExport || this.trailContainer || !this.match || e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement;
       if (target.closest("input:not(.rv-seek),select,textarea,[contenteditable]")) return;
       if (options.globalKeys ? target.closest("button") : !this.root.contains(target)) return;
@@ -268,7 +282,7 @@ export class ReplayViewer {
     const toggleUi = (e: KeyboardEvent) => {
       if (e.key !== "F1" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || !this.match || !this.root.getClientRects().length) return;
       e.preventDefault();
-      if (this.closeExport || e.repeat) return;
+      if (this.closeExport || this.trailContainer || e.repeat) return;
       const hidden = this.root.classList.toggle("rv-ui-hidden");
       if (hidden) {
         this.root.querySelector("details[open]")?.removeAttribute("open");
@@ -299,6 +313,7 @@ export class ReplayViewer {
 
   /** 载入一场对局。observer 为观察者的玩家编号，缺省或不在名单里时取第一名玩家。 */
   async load(file: SceneFile, observer: number | null = null) {
+    this.closeTrailMap(false);
     this.closeExport?.();
     const token = ++this.loadToken;
     this.setPlaying(false);
@@ -312,7 +327,7 @@ export class ReplayViewer {
     }
     let map: ReplayMap | null = null, failure = "";
     try {
-      map = await this.loadMap(scene);
+      [map] = await Promise.all([this.loadMap(scene), this.feed.ready()]);
     } catch (error) {
       failure = (error as Error).message;
     }
@@ -320,6 +335,7 @@ export class ReplayViewer {
       if (map && map !== this.map) map.terrain.dispose();
       return;
     }
+    this.closeTrailMap(false);
     this.closeExport?.();
     this.useTerrain(map, scene);
     if (map && !scene.zones.length) scene.zones = matchZones(map.info, scene.control, scene.zoneCount);
@@ -347,6 +363,7 @@ export class ReplayViewer {
 
   /** 卸下对局，回到空白提示。 */
   clear(message = this.options.emptyText ?? "") {
+    this.closeTrailMap(false);
     this.closeExport?.();
     this.loadToken++;
     this.stopFollowing();
@@ -373,6 +390,7 @@ export class ReplayViewer {
     this.el.end.textContent = "/ 00:00";
     this.el.seek.max = "0";
     this.el.pins.replaceChildren();
+    this.el.caption.hidden = true;
     this.el.legend.replaceChildren();
   }
 
@@ -410,6 +428,10 @@ export class ReplayViewer {
     this.layers[key] = on;
     const input = this.layerInputs.get(key);
     if (input) input.checked = on;
+    if (key === "focus") {
+      if (on && this.selected !== null) this.startFollowing(this.selected);
+      if (!on) this.stopFollowing();
+    }
     this.stage.invalidate();
   }
 
@@ -431,9 +453,10 @@ export class ReplayViewer {
       row.append(box, label);
       return row;
     };
-    for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦选中单位"], ["captions", "击毁报幕"]] as const) {
+    for (const [key, label] of [["pads", "脚下光斑"], ["trails", "近期轨迹"], ["shots", "射弹与开火"], ["focus", "聚焦并跟随选中单位"], ["captions", "击毁报幕"]] as const) {
       panel.append(layerOption(key, label));
     }
+    panel.append(this.captionControl("sizePercent", "报幕大小"), this.captionControl("opacityPercent", "报幕不透明度"));
     const projection = html("select");
     projection.append(new Option("正交", "orthographic"), new Option("透视", "perspective"));
     projection.onchange = () => this.stage.setProjection(projection.value as Projection);
@@ -442,17 +465,28 @@ export class ReplayViewer {
     panel.append(projectionRow, percentOption("景深", 0, value => this.stage.setDepthOfField(value)));
     panel.append(layerOption("unitLabels", "游戏单位标签"), percentOption("标签不透明度", 100, value => this.badges.setOpacity(value)));
 
-    if (this.options.optionsHost) {
-      this.options.optionsHost.append(panel);
-      this.disposers.push(() => panel.remove());
-      return;
-    }
     const menu = html("details", "rv-menu");
     const toggle = html("summary");
     toggle.setAttribute("aria-label", "选项");
     toggle.title = "选项";
-    panel.prepend(html("strong", "", "选项"));
-    menu.append(toggle, panel);
+    let menuPanel = panel;
+    if (this.options.optionsHost) {
+      this.options.optionsHost.append(panel);
+      this.disposers.push(() => panel.remove());
+      menuPanel = html("div", "rv-options");
+      menu.classList.add("rv-return-menu");
+    }
+    this.trailAction.type = "button";
+    this.trailAction.onclick = () => {
+      menu.open = false;
+      if (this.trailContainer) this.closeTrailMap();
+      else void this.openTrailMap();
+      if (menu.getClientRects().length) toggle.focus({ preventScroll: true });
+      else this.el.scene.focus({ preventScroll: true });
+    };
+    menuPanel.prepend(html("strong", "", "选项"));
+    menuPanel.append(this.trailAction);
+    menu.append(toggle, menuPanel);
     this.el.scene.append(menu);
     const outside = (e: PointerEvent) => { if (menu.open && !menu.contains(e.target as Node)) menu.open = false; };
     document.addEventListener("pointerdown", outside);
@@ -460,6 +494,65 @@ export class ReplayViewer {
     menu.onkeydown = e => {
       if (e.key === "Escape" && menu.open) { e.preventDefault(); menu.open = false; toggle.focus(); }
     };
+  }
+
+  private captionControl(setting: "sizePercent" | "opacityPercent", title: string) {
+    const key = "bax.replay.caption." + setting;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved !== null && /^\d{1,3}$/.test(saved) && Number(saved) <= 100) this.feed[setting] = Number(saved);
+    } catch { /* Storage may be unavailable. */ }
+    const row = percentOption(title, this.feed[setting], fraction => {
+      this.feed[setting] = Math.round(fraction * 100);
+      this.stage.invalidate();
+    });
+    row.addEventListener("change", () => {
+      try { localStorage.setItem(key, String(this.feed[setting])); } catch { /* 仅在本次生效。 */ }
+    });
+    return row;
+  }
+
+  trailColors() {
+    return { teams: this.options.palette?.teams ?? this.theme.objective,
+      styles: this.options.palette?.teamColorsOnly ? undefined : this.styles };
+  }
+
+  async openTrailMap() {
+    if (!this.match || this.trailContainer) return;
+    const holder = html("div", "rv-trail-container");
+    const save = this.el.exportButton;
+    this.trailContainer = holder;
+    this.el.scene.append(holder);
+    this.resumeAfterTrails = this.playing;
+    this.setPlaying(false);
+    this.root.classList.remove("rv-ui-hidden");
+    this.root.classList.add("rv-trail-mode");
+    this.trailAction.textContent = "返回回放";
+    save.textContent = "导出轨迹图 PNG";
+    save.disabled = true;
+    try {
+      const { mountTrailMap } = await import("./trail-map");
+      if (this.trailContainer !== holder) return;
+      this.trailMap = mountTrailMap(this, this.theme, holder, save, this.options.trailFilePrefix ?? "BAX");
+    } catch {
+      if (this.trailContainer !== holder) return;
+      this.closeTrailMap();
+      this.setStatus("轨迹图载入失败，请重新打开预览。");
+    }
+  }
+
+  private closeTrailMap(resume = true) {
+    if (!this.trailContainer) return;
+    this.trailMap?.dispose();
+    this.trailMap = null;
+    this.trailContainer.remove();
+    this.trailContainer = null;
+    this.trailAction.textContent = "预览轨迹图";
+    this.trailAction.closest("details")?.removeAttribute("open");
+    this.root.classList.remove("rv-trail-mode");
+    this.el.exportButton.textContent = "导出视频";
+    this.el.exportButton.disabled = false;
+    this.setPlaying(resume && this.resumeAfterTrails);
   }
 
   setTheme(theme: ReplayTheme) {
@@ -471,7 +564,7 @@ export class ReplayViewer {
     const previous = this.options.palette;
     this.options.palette = palette;
     if (!this.match) return;
-    if (previous?.teams.alpha === palette.teams.alpha && previous.teams.bravo === palette.teams.bravo) {
+    if (previous?.teams.alpha === palette.teams.alpha && previous.teams.bravo === palette.teams.bravo && previous.teamColorsOnly === palette.teamColorsOnly) {
       const styles = palette.stylesFor(this.match.scene.players);
       if (styles.size === this.styles.size && [...styles].every(([id, style]) => {
         const old = this.styles.get(id);
@@ -502,6 +595,7 @@ export class ReplayViewer {
     this.terrain?.setTheme(theme);
     this.root.style.setProperty("--rv-bg", theme.background);
     this.updateFollowReadout();
+    this.trailMap?.refreshColors(theme);
     this.buildLegend();
     this.buildPins();
     this.stage.invalidate();
@@ -556,11 +650,7 @@ export class ReplayViewer {
       node.title = title;
       pins.append(node);
     };
-    // 每次击毁一根细线，颜色为被击毁单位的玩家色；线密的地方就是交火最激烈的时段
-    for (const [at, , victim] of scene.deaths) {
-      const u = scene.byId.get(victim);
-      if (u) pin(at, this.styles.get(u.player)?.color ?? this.theme.players.neutral, `${clock(at)} ${u.name}`, "rv-death");
-    }
+    addDeathBars(pins, scene, this.styles, at => this.seek(at));
     for (const c of scene.control) pin(c.t, this.theme.objective[this.match.zoneOwner(c.zone, c.t)], `${clock(c.t)} 目标区易手`, "rv-capture");
   }
 
@@ -678,23 +768,18 @@ export class ReplayViewer {
   }
 
   private zoomOnUnit(factor: number, x: number, y: number) {
-    if (!this.match || factor >= 1) {
+    if (!this.layers.focus || !this.match || factor >= 1) {
       this.stopFollowing();
       return false;
     }
     const now = performance.now();
     let follow = this.follow;
     // 同一位置连续滚动时，经过指针的其他单位不能抢走镜头。
-    if (!follow || Math.hypot(x - follow.wheelX, y - follow.wheelY) > 4) {
+    if (!follow || !Number.isFinite(follow.wheelX) || Math.hypot(x - follow.wheelX, y - follow.wheelY) > 4) {
       const id = this.pickUnit(x, y);
-      const unit = id === null ? undefined : this.match.scene.byId.get(id);
-      const anchor = unit && this.units.anchor(unit.id);
-      if (unit && anchor && unit.id !== follow?.id && (unit.death === null || this.t < unit.death)) {
-        follow = this.follow = {
-          id: unit.id, offset: this.stage.focus.clone().sub(anchor), start: now, wheelX: x, wheelY: y,
-          zoomStart: now, fromSpan: this.stage.span, toSpan: this.stage.span,
-        };
-        this.updateFollowReadout();
+      if (id !== null && id !== follow?.id) {
+        this.startFollowing(id, x, y);
+        follow = this.follow;
       }
     }
     if (!follow) return false;
@@ -704,6 +789,23 @@ export class ReplayViewer {
     follow.fromSpan = this.stage.span;
     follow.toSpan = Math.max(this.stage.minSpan, Math.min(this.stage.maxSpan, follow.toSpan * factor));
     this.stage.invalidate();
+    return true;
+  }
+
+  private startFollowing(id: number, x = NaN, y = NaN) {
+    const unit = this.match?.scene.byId.get(id);
+    const anchor = this.units.anchor(id);
+    if (!unit || !anchor || (unit.death !== null && this.t >= unit.death)) {
+      this.stopFollowing();
+      return false;
+    }
+    const now = performance.now();
+    this.follow = { id, offset: this.stage.focus.clone().sub(anchor), start: now, wheelX: x, wheelY: y,
+      zoomStart: now, fromSpan: this.stage.span, toSpan: this.stage.span };
+    this.units.selected = id;
+    this.updateFollowReadout();
+    this.stage.invalidate();
+    this.onChange?.();
     return true;
   }
 
@@ -740,6 +842,7 @@ export class ReplayViewer {
   }
 
   private frame(now: number) {
+    if (this.trailContainer) return;
     const match = this.match;
     if (this.playing && this.lastTick && match) {
       const from = this.t;
@@ -758,7 +861,7 @@ export class ReplayViewer {
         const remaining = easeOutRemaining(now - follow.zoomStart, ZOOM_MS);
         this.stage.span = follow.toSpan + (follow.fromSpan - follow.toSpan) * remaining;
       }
-      this.caption = this.drawAt(this.t, now / 1000);
+      this.drawAt(this.t, now / 1000);
       this.centerOnUnit(now);
       if (this.pointer) {
         const hovered = this.pickUnit(this.pointer.x, this.pointer.y);
@@ -780,12 +883,11 @@ export class ReplayViewer {
     this.projectiles.begin(wpp);
     this.effects.begin(wpp);
     this.terrain?.frame(wpp);
-    const caption = this.match?.draw(time, wpp, this.theme, this.layers) ?? "";
+    this.match?.draw(time, wpp, this.theme, { ...this.layers, focus: this.follow !== null });
     this.units.end();
     this.trails.end();
     this.projectiles.end();
     this.effects.end();
-    return caption;
   }
 
   private openExport() {
@@ -807,11 +909,11 @@ export class ReplayViewer {
   }
 
   private captureVideo(view: VideoSize, size: VideoSize): VideoCapture {
+    const captionsCanvas = document.createElement("canvas");
     const stage = this.stage, focus = stage.focus.clone();
     const followId = this.follow?.id;
     const unit = followId === undefined ? undefined : this.match?.scene.byId.get(followId);
     const hovered = this.units.hovered;
-    const captionStyle = getComputedStyle(this.el.caption);
     const restore = () => {
       stage.focus.copy(focus);
       this.units.hovered = hovered;
@@ -832,7 +934,7 @@ export class ReplayViewer {
     return {
       end: restore,
       draw: (ctx, time, captions, animationTime) => {
-        const caption = this.drawAt(time, time);
+        this.drawAt(time, time);
         if (unit && (unit.death === null || time < unit.death)) {
           const anchor = this.units.anchor(unit.id);
           if (anchor) { stage.focus.copy(anchor); stage.updateCamera(); }
@@ -859,7 +961,15 @@ export class ReplayViewer {
         ctx.fillStyle = "#f1f4f5";
         ctx.font = "600 15px sans-serif";
         ctx.fillText(this.el.title.textContent + "  ·  " + clock(time), 16, 25, w - 32);
-        if (captions && caption) drawKillCaption(ctx, caption, captionStyle, w, h);
+        if (captions && this.match) {
+          const feed = this.feed.layout(this.match.scene, time, w, h);
+          if (feed.rows.length) {
+            this.feed.render(captionsCanvas, feed, time, scale, this.styles, this.theme, this.reducedMotion.matches);
+            ctx.shadowColor = "transparent";
+            ctx.globalAlpha *= this.feed.opacityPercent / 100;
+            ctx.drawImage(captionsCanvas, w - 18 - feed.width, h - 16 - feed.height, feed.width, feed.height);
+          }
+        }
         ctx.restore();
       },
     };
@@ -918,6 +1028,7 @@ export class ReplayViewer {
       this.badges.hide();
       return;
     }
+    this.drawKillFeed();
     const screen = { x: 0, y: 0 };
     const reserved = this.reservedRects();
     const badgeObstacles = [...reserved];
@@ -949,9 +1060,23 @@ export class ReplayViewer {
         hover.style.transform = `translate(${x}px, ${y}px)`;
       }
     }
-    const cap = this.el.caption;
-    cap.hidden = !this.layers.captions || !this.caption;
-    cap.textContent = cap.hidden ? "" : this.caption;
+  }
+
+  private drawKillFeed() {
+    const canvas = this.el.caption;
+    const scene = this.match?.scene;
+    if (!this.layers.captions || !scene) { canvas.hidden = true; return; }
+    const layout = this.feed.layout(scene, this.t, this.stage.width, this.stage.height);
+    const { rows, width, height } = layout;
+    canvas.hidden = !rows.length;
+    if (!rows.length) return;
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    canvas.style.opacity = String(this.feed.opacityPercent / 100);
+    this.feed.render(canvas, layout, this.t, this.stage.pixelRatio.value, this.styles, this.theme, this.reducedMotion.matches);
+    const description = rows.map(({ at, killer, victim }) =>
+      `${clock(at)} ${killer?.name ?? "未知单位"}（${killer?.cost ?? "—"} Pts）击毁 ${victim.name}（${victim.cost ?? "—"} Pts）`).join("；");
+    if (canvas.getAttribute("aria-label") !== description) canvas.setAttribute("aria-label", description);
   }
 
   // ---------------------------------------------------------------- 选中单位
@@ -959,6 +1084,10 @@ export class ReplayViewer {
   get selected() { return this.units.selected; }
 
   select(id: number | null) {
+    if (this.layers.focus) {
+      if (id !== null && this.startFollowing(id)) return;
+      this.stopFollowing();
+    }
     this.units.selected = id;
     this.stage.invalidate();
     this.onChange?.();
@@ -984,6 +1113,7 @@ export class ReplayViewer {
   // ---------------------------------------------------------------- 释放
 
   dispose() {
+    this.closeTrailMap(false);
     this.closeExport?.();
     this.audio.dispose();
     this.loadToken++;

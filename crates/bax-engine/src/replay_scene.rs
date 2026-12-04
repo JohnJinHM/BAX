@@ -79,6 +79,8 @@ pub struct SceneUnit {
     pub unit: i64,
     pub kind: UnitClass,
     pub name: String,
+    pub cost: Option<i64>,
+    pub thumbnail: Option<String>,
     /// 徒步单位（单位表 Type 为 2）：可以搭车、进楼。
     pub foot: bool,
     /// 单位表的 Type（2 徒步、4 车辆、8 旋翼、16 固定翼、32 舰船）；表里查不到时为空。
@@ -452,6 +454,7 @@ struct PlayerStatistic {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct UnitStatistic {
+    cost: Option<serde_json::Value>,
     spawn_time: Option<f64>,
 }
 
@@ -465,6 +468,7 @@ struct Instance {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct UnitInfo {
+    cost: Option<serde_json::Value>,
     unit_id: i64,
     #[serde(default)]
     options: Vec<i64>,
@@ -830,12 +834,21 @@ fn assemble(
         match e.kind {
             EntityKind::Unit { unit, info, status } => {
                 let row = units_table.get(&unit);
-                let options = info
-                    .and_then(|i| details.unit_infos.get(i))
-                    .map_or(&[][..], |i| &i.options[..]);
+                let info = info.and_then(|i| details.unit_infos.get(i));
+                let options = info.map_or(&[][..], |i| &i.options[..]);
+                let record = stats
+                    .data
+                    .get(&e.player.to_string())
+                    .and_then(|p| p.unit_data.get(&e.id.to_string()));
+                let cost = bax_core::loadout::recorded_cost(record.and_then(|u| u.cost.as_ref()))
+                    .or_else(|| {
+                        bax_core::loadout::recorded_cost(info.and_then(|u| u.cost.as_ref()))
+                    });
+                let appearance = crate::variants::resolve(unit, options);
                 // 游戏的名称表里有的名字带尾随空格
-                let name = crate::variants::resolve(unit, options)
-                    .map(|v| v.name)
+                let name = appearance
+                    .as_ref()
+                    .map(|v| v.name.clone())
                     .or_else(|| row.map(|r| r.name.clone()))
                     .map(|n| n.trim().to_owned())
                     .filter(|n| !n.is_empty())
@@ -847,6 +860,8 @@ fn assemble(
                         unit,
                         kind: UnitClass::of(row.map(|r| r.category), row.map(|r| r.role)),
                         name,
+                        cost,
+                        thumbnail: appearance.and_then(|v| v.thumbnail),
                         foot: row.is_some_and(|r| r.unit_type == 2),
                         unit_type: row.map(|r| r.unit_type),
                         role: row.map(|r| r.role),

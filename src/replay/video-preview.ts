@@ -8,37 +8,6 @@ export interface VideoCapture {
   end(): void;
 }
 
-/** 在视频的逻辑视口内绘制与回放界面相同的底板、色条和报幕。 */
-export function drawKillCaption(ctx: CanvasRenderingContext2D, text: string, style: CSSStyleDeclaration, w: number, h: number) {
-  const accent = parseFloat(style.borderLeftWidth);
-  const padX = parseFloat(style.paddingLeft), padY = parseFloat(style.paddingTop);
-  const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4;
-  const maxWidth = w - 32 - 2 * padX - accent;
-  if (maxWidth <= 0) return;
-  ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  if (ctx.measureText(text).width > maxWidth) {
-    const chars = Array.from(text);
-    let low = 0, high = chars.length;
-    while (low < high) {
-      const mid = Math.ceil((low + high) / 2);
-      if (ctx.measureText(chars.slice(0, mid).join("") + "…").width <= maxWidth) low = mid;
-      else high = mid - 1;
-    }
-    text = chars.slice(0, low).join("") + "…";
-  }
-  const width = Math.ceil(ctx.measureText(text).width) + 2 * padX + accent;
-  const height = line + 2 * padY, left = (w - width) / 2, top = h - 16 - height;
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = style.backgroundColor;
-  ctx.fillRect(left, top, width, height);
-  ctx.fillStyle = style.borderLeftColor;
-  ctx.fillRect(left, top, accent, height);
-  ctx.fillStyle = style.color;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, left + accent + padX, top + height / 2);
-}
-
 /** 预览与编码共用同一绘帧入口。暂停后立刻归还场景画布，保留最后一帧供比较。 */
 export function mountVideoPreview(host: HTMLFieldSetElement, capture: (size: VideoSize) => VideoCapture) {
   const canvas = host.querySelector("canvas")!;

@@ -1,3 +1,4 @@
+import { activeKills } from "../replay/kill-feed";
 // 回放视觉预览（dev/replay.html）：用虚构对局检查主题、单位模型、轨迹与战斗反馈，以及大量单位时的开销；
 // “实际对局”场景读取 .local 里导出的一场真实对局（replay-match.ts），检查林地、驻守、搭载和射弹的表现。
 // 只在开发服务器里使用，不进发布包。渲染器本身在 src/replay，以后由主窗口包成组件使用。
@@ -402,7 +403,11 @@ function draw() {
   projectiles.begin(wpp);
   effects.begin(wpp);
   terrain.frame(wpp);
-  if (isMatch()) caption = match!.draw(t, wpp, theme, opts);
+  if (isMatch()) {
+    match!.draw(t, wpp, theme, opts);
+    const row = activeKills(match!.scene, t, 1)[0];
+    caption = row ? `${clock(row.at)}　${row.killer?.name ?? "未知单位"} 击毁 ${row.victim.name}` : "";
+  }
   else drawDemo(wpp);
   units.end();
   trails.end();

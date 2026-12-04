@@ -42,5 +42,5 @@ export function reportPalette(roster: Roster, selfId: number | null, referenceTe
     }
     return styles;
   }
-  return { teams, stylesFor };
+  return { teams, stylesFor, teamColorsOnly: custom === null };
 }

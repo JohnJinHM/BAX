@@ -27,7 +27,6 @@ export interface MatchOptions { trails: boolean; shots: boolean; bullets: boolea
 
 /** 开火记录里最长的飞行时间加落点圈：更早的开火不必再看。 */
 const SHOT_WINDOW = 60 + IMPACT_SECONDS;
-const CAPTION_SECONDS = 3.5;
 
 export const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -172,18 +171,15 @@ export class MatchPlayback {
       this.drawShots(t, wpp, theme, opts.bullets);
     }
 
-    // 击毁扩散圈与字幕
-    let caption = "";
-    for (let i = lowerBound(this.scene.deaths, t - Math.max(PULSE_SECONDS, CAPTION_SECONDS), d => d[0]); i < this.scene.deaths.length; i++) {
-      const [at, killer, victim] = this.scene.deaths[i];
+    // 击毁扩散圈
+    for (let i = lowerBound(this.scene.deaths, t - PULSE_SECONDS, d => d[0]); i < this.scene.deaths.length; i++) {
+      const [at, , victim] = this.scene.deaths[i];
       if (at > t) break;
       const v = this.scene.byId.get(victim);
       if (v && t - at < PULSE_SECONDS && this.position(v, at, pos)) effects.pulse(pos, t - at);
-      if (v) caption = `${clock(at)}　${killer && this.scene.byId.has(killer) ? `${this.label(killer)} 击毁 ${this.label(victim)}` : `${this.label(victim)} 被击毁`}`;
     }
 
     for (const z of this.scene.zones) zones.setOwner(z.uid, this.zoneOwner(z.uid, t));
-    return caption;
   }
 
   private drawMissiles(t: number, wpp: number, theme: ReplayTheme) {

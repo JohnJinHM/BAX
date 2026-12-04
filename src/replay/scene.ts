@@ -23,7 +23,7 @@ export interface SceneFile {
   winner: "alpha" | "bravo" | null;
   players: { id: number; name: string; team: "alpha" | "bravo" }[];
   units: {
-    id: number; player: number; unit: number; kind: UnitClass; name: string; foot?: boolean;
+    id: number; player: number; unit: number; kind: UnitClass; name: string; foot?: boolean; cost?: number | null; thumbnail?: string | null;
     /** 单位表的 Type（2 徒步、4 车辆、8 旋翼、16 固定翼、32 舰船）与 Role；单位表里查不到时为空。 */
     type?: number | null; role?: number | null;
     status?: UnitStatusTrack;
@@ -55,6 +55,8 @@ export interface SceneUnit {
   unit: number;
   kind: UnitClass;
   name: string;
+  cost: number | null;
+  thumbnail: string | null;
   /** 徒步单位（步兵、徒步侦察）：可以搭车、进楼。 */
   foot: boolean;
   /** 单位表的 Type 与 Role。 */
@@ -116,7 +118,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
     const { track, breaks } = smoothTrack(u.track, maxSpeedOf(type));
     const role = u.role ?? -1;
     return {
-      id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, foot: !!u.foot,
+      id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, cost: u.cost ?? null, thumbnail: u.thumbnail ?? null, foot: !!u.foot,
       type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role),
       born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks, status: u.status, options: u.options,
     } satisfies SceneUnit;

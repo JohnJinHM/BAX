@@ -2,7 +2,7 @@
 import type { UnitClass } from "./UnitClass";
 import type { UnitStatusTrack } from "./UnitStatusTrack";
 
-export type SceneUnit = { id: number, player: number, unit: number, kind: UnitClass, name: string, 
+export type SceneUnit = { id: number, player: number, unit: number, kind: UnitClass, name: string, cost: number | null, thumbnail: string | null, 
 /**
  * 徒步单位（单位表 Type 为 2）：可以搭车、进楼。
  */

@@ -257,9 +257,9 @@ fn archive(path: &Path, id: MatchId) {
         "Id": id, "ClientVersion": "test-1", "Duration": 120.0, "WinnerTeam": 1,
         "Details": {
             "FightStatistic": {"StartTime": START, "TotalObjectiveZonesCount": 5, "Data": {
-                "11": {"UnitData": {"20": {"SpawnTime": START + 10}, "21": {"SpawnTime": START + 10}}},
+                "11": {"UnitData": {"20": {"SpawnTime": START + 10, "Cost": "0"}, "21": {"SpawnTime": START + 10}}},
                 "12": {"UnitData": {"30": {"SpawnTime": START + 12}}}}},
-            "UnitInfos": [{"UnitId": 3, "Options": [471]}, {"UnitId": 60}, {"UnitId": 9}],
+            "UnitInfos": [{"UnitId": 3, "Options": [471], "Cost": 90}, {"UnitId": 60, "Cost": 45}, {"UnitId": 9}],
             "Units": {"20": {"ClientId": 11, "InfoIndex": 0}, "21": {"ClientId": 11, "InfoIndex": 1},
                       "30": {"ClientId": 12, "InfoIndex": 2}},
             "UnitDeaths": [{"Time": START + 70, "KillerNetId": 30, "VictimNetId": 20},
@@ -350,6 +350,11 @@ fn units_take_names_classes_and_compacted_tracks() {
     let s = scene();
     assert_eq!(s.units.len(), 3, "未知类型的实体不进场景");
     let bmp = &s.units[0];
+    assert_eq!(
+        [bmp.cost, s.units[1].cost, s.units[2].cost],
+        [Some(0), Some(45), None]
+    );
+    assert_eq!(bmp.thumbnail.as_deref(), Some("RU_BMP3_EPOKHA-Label.webp"));
     assert_eq!(bmp.name, "BMP-3M Epokha", "按改型选项取名");
     assert_eq!(bmp.kind, UnitClass::Ifv);
     assert_eq!(
