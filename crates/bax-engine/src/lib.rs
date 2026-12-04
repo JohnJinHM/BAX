@@ -43,6 +43,7 @@ mod snapshot;
 mod spec_worker;
 mod specs;
 mod strength;
+mod strength_worker;
 mod unit_preferences;
 
 pub use bax_batrace::model::{PlayerSearchHit, PlayerSearchResponse};

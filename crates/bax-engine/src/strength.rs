@@ -3,7 +3,7 @@
 //! 三层数据，全部来自本地已归档的资料，开局前就能算：
 //!
 //! 1. 生涯统计（每小时击毁、击毁/损失比、胜率、排位场数）作起点，相当于先垫 [`PRIOR_MATCHES`] 场；
-//! 2. 最近的有效排位 5v5 战报里，相对同场十人的表现；查询过的玩家再加上比赛摘要里的同一项；
+//! 2. 最近的有效排位 5v5 战报里，相对同场十人的表现；名单上和查询过的玩家再加上比赛摘要里的同一项；
 //! 3. 战报里的出兵构成，用来判定打法并抵消支援打法天然的数据优势。
 //!
 //! 评级不使用 ELO：它回答“在自己那一档的对局里打得怎么样”，与名单上的 ELO 并排阅读。
@@ -17,8 +17,9 @@ use bax_batrace::model::{
     MatchInfo, MatchReportResponse, MatchSummary, PlayerInfoResponse, PlayerMatchesResponse,
     PlayerStats,
 };
+use bax_batrace::{ApiError, BatraceClient};
 use bax_core::report::UnitKind;
-use bax_core::{MatchId, PlayerId, Team};
+use bax_core::{MatchId, PlayerId, Team, Timestamp};
 use bax_store::{Store, StoreError};
 use serde::Serialize;
 
@@ -42,6 +43,14 @@ const MATCH_CLIP: f64 = 0.6;
 const CACHE_LIMIT: usize = 8192;
 /// 留着比赛摘要的玩家数上限，超过后整体清空。
 const FEED_LIMIT: usize = 512;
+/// 评级希望每名玩家至少有这么多场比赛；摘要第一页不够时再取一页。
+pub(crate) const WANTED_MATCHES: usize = 20;
+/// 比赛摘要接口一页至多给这么多场。
+const FEED_PAGE: u32 = 50;
+/// 接口只列最近 100 场，所以至多两页。
+const FEED_PAGES: u32 = 2;
+/// 同一名玩家两页之间的间隔。
+const FEED_PAUSE: std::time::Duration = std::time::Duration::from_millis(450);
 
 /// 打法类型，按出兵价值里支援类单位的占比划分。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -89,8 +98,8 @@ type Feed = Arc<Vec<(MatchId, f64)>>;
 #[derive(Debug, Default)]
 pub(crate) struct Cache {
     matches: Mutex<HashMap<MatchId, Arc<MatchScore>>>,
-    /// 查询玩家时取回的比赛摘要：这名玩家的逐场表现分，新的在前。只留在内存里，重启后重新查询。
-    feeds: Mutex<HashMap<PlayerId, Feed>>,
+    /// 取回的比赛摘要：取回的时刻，和这名玩家的逐场表现分（新的在前）。只留在内存里，重启后重新取。
+    feeds: Mutex<HashMap<PlayerId, (Timestamp, Feed)>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -191,15 +200,24 @@ impl Cache {
     }
 
     fn feed(&self, player: PlayerId) -> Option<Feed> {
-        self.feeds.lock().ok()?.get(&player).cloned()
+        self.feeds
+            .lock()
+            .ok()?
+            .get(&player)
+            .map(|(_, feed)| Arc::clone(feed))
     }
 
-    pub(crate) fn set_feed(&self, player: PlayerId, feed: Vec<(MatchId, f64)>) {
+    /// 这名玩家的摘要是什么时候取回的。
+    pub(crate) fn feed_fetched_at(&self, player: PlayerId) -> Option<Timestamp> {
+        self.feeds.lock().ok()?.get(&player).map(|(at, _)| *at)
+    }
+
+    pub(crate) fn set_feed(&self, player: PlayerId, feed: Vec<(MatchId, f64)>, at: Timestamp) {
         if let Ok(mut map) = self.feeds.lock() {
             if map.len() >= FEED_LIMIT {
                 map.clear();
             }
-            map.insert(player, Arc::new(feed));
+            map.insert(player, (at, Arc::new(feed)));
         }
     }
 }
@@ -273,6 +291,41 @@ fn match_score(info: &MatchInfo, catalog: &HashMap<i64, UnitKind>) -> MatchScore
         .map(|((id, player), performance)| (*id, (performance, support_share(player, catalog))))
         .collect();
     MatchScore { players }
+}
+
+/// 取一名玩家的比赛摘要，算出逐场表现分（新的在前）。
+///
+/// 接口一页至多 50 场，只列最近 100 场。第一页里有效的排位不到 [`WANTED_MATCHES`] 场时再取下一页。
+/// 第一页失败算失败；后面的页失败时保留已经取到的，并把错误一并交回。
+pub(crate) async fn fetch_feed(
+    client: &BatraceClient,
+    player: PlayerId,
+) -> Result<(Vec<(MatchId, f64)>, Option<ApiError>), ApiError> {
+    let mut feed = Vec::new();
+    let mut seen = HashSet::new();
+    let mut offset = 0u32;
+    for page in 0..FEED_PAGES {
+        if page > 0 {
+            tokio::time::sleep(FEED_PAUSE).await;
+        }
+        let fetched = match client.player_matches(player, offset, FEED_PAGE).await {
+            Ok(fetched) => fetched.data,
+            Err(error) if page == 0 => return Err(error),
+            Err(error) => return Ok((feed, Some(error))),
+        };
+        let listed = u32::try_from(fetched.matches.len()).unwrap_or(u32::MAX);
+        feed.extend(
+            feed_performances(player, &fetched)
+                .into_iter()
+                .filter(|(id, _)| seen.insert(*id)),
+        );
+        offset = offset.saturating_add(listed);
+        let total = fetched.total_count.unwrap_or(0);
+        if feed.len() >= WANTED_MATCHES || listed == 0 || i64::from(offset) >= total {
+            break;
+        }
+    }
+    Ok((feed, None))
 }
 
 /// 比赛摘要里这名玩家的逐场表现分，顺序同摘要（新的在前）。
@@ -770,6 +823,7 @@ mod tests {
                 (MatchId(900_002), 0.1),
                 (MatchId(900_003), 0.3),
             ],
+            Timestamp::from_millis(1),
         );
         let rating = ratings(&store, &cache, vec![player]).expect("评级")[&player].clone();
         assert_eq!((rating.matches, rating.summaries), (3, 3));
@@ -781,5 +835,108 @@ mod tests {
                 .expect("评级")
                 .is_empty()
         );
+    }
+
+    /// 一页比赛摘要的 JSON：前 `valid` 场是有效排位，其余 `short` 场时长不足。
+    fn page(first_id: u64, valid: u64, short: u64, total: i64) -> serde_json::Value {
+        let players: serde_json::Map<String, serde_json::Value> = (0..10)
+            .map(|index| {
+                (
+                    (900_100 + index).to_string(),
+                    serde_json::json!({
+                        "Id": 900_100 + index,
+                        "TeamId": i64::from(index >= 5),
+                        "OldRating": 2000.0,
+                        "NewRating": 2010.0,
+                        "DestructionScore": 3000 + 100 * index,
+                        "LossesScore": 2500,
+                        "ObjectivesCaptured": 1,
+                    }),
+                )
+            })
+            .collect();
+        let matches: Vec<_> = (0..valid + short)
+            .map(|index| {
+                serde_json::json!({
+                    "matchId": (first_id + index).to_string(),
+                    "data": {
+                        "TotalPlayTimeInSec": if index < valid { 1800 } else { 120 },
+                        "Data": players,
+                    },
+                })
+            })
+            .collect();
+        serde_json::json!({ "matches": matches, "totalCount": total })
+    }
+
+    async fn feed_server(pages: [(u32, serde_json::Value, u64); 2]) -> wiremock::MockServer {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        for (offset, body, times) in pages {
+            Mock::given(method("GET"))
+                .and(path("/api/players/matches"))
+                .and(query_param("offset", offset.to_string()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .expect(times)
+                .mount(&server)
+                .await;
+        }
+        server
+    }
+
+    fn feed_client(server: &wiremock::MockServer) -> BatraceClient {
+        BatraceClient::new(bax_batrace::ClientConfig {
+            upstream: None,
+            base_url: server.uri(),
+            ..Default::default()
+        })
+        .expect("client")
+    }
+
+    #[tokio::test]
+    async fn a_thin_first_page_is_topped_up_from_the_next_page() {
+        let server = feed_server([
+            (0, page(900_000, 5, 45, 100), 1),
+            (50, page(900_050, 30, 20, 100), 1),
+        ])
+        .await;
+        let (feed, error) = fetch_feed(&feed_client(&server), PlayerId(900_103))
+            .await
+            .expect("feed");
+        assert!(error.is_none());
+        assert_eq!(feed.len(), 35);
+        assert_eq!(feed[0].0, MatchId(900_000));
+        assert_eq!(feed[5].0, MatchId(900_050));
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn a_first_page_with_enough_matches_needs_no_second_request() {
+        let server = feed_server([
+            (0, page(900_000, WANTED_MATCHES as u64, 30, 100), 1),
+            (50, page(900_050, 30, 20, 100), 0),
+        ])
+        .await;
+        let (feed, _) = fetch_feed(&feed_client(&server), PlayerId(900_103))
+            .await
+            .expect("feed");
+        assert_eq!(feed.len(), WANTED_MATCHES);
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn a_short_history_ends_after_one_page() {
+        // 只有 7 场记录：不再问下一页。
+        let server = feed_server([
+            (0, page(900_000, 4, 3, 7), 1),
+            (7, page(900_050, 1, 0, 7), 0),
+        ])
+        .await;
+        let (feed, _) = fetch_feed(&feed_client(&server), PlayerId(900_103))
+            .await
+            .expect("feed");
+        assert_eq!(feed.len(), 4);
+        server.verify().await;
     }
 }
