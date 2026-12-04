@@ -1238,7 +1238,8 @@ header {
 .row-body.player {
   display: grid;
   grid-template-columns: 40px 38px 34px 38px minmax(0, 1fr) 12px;
-  align-items: center;
+  /* 名字下面可能还有备注、核弹和常带机型几行：数字跟名字那一行对齐，不跟整行的中线对齐 */
+  align-items: first baseline;
   gap: 4px;
   padding: 1px 2px;
   border-radius: var(--bax-radius-xs);
@@ -1251,7 +1252,7 @@ header {
 .panel.unlocked .row.player:hover .row-body, .panel.unlocked .row.player:focus-within .row-body { background: var(--bax-row-hover); }
 
 /* 数据条占前四列，沿用行的列宽；资料到达前留空，行高由昵称决定，所以扫出时行不跳动。 */
-.stats, .stats-in { display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
+.stats, .stats-in { display: grid; grid-template-columns: subgrid; align-items: baseline; min-width: 0; }
 .stats { grid-column: 1 / span 4; }
 .stats-in {
   grid-column: 1 / -1;
@@ -1341,9 +1342,10 @@ header {
   white-space: nowrap;
 }
 
-.name-line { display: flex; align-items: center; gap: 2px; }
+/* 标签多时换到下一行，不把昵称挤成两三个字；昵称本身太长才省略 */
+.name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 2px; }
 .nickname, .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nickname { flex: 0 1 auto; }
+.nickname { flex: 0 1 auto; max-width: 100%; }
 .note {
   display: block;
   color: var(--bax-warn);
