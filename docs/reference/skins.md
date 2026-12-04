@@ -40,7 +40,7 @@
 | `--bax-nav-active-edge-width` | 选中导航项标记边的宽度 | 2px |
 | `--bax-nav-width` | 导航栏宽度，乘字号倍数 | 168px |
 | `--bax-nav-fg`、`--bax-nav-muted`、`--bax-nav-surface`、`--bax-nav-border`、`--bax-nav-bad` | 导航栏里的一套文字与控件颜色：导航栏在自己的范围内把 `--bax-fg`、`--bax-muted`、`--bax-surface-2`、`--bax-border`、`--bax-bad` 换成它们，用来做深色侧板 | 同全局的那一套 |
-| `--bax-accent-text` | 强调色作文字时的颜色（“本机”标记、收藏星、悬停的名字、蛆指数默认色等）；高饱和的强调色只作填充时，给一个更深的同色相 | 同 `--bax-accent` |
+| `--bax-accent-text` | 强调色作文字时的颜色（“本机”标记、收藏星、悬停的名字、实力评级默认色等）；高饱和的强调色只作填充时，给一个更深的同色相 | 同 `--bax-accent` |
 | `--bax-masthead` | 每页顶部刊头的 `display`：页码、页名、英文代号和一道 2px 粗线 | none（不显示） |
 | `--bax-overlay-head-bg`、`--bax-overlay-head-bleed` | 悬浮窗标题行的背景，以及是否铺满到面板边缘（0 或 1） | 透明；0 |
 | `--bax-overlay-head-fg`、`--bax-overlay-head-muted`、`--bax-overlay-head-surface`、`--bax-overlay-head-good`、`--bax-overlay-head-warn`、`--bax-overlay-head-value` | 悬浮窗标题行里的一套颜色，做法同导航栏：替换 `--bax-fg`、`--bax-muted`、`--bax-surface-2`、`--bax-good`、`--bax-warn`、`--bax-overlay-value` | 同全局的那一套 |
@@ -61,7 +61,7 @@
 | `--bax-glyph`、`--bax-glyph-filter` | 出兵时间线标记里的文字与单色剪影 | 白色；把图片压成白色 |
 | `--bax-badge`、`--bax-danger`、`--bax-info` | 玩家标签的默认色、“挂”、“车” | `#f2c14e`；`#ff7575`；`#77baff` |
 | `--bax-draw`、`--bax-caution` | 平局标签、玩家档案的样本不足提示 | `#f2c14e`；`#f4a261` |
-| `--bax-tier-1` ～ `--bax-tier-5` | 蛆指数五档（神、大腿、平均、小蛆、大蛆） | 原来写死的五个颜色 |
+| `--bax-tier-1` ～ `--bax-tier-5` | 实力评级五档（A、B、C、D+、D 与 D-） | 原来写死的五个颜色 |
 | `--bax-color-scheme` | 原生下拉列表的 `color-scheme` | dark |
 | `--bax-replay-hud-bg`、`--bax-replay-hud-surface`、`--bax-replay-hud-fg`、`--bax-replay-hud-soft`、`--bax-replay-hud-border`、`--bax-replay-hud-warn` | 对局回放画面上的读数与菜单（地图名、图例、跟随、单位名、击毁报幕、右上角选项、时间轴上弹出的摧毁列表）的底板、控件、文字、线与提醒色。它们叠在深色的回放地图上，浅色皮肤要另给一组深色值，见下文[对局回放](#对局回放) | 同全局的那一套 |
 | `--bax-replay-friend`、`--bax-replay-foe`、`--bax-replay-alpha`、`--bax-replay-bravo` | 回放画面上的队伍色：单位、轨迹、目标区与读数里的名字 | 同 `--bax-friend` 等 |

@@ -6,6 +6,7 @@ import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
+import type { StrengthRating } from "../shared/bindings/StrengthRating";
 import { playerAverages, preferenceAxes } from "../shared/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
@@ -481,12 +482,19 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           return [[id, { percents, games: preferenceGames }]];
         }));
       }
-      case "maggot_scores": {
+      case "strength_ratings": {
         const { ids } = args as { ids: number[] };
-        const sample: Record<number, number> = { 101: 2.0, 102: 4.3, 201: 7.6, 202: 6.1, 204: 9.2 };
-        return params.has("maggotDemo") && reportMode === "ranked"
+        const sample: Record<number, StrengthRating> = {
+          101: { score: 88.4, grade: "A+", style: "frontline", matches: 42, summaries: 30, career: true, smurf: false },
+          102: { score: 66.1, grade: "B+", style: "mixed", matches: 17, summaries: 0, career: true, smurf: false },
+          201: { score: 73.0, grade: "A-", style: null, matches: 0, summaries: 0, career: true, smurf: true },
+          202: { score: 47.5, grade: "C", style: "support", matches: 9, summaries: 0, career: true, smurf: false },
+          204: { score: 24.9, grade: "D", style: "support", matches: 5, summaries: 0, career: false, smurf: false },
+        };
+        return params.has("ratingDemo") && reportMode === "ranked"
           ? Object.fromEntries(ids.filter(id => id in sample).map(id => [id, sample[id]])) : {};
       }
+      case "lookup_strength": return null;
       case "player_fights": {
         const id = Number((args as { id: number }).id);
         const at = localStorage.getItem(`bax.dev.fightQuery.${id}`);

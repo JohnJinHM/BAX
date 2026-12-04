@@ -26,11 +26,10 @@ import MatchTag from "../shared/MatchTag.vue";
 import SupplyAnalysis from "./SupplyAnalysis.vue";
 import SortieExplorer from "./SortieExplorer.vue";
 import { openPlayer } from "./navigation";
-import MaggotRating from "../shared/MaggotRating.vue";
+import StrengthRating from "../shared/StrengthRating.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
 import { shown } from "../shared/player-display";
-import { useMaggotRatings } from "../shared/useMaggotRatings";
 import { matchModeNames } from "../shared/match-presentation";
 import ReplayUnitList from "./ReplayUnitList.vue";
 // 回放查看器带着 three.js，打开有回放的比赛时才加载
@@ -44,7 +43,7 @@ const snapshot = useSnapshot();
 const view = ref<MatchReportView | null>(null);
 const preferences = usePlayerValues(() => shown(snapshot.value, "history", "unitPreference")
   ? view.value?.analysis?.players.map(p => p.id) ?? [] : [], commands.unitPreferences);
-const maggotRatings = useMaggotRatings(() => shown(snapshot.value, "history", "rating") ? view.value?.analysis?.players.map(p => p.id) ?? [] : []);
+const strengthRatings = usePlayerValues(() => shown(snapshot.value, "history", "rating") ? view.value?.analysis?.players.map(p => p.id) ?? [] : [], commands.strengthRatings);
 const loading = ref(false);
 const failure = ref<string | null>(null);
 const expanded = ref<number | null>(null);
@@ -474,7 +473,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                 <span class="swatch" :style="{ background: playerColor(p.id) }" />
                 <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                 <UnitPreferenceBadge :preference="preferences[p.id]" />
-                <MaggotRating :rating="maggotRatings[p.id]" />
+                <StrengthRating :rating="strengthRatings[p.id]" />
                 <span v-if="p.deserter" class="flag" title="游戏记录的离场">离场</span>
               </td>
               <td class="num">

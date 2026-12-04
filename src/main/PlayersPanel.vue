@@ -13,9 +13,8 @@ import { useNow } from "../shared/useNow";
 import { openPlayer, playerSource, selectedPlayer, setPlayerSource } from "./navigation";
 import BatracePlayerSearch from "./BatracePlayerSearch.vue";
 import PlayerDetailView from "./PlayerDetailView.vue";
-import MaggotRating from "../shared/MaggotRating.vue";
+import StrengthRating from "../shared/StrengthRating.vue";
 import { shown } from "../shared/player-display";
-import { useMaggotRatings } from "../shared/useMaggotRatings";
 
 const now = useNow(60_000);
 const query = ref("");
@@ -31,13 +30,13 @@ const preferences = usePlayerValues(() => [
   ...(shown(snapshot.value, "sidebar", "unitPreference") && playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
   ...(shown(snapshot.value, "profile", "unitPreference") && selectedPlayer.value != null ? [selectedPlayer.value] : []),
 ], commands.unitPreferences);
-const maggotRatings = useMaggotRatings(() => [
+const profileRevision = ref(0);
+const strengthRatings = usePlayerValues(() => [
   ...(shown(snapshot.value, "sidebar", "rating") && playerSource.value === "local" ? hits.value.map(hit => hit.id) : []),
   ...(!shown(snapshot.value, "profile", "rating") || selectedPlayer.value == null ? [] : [selectedPlayer.value]),
-]);
+], commands.strengthRatings, () => profileRevision.value);
 const failure = ref<string | null>(null);
 const selectedHit = ref<PlayerSearchHit | null>(null);
-const profileRevision = ref(0);
 const emptyArchive = computed(() => !busy.value && !failure.value && !hits.value.length && !query.value.trim() && filter.value === "all");
 let timer: number | undefined;
 let latest = 0;
@@ -148,7 +147,7 @@ function title(hit: PlayerHit): string {
               <span class="name" :title="title(hit)">{{ title(hit) }}</span>
               <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
               <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
-              <MaggotRating v-if="shown(snapshot, 'sidebar', 'rating')" :rating="maggotRatings[hit.id]" />
+              <StrengthRating v-if="shown(snapshot, 'sidebar', 'rating')" :rating="strengthRatings[hit.id]" />
               <span class="elo num">{{ rating(hit.rating) }}</span>
             </div>
             <div class="row-sub hint">
@@ -170,7 +169,7 @@ function title(hit: PlayerHit): string {
     </section>
     <PlayerDetailView v-if="selectedPlayer != null" :id="selectedPlayer"
       :preference="shown(snapshot, 'profile', 'unitPreference') ? preferences[selectedPlayer] : undefined"
-      :maggot-rating="shown(snapshot, 'profile', 'rating') ? maggotRatings[selectedPlayer] : undefined"
+      :strength-rating="shown(snapshot, 'profile', 'rating') ? strengthRatings[selectedPlayer] : undefined"
       :search-hit="selectedHit?.id === selectedPlayer ? selectedHit : null" @profile-saved="reloadList" />
     <section v-else-if="playerSource === 'local' && emptyArchive" class="card">
       <h2>还没有玩家档案</h2>

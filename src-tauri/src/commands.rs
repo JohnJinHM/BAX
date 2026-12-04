@@ -77,15 +77,27 @@ pub async fn unit_preferences(
 }
 
 #[tauri::command]
-pub async fn maggot_scores(
+pub async fn lookup_strength(
     state: State<'_, AppState>,
-    ids: Vec<PlayerId>,
-) -> Result<BTreeMap<PlayerId, f64>, String> {
+    id: PlayerId,
+) -> Result<Option<bax_engine::StrengthRating>, String> {
     state
         .engine
-        .maggot_scores(ids)
+        .lookup_strength(id)
         .await
-        .map_err(rejected("maggot_scores"))
+        .map_err(rejected("lookup_strength"))
+}
+
+#[tauri::command]
+pub async fn strength_ratings(
+    state: State<'_, AppState>,
+    ids: Vec<PlayerId>,
+) -> Result<BTreeMap<PlayerId, bax_engine::StrengthRating>, String> {
+    state
+        .engine
+        .strength_ratings(ids)
+        .await
+        .map_err(rejected("strength_ratings"))
 }
 
 #[tauri::command]

@@ -29,7 +29,6 @@ pub mod history;
 mod label_worker;
 mod labels;
 mod logthread;
-mod maggot;
 mod match_files;
 mod match_mode;
 mod player;
@@ -42,6 +41,7 @@ mod session;
 mod snapshot;
 mod spec_worker;
 mod specs;
+mod strength;
 mod unit_preferences;
 
 pub use bax_batrace::model::{PlayerSearchHit, PlayerSearchResponse};
@@ -65,6 +65,7 @@ pub use snapshot::{
     AlertView, ApiErrorView, ApiStatus, ArchiveStatus, FetchState, LogStatus, MatchView,
     NameStatus, PlayerView, ReminderView, Snapshot, TeamSummary,
 };
+pub use strength::{PlayStyle, StrengthRating};
 pub use unit_preferences::{UnitPreference, preferences as cached_unit_preferences};
 
 mod variants;

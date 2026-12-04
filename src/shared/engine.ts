@@ -17,6 +17,7 @@ import type { PlayerSearchHit } from "./bindings/PlayerSearchHit";
 import type { ReminderRule } from "./bindings/ReminderRule";
 import type { JsonValue } from "./bindings/serde_json/JsonValue";
 import type { Snapshot } from "./bindings/Snapshot";
+import type { StrengthRating } from "./bindings/StrengthRating";
 
 const SNAPSHOT_EVENT = "bax://snapshot";
 const APP_STATUS_EVENT = "bax://app";
@@ -135,7 +136,9 @@ export const commands = {
     invoke<void>("report_ui_error", { kind, message, stack }),
   /** 长期库里没有这名玩家时为 null。 */
   playerFights: (id: number) => invoke<import("./bindings/PlayerFightArchive").PlayerFightArchive>("player_fights", { id }),
-  maggotScores: (ids: number[]) => invoke<Partial<Record<number, number>>>("maggot_scores", { ids }),
+  strengthRatings: (ids: number[]) => invoke<Partial<Record<number, StrengthRating>>>("strength_ratings", { ids }),
+  /** 取这名玩家的比赛摘要并重算评级；之后 strengthRatings 的结果也包含这些摘要。 */
+  lookupStrength: (id: number) => invoke<StrengthRating | null>("lookup_strength", { id }),
   unitPreferences: (ids: number[]) => invoke<Partial<Record<number, import("./bindings/UnitPreference").UnitPreference>>>("unit_preferences", { ids }),
   syncPlayerFights: (id: number, limit: number) => invoke<string>("sync_player_fights", { id, limit }),
   stopPlayerFights: (id: number) => invoke<void>("stop_player_fights", { id }),
