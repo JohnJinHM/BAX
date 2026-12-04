@@ -285,24 +285,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shared_latest_match_is_fetched_once_and_archived() {
+    async fn shared_latest_match_is_fetched_once_from_stb_and_archived() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/api/match"))
+            .and(path("/fights/fight_900100.json"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "matchInfo":{"StartTime":1000,"Data":{"102":{"Id":102}}}
+                "StartTime":1000,"Data":{"102":{"Id":102}}
             })))
             .expect(1)
             .mount(&server)
             .await;
-        let client = BatraceClient::new(bax_batrace::ClientConfig {
-            upstream: None,
+        Mock::given(path("/api/match"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let mut config = bax_batrace::ClientConfig {
             base_url: server.uri(),
             ..Default::default()
-        })
-        .expect("client");
+        };
+        let upstream = config.upstream.as_mut().expect("STB enabled by default");
+        upstream.reports_url = server.uri();
+        upstream.api_url = server.uri();
+        let client = BatraceClient::new(config).expect("client");
         let mut s = snapshot();
         for p in &mut s.current.as_mut().expect("match").players {
             p.profile.as_mut().expect("profile").recent_matches = vec![MatchId(900100)];
