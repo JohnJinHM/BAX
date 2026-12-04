@@ -20,8 +20,7 @@ function iconIndex(unit: SceneUnit) {
   return row[0];
 }
 const componentSprites = ["LabelIcon_AimShoot", "LabelIcon_AmmoLoad", "LabelIcon_Optics", "LabelIcon_Mobility"];
-const supplySprites = ["Label_BG", "Label_Border", "Label_SupplyIcon"];
-const allSprites = [...supplySprites, "Label_HP_Bg", "Label_HP_Outline", "Label_HP_Progress", "Label_StressGlow", ...componentSprites, "units"];
+const allSprites = ["Label_BG", "Label_Border", "Label_SupplyIcon", "Label_HP_Bg", "Label_HP_Outline", "Label_HP_Progress", "Label_StressGlow", ...componentSprites, "units"];
 const damageColors = [undefined, "#ffc04d", "#ff5551"];
 const stressColors = ["", "#ffd170", "#ff605f"];
 const labelScale = 0.9;
@@ -35,7 +34,7 @@ interface Badge extends LabelRect {
 }
 interface LabelFrame {
   stage: ReplayStage; units: UnitLayer; supplies: SupplyLayer; scene: ReplayScene;
-  showUnits: boolean; time: number; animationTime: number; styles: Map<number, PlayerStyle>;
+  time: number; animationTime: number; styles: Map<number, PlayerStyle>;
 }
 
 function intersects(a: LabelRect, b: LabelRect) {
@@ -69,8 +68,8 @@ export class UnitLabels {
     this.invalidate();
   }
 
-  private load(names: string[]) {
-    for (const name of names) {
+  private load() {
+    for (const name of allSprites) {
       if (this.requested.has(name)) continue;
       this.requested.add(name);
       const img = new Image();
@@ -129,8 +128,8 @@ export class UnitLabels {
   }
 
   private render(ctx: CanvasRenderingContext2D, frame: LabelFrame, reserved: LabelRect[]) {
-    const { stage, units, supplies, scene, showUnits, time, animationTime, styles } = frame;
-    this.load(showUnits ? allSprites : supplySprites);
+    const { stage, units, supplies, scene, time, animationTime, styles } = frame;
+    this.load();
     const dpr = stage.pixelRatio.value;
     const w = Math.round(stage.width * dpr), h = Math.round(stage.height * dpr);
     if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
@@ -145,7 +144,7 @@ export class UnitLabels {
     ctx.shadowBlur = 0;
     ctx.font = '600 11px "Segoe UI", sans-serif';
     const fits = (box: LabelRect) => box.left >= 0 && box.right <= stage.width && box.top >= 0 && box.bottom <= stage.height && !reserved.some(r => intersects(r, box));
-    for (const anchor of showUnits ? units.anchors() : []) {
+    for (const anchor of units.anchors()) {
       const unit = scene.byId.get(anchor.id);
       if (!unit || (unit.death !== null && time >= unit.death)) continue;
       const p = stage.toScreen(this.position.set(anchor.x, anchor.y, anchor.z));
