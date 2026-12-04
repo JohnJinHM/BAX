@@ -13,7 +13,7 @@ import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, onUpdated, provide, ref, watch } from "vue";
 
-import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
+import { commands, errorText, useAppStatus, useSnapshot, type HudCover } from "../shared/engine";
 import { fetchText, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
 import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
@@ -273,12 +273,12 @@ const floatingAlerts = computed(() => battle.value?.alerts ?? []);
 
 // 顶部原版 HUD 覆盖模式：按 622×115 基准帧自适应等比缩放以完整覆盖原版顶部计分栏，背景自动 100% 不透明，不锁死位置。
 const BASE_COVER_WIDTH = 622;
-const cover = ref<{ active: boolean; width: number; height?: number }>({ active: false, width: 0, height: 0 });
+const cover = ref<HudCover>({ active: false, width: 0, height: 0 });
 const hudCover = computed(() => cover.value.active && appearance.value.coverTopHud && battle.value != null);
 const hudZoom = computed(() => (hudCover.value && cover.value.width > 0
-  ? Math.max(0.75, Math.min(1.6, cover.value.width / BASE_COVER_WIDTH))
+  ? cover.value.width / BASE_COVER_WIDTH
   : appearance.value.scale));
-watch(hudCover, async () => { await nextTick(); relayout(); });
+watch([hudCover, hudZoom], async () => { await nextTick(); relayout(); });
 
 // 空军计时：部署阶段和对局中显示。内容和计时都由外壳给出。
 const airStatus = useAir();
@@ -537,7 +537,7 @@ onMounted(async () => {
   unlistenHover = await win.listen<boolean>("bax://overlay-lock-hover", (event) => {
     lockHot.value = event.payload;
   });
-  unlistenCover = await win.listen<{ active: boolean; width: number; height?: number }>("bax://overlay-cover", (event) => {
+  unlistenCover = await win.listen<HudCover>("bax://overlay-cover", (event) => {
     cover.value = event.payload;
   });
   commands.getOverlayCover().then((initial) => {
@@ -573,7 +573,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       '--bax-opacity': hudCover ? 1 : appearance.opacity,
       '--bax-fade-position': `${hudCover ? 0 : appearance.fadePosition * 100}%`,
       '--bax-edge-opacity': hudCover ? 1 : appearance.opacity * appearance.fadeEndOpacity,
-      '--bax-cover-height': hudCover && cover.height ? `${Math.round(cover.height / hudZoom)}px` : undefined,
+      '--bax-cover-height': hudCover && cover.height ? `${cover.height / hudZoom}px` : undefined,
       top: tipTop / hudZoom + 'px',
       maxHeight: workArea.height / hudZoom + 'px',
     }"

@@ -21,8 +21,8 @@ const drag = computed(() => (props.draggable ? "" : undefined));
 const ownNote = computed(() => conquestNote(props.status.own));
 const enemyNote = computed(() => conquestNote(props.status.enemy));
 const kNote = computed(() => killNote(props.status));
-const ownStarsTotal = computed(() => props.status.own.conquestStars + props.status.own.killStars);
-const enemyStarsTotal = computed(() => props.status.enemy.conquestStars + props.status.enemy.killStars);
+const ownStarsTotal = computed(() => props.status.own.conquestStarsAtEnd + props.status.own.killStars);
+const enemyStarsTotal = computed(() => props.status.enemy.conquestStarsAtEnd + props.status.enemy.killStars);
 
 function stars(count: number) { return "★".repeat(count); }
 
@@ -103,9 +103,9 @@ function phaseSegFill(idx: number): number {
         <!-- 中央视觉锚点：阶段总星数 + 大号倒计时 + 三阶段条 + 击杀差 -->
         <div class="center-core" :data-tauri-drag-region="drag">
           <div class="score-clock-row" :data-tauri-drag-region="drag">
-            <span class="total-star mine num" title="己方本阶段预计总星数（占点星 + 击杀星）">★{{ ownStarsTotal }}</span>
+            <span class="total-star mine num" title="己方本阶段预计总星数（维持当前点位至阶段结束的占点星 + 当前击杀星）">★{{ ownStarsTotal }}</span>
             <span class="hero-clock num" :class="{ closing: status.alertWindow }" title="本阶段剩余时间">{{ clock(status.phaseRemaining) }}</span>
-            <span class="total-star enemy num" title="敌方本阶段预计总星数（占点星 + 击杀星）">{{ enemyStarsTotal }}★</span>
+            <span class="total-star enemy num" title="敌方本阶段预计总星数（维持当前点位至阶段结束的占点星 + 当前击杀星）">{{ enemyStarsTotal }}★</span>
           </div>
 
           <div class="phase-bar" :title="`${phaseLabel(status.phase)} 进度`">
