@@ -544,10 +544,6 @@ impl EnemyTracker {
         self.corpus = corpus;
     }
 
-    pub fn corpus_loaded(&self) -> bool {
-        !self.corpus.is_empty()
-    }
-
     pub fn begin_match(&mut self, key: &str) -> bool {
         if self.match_key == key {
             return false;

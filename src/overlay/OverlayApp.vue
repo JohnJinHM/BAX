@@ -277,7 +277,8 @@ const hudCover = computed(() => cover.value.active && appearance.value.coverTopH
 watch(hudCover, async () => { await nextTick(); relayout(); });
 
 // 空军计时：部署阶段和对局中显示。内容和计时都由外壳给出。
-const air = useAir();
+const airStatus = useAir();
+const air = computed(() => appearance.value.airPredictionEnabled ? airStatus.value : null);
 const airBox = ref<HTMLElement | null>(null);
 const airShown = computed(() => {
   const m = current.value;

@@ -382,6 +382,11 @@ async function exportDiag() {
       <label class="check"><input type="checkbox" :checked="appearance.snapEdges" @change="run(() => saveSetting(appearance, 'ui.overlay', { snapEdges: ($event.target as HTMLInputElement).checked }))" />拖动松手后靠近屏幕边缘时贴边，展开收起时保持贴边</label>
       <label>对局中的布局</label>
       <div class="row"><span>{{ appearance.coverTopHud ? "顶部计分栏" : "侧栏" }}</span><span class="hint">在本页最上方切换</span></div>
+      <label for="overlay-air-prediction">空军预测</label>
+      <label class="check">
+        <input id="overlay-air-prediction" type="checkbox" :checked="appearance.airPredictionEnabled" @change="run(() => saveSetting(appearance, 'ui.overlay', { airPredictionEnabled: ($event.target as HTMLInputElement).checked }))" />
+        预测双方战机冷却，提示己方战机就绪、敌方常用机型和可能携带的核弹
+      </label>
     </div>
     <h3>尺寸与外观</h3>
     <div class="grid">

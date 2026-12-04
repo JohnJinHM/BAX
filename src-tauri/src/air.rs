@@ -356,37 +356,27 @@ fn build_enemy_intel(
     EnemyIntel::build(&player_reports, country_hint)
 }
 
+fn restore_glyph_cache(state: &AirState, data_dir: &Path) {
+    let cache_path = data_dir.join(GLYPH_CACHE_FILE);
+    let cache = load_glyph_cache(&cache_path);
+    let cached_units = cache.len();
+    state.with(|inner| {
+        inner.glyph_cache = cache;
+        inner.glyph_cache_path = Some(cache_path);
+    });
+    if cached_units > 0 {
+        tracing::info!(cached_units, "已加载持久化机名字形缓存");
+    }
+}
+
 pub fn start(app: AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("bax-air".into())
         .spawn(move || {
             let data_dir = data_dir_of(&app);
             let db_path = data_dir.as_ref().map(|d| d.join("bax.db"));
-            if let (Some(state), Some(dir)) = (app.try_state::<AirState>(), &data_dir) {
-                let cache_path = dir.join(GLYPH_CACHE_FILE);
-                let cache = load_glyph_cache(&cache_path);
-                let cached_units = cache.len();
-                state.with(|inner| {
-                    inner.glyph_cache = cache;
-                    inner.glyph_cache_path = Some(cache_path);
-                });
-                if cached_units > 0 {
-                    tracing::info!(cached_units, "已加载持久化机名字形缓存");
-                }
-            }
-
-            let mut store = db_path
-                .as_deref()
-                .and_then(|p| bax_store::Store::open(p).ok());
-            if let (Some(state), Some(st)) = (app.try_state::<AirState>(), store.as_ref()) {
-                let corpus = load_corpus(st);
-                let loaded = !corpus.is_empty();
-                state.with(|inner| inner.enemy.set_corpus(corpus));
-                if loaded {
-                    tracing::info!("已构建本地 1.3.x 空军造价先验语料");
-                }
-            }
-
+            let mut store = None;
+            let mut active = false;
             let mut deck_seen: Option<(Option<String>, Option<SystemTime>)> = None;
             let mut intel_seen: Option<(String, Vec<PlayerId>, u32, Option<String>)> = None;
             let mut ready_checked = now_ms();
@@ -396,14 +386,33 @@ pub fn start(app: AppHandle) {
                 let Some(state) = app.try_state::<AirState>() else {
                     continue;
                 };
+                if !crate::overlay::air_prediction_enabled(&app) {
+                    if active {
+                        state.with(|inner| *inner = Inner::default());
+                        publish(&app);
+                        store = None;
+                        deck_seen = None;
+                        intel_seen = None;
+                        active = false;
+                    }
+                    continue;
+                }
+                if !active {
+                    if let Some(dir) = &data_dir {
+                        restore_glyph_cache(&state, dir);
+                    }
+                    ready_checked = now_ms();
+                    active = true;
+                }
                 if store.is_none()
                     && let Some(path) = db_path.as_deref()
                 {
                     store = bax_store::Store::open(path).ok();
-                    if let Some(st) = store.as_ref()
-                        && state.with(|inner| !inner.enemy.corpus_loaded()) == Some(true)
-                    {
+                    if let Some(st) = store.as_ref() {
                         let corpus = load_corpus(st);
+                        if !corpus.is_empty() {
+                            tracing::info!("已构建本地 1.3.x 空军造价先验语料");
+                        }
                         state.with(|inner| inner.enemy.set_corpus(corpus));
                     }
                 }

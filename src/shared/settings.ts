@@ -1,5 +1,5 @@
 // 界面设置。引擎只负责保存和分发（键以 ui. 开头），内容由界面自己定义。
-// ui.hotkeys、ui.alerts、ui.diag 与 ui.overlay 的 snapEdges 也由 Rust 外壳读取，默认值与 Rust 一侧的保持一致。
+// ui.hotkeys、ui.alerts、ui.diag 与 ui.overlay 的部分开关也由 Rust 外壳读取，两侧的默认值保持一致。
 
 import { computed, type ComputedRef, type ShallowRef } from "vue";
 
@@ -21,6 +21,8 @@ export interface OverlayAppearance {
   width: number;
   /** 展开玩家列表；收起时只显示计时与两队均分 */
   expanded: boolean;
+  /** 启用战机冷却预测、敌方机型提示和核弹预警 */
+  airPredictionEnabled: boolean;
   /** 空军计时最小化成一行摘要 */
   airMinimized: boolean;
   /** 对局中自动覆盖游戏顶部原版计分栏，背景不透明度自动 100% */
@@ -72,7 +74,7 @@ export const defaults: Settings = {
   "ui.sortie": { height: 600, playersHeight: 400 },
   "ui.overlay": {
     opacity: 1, fadePosition: 0.5, fadeEndOpacity: 0.2, scale: 1, width: 340,
-    expanded: true, airMinimized: false, coverTopHud: true, autoExpand: true, collapseBeforeBattleSecs: 60, animations: true, snapEdges: true,
+    expanded: true, airPredictionEnabled: false, airMinimized: false, coverTopHud: true, autoExpand: true, collapseBeforeBattleSecs: 60, animations: true, snapEdges: true,
   },
   "ui.alerts": { sound: true, showOverlay: true },
   "ui.hotkeys": { toggleOverlay: "Ctrl+Alt+B", toggleLock: "Ctrl+Alt+L" },

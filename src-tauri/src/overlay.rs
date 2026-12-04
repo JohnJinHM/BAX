@@ -29,7 +29,7 @@ pub const LABEL: &str = "overlay";
 /// 悬浮窗锁定状态。旧版保存在此的坐标用于首次恢复。
 pub const WINDOW_KEY: &str = "ui.overlay.window";
 const ALERTS_KEY: &str = "ui.alerts";
-/// 悬浮窗外观，由界面维护；外壳只读其中的 `snapEdges`。
+/// 悬浮窗设置，外壳读取的字段见 `Appearance`。
 const APPEARANCE_KEY: &str = "ui.overlay";
 /// 拖动松手后离工作区边缘多近就贴过去，逻辑像素。与原型相同。
 const SNAP_DISTANCE: f64 = 18.0;
@@ -78,6 +78,7 @@ impl Default for AlertSettings {
 struct Appearance {
     snap_edges: bool,
     cover_top_hud: bool,
+    air_prediction_enabled: bool,
 }
 
 impl Default for Appearance {
@@ -85,6 +86,7 @@ impl Default for Appearance {
         Appearance {
             snap_edges: true,
             cover_top_hud: true,
+            air_prediction_enabled: false,
         }
     }
 }
@@ -553,7 +555,9 @@ pub fn on_air_ready(app: &AppHandle) {
     #[cfg(windows)]
     {
         let snapshot = app.state::<AppState>().engine.snapshot();
-        if read::<AlertSettings>(&snapshot.ui, ALERTS_KEY).sound {
+        if read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).air_prediction_enabled
+            && read::<AlertSettings>(&snapshot.ui, ALERTS_KEY).sound
+        {
             std::thread::spawn(|| {
                 crate::win32::beep(1320, 110);
                 std::thread::sleep(Duration::from_millis(50));
@@ -573,6 +577,11 @@ fn snap_enabled(app: &AppHandle) -> bool {
 fn cover_enabled(app: &AppHandle) -> bool {
     let snapshot = app.state::<AppState>().engine.snapshot();
     read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).cover_top_hud
+}
+
+pub fn air_prediction_enabled(app: &AppHandle) -> bool {
+    let snapshot = app.state::<AppState>().engine.snapshot();
+    read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).air_prediction_enabled
 }
 
 pub fn get_cover(app: &AppHandle) -> HudCover {
@@ -791,4 +800,25 @@ fn save(app: &AppHandle, settings: WindowSettings) {
             tracing::warn!(error = %err, "保存悬浮窗锁定状态失败");
         }
     });
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+
+    #[test]
+    fn air_prediction_requires_explicit_opt_in() {
+        let mut ui = BTreeMap::new();
+        assert!(!read::<Appearance>(&ui, APPEARANCE_KEY).air_prediction_enabled);
+        ui.insert(
+            APPEARANCE_KEY.into(),
+            serde_json::json!({ "airMinimized": false }),
+        );
+        assert!(!read::<Appearance>(&ui, APPEARANCE_KEY).air_prediction_enabled);
+        ui.insert(
+            APPEARANCE_KEY.into(),
+            serde_json::json!({ "airPredictionEnabled": true }),
+        );
+        assert!(read::<Appearance>(&ui, APPEARANCE_KEY).air_prediction_enabled);
+    }
 }

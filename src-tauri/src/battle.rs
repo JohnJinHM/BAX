@@ -29,7 +29,7 @@ const HOLD_LIMIT: Duration = Duration::from_secs(300);
 /// 读不到的头几秒不动画面，之后才换成推算值并标出来。
 const ESTIMATE_AFTER_MISSES: u32 = 4;
 
-/// 截一次游戏画面，读计分 HUD。比赛进行中截整个客户区，顺带交给空军计时看在场的己方战机；
+/// 截一次游戏画面，读计分 HUD。启用空军预测且比赛进行中时截整个客户区，交给空军计时识别战机；
 /// 其余时候只截顶部一条。
 #[cfg(windows)]
 fn read_once(app: &AppHandle, whole: bool) -> Option<model::Reading> {
@@ -112,8 +112,9 @@ pub fn start(app: AppHandle) {
                 } else {
                     IDLE_POLL
                 });
+                let predict_air = crate::overlay::air_prediction_enabled(&app);
                 let reading = if enabled(&app) {
-                    read_once(&app, shown.is_some() && in_match(&app))
+                    read_once(&app, predict_air && shown.is_some() && in_match(&app))
                 } else {
                     None
                 };
@@ -170,7 +171,7 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
                 doubted = None;
-                if let Some((previous, _)) = &shown {
+                if predict_air && let Some((previous, _)) = &shown {
                     crate::air::observe(&app, previous, &reading);
                 }
                 crate::overlay::sync_top_hud_cover(&app, true);
