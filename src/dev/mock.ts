@@ -10,6 +10,7 @@ import { playerAverages, preferenceAxes } from "../shared/player-analysis";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
+import airCatalog from "../../src-tauri/src/air/catalog.json";
 
 /** 预览页控制按钮使用虚构快照模拟阶段变化，不进入正式构建。 */
 export function previewOverlayStage(stage: "waitingRoom" | "loading" | "deployment" | "battle" | "ended" | "exited") {
@@ -46,8 +47,10 @@ export function previewRosterSequence(speed = 1) {
   const loaded = (id: number, team = false) => {
     const p = roster.find(row => row.id === id)!;
     const profile = p.profile ?? roster.find(row => row.id === 204)!.profile;
-    return { ...p, team: team ? p.team : null, profile, profileFetchedAt: Date.now(), profileCurrent: true,
-      traceCount: p.traceCount ?? 0, fetch: { state: "idle" as const } };
+    return {
+      ...p, team: team ? p.team : null, profile, profileFetchedAt: Date.now(), profileCurrent: true,
+      traceCount: p.traceCount ?? 0, fetch: { state: "idle" as const }
+    };
   };
   const replace = (next: (typeof roster)[number]) => {
     match.players = match.players.some(p => p.id === next.id)
@@ -118,7 +121,10 @@ export function previewBattleSequence(speed = 1) {
     return null;
   };
   const killStars = (lead: number) => Math.max(-3, Math.min(3, Math.trunc(lead / 1000)));
-  const state = { remaining: 1950, own: { conquest: 150, destroyed: 5400, zones: 5 }, enemy: { conquest: 0, destroyed: 4680, zones: 4 } };
+  const startInAlert = new URLSearchParams(location.search).has("alerts");
+  const state = startInAlert
+    ? { remaining: 1875, own: { conquest: 185, destroyed: 5900, zones: 4 }, enemy: { conquest: 200, destroyed: 5000, zones: 5 } }
+    : { remaining: 1950, own: { conquest: 150, destroyed: 5400, zones: 5 }, enemy: { conquest: 0, destroyed: 4680, zones: 4 } };
   // 第几秒发生什么：击杀、丢点、踩点。
   const script: Record<number, () => void> = {
     6: () => { state.own.destroyed += 145; },
@@ -159,6 +165,8 @@ export function previewBattleSequence(speed = 1) {
     void emit("bax://battle", {
       phase: Math.min(2, Math.floor((2700 - state.remaining) / 900)) + 1, phaseRemaining, remaining: state.remaining,
       own, enemy, killLead, killNeed, killSpare, alertWindow, alerts,
+      // 第 30 到 44 秒模拟 HUD 被单位卡片挡住
+      staleSecs: second >= 30 && second < 45 ? second - 29 : 0,
     });
   };
   const tick = () => {
@@ -181,6 +189,63 @@ export function previewBattleSequence(speed = 1) {
   tick();
 }
 
+/**
+ * 预览用的空军数据：按内置目录的默认挂载算一遍（规则见 src-tauri/src/air/model.rs），
+ * 己方放一套虚构的卡组。
+ */
+function previewAir() {
+  type Part = { cost: number; ref: number; res: number; p5: number };
+  const planes = airCatalog.planes as Record<string, Part & { name: string; country: string; slots: { options: (Part & { name: string; default: boolean })[] }[] }>;
+  const build = (id: string, pick: (options: (Part & { name: string; default: boolean })[]) => Part & { name: string }) => {
+    const plane = planes[id];
+    const chosen = plane.slots.filter(s => s.options.length).map(s => pick(s.options));
+    const sum = (key: keyof Part) => plane[key] + chosen.reduce((total, c) => total + c[key], 0);
+    const unscathed = Math.floor(60 + sum("ref"));
+    const spent = 60 + sum("ref") + (sum("p5") > 0 ? sum("p5") ** 0.2 : 0);
+    const outOfAmmo = Math.floor(spent);
+    const options = chosen.map(c => c.name.replace(/^(dlc_\d+_)?Custom_Option_/, "").replace(/_/g, " ")).filter(name => name !== "Empty" && name !== "Default");
+    const nuke = unscathed >= 1000 || outOfAmmo >= 2400 || options.some(o => o.toLowerCase().includes("nuke"));
+    return {
+      unitId: Number(id), name: plane.name, country: plane.country, cost: sum("cost"),
+      unscathed, outOfAmmo, destroyed: Math.floor(2.5 * spent + sum("res")), nuke, options,
+    };
+  };
+  const standard = (id: string) => build(id, options => options.find(o => o.default) ?? options[0]);
+  const at = Date.now();
+  const timers: Record<number, { reason: string; lostHp: number; startedAt: number; readyAt: number; calibrated: boolean }[]> = {
+    1: [{ reason: "returned", lostHp: 34, startedAt: at - 60_000, readyAt: at - 60_000 + (standard("287").outOfAmmo + 79) * 1000, calibrated: false }],
+    2: [{ reason: "destroyed", lostHp: 0, startedAt: at - 200_000, readyAt: at - 200_000 + standard("297").destroyed * 1000, calibrated: true }],
+  };
+  const own = ([["284", 2], ["287", 1], ["297", 2], ["282", 2], ["299", 1]] as const).map(([id, copies], i) => ({
+    key: `own:${i}`, ...standard(id), copies, airborne: i === 0 ? 1 : 0, timers: timers[i] ?? [],
+  }));
+  const su57 = standard("44");
+  const f22 = standard("297");
+  const su57Ready = at - 90_000 + su57.destroyed * 1000;
+  const f22Ready = at - 40_000 + f22.destroyed * 1000;
+  const enemy = {
+    country: "Russia",
+    intelReports: 18,
+    spotted: 2,
+    nukeSuspects: [
+      { playerId: 101, planes: ["MiG-31K (S)"], seenGames: 2, totalGames: 5 },
+      { playerId: 104, planes: ["Tu-160"], seenGames: 1, totalGames: 4 },
+    ],
+    threats: [
+      { unitId: f22.unitId, name: f22.name, cost: f22.cost, destroyed: f22.destroyed, outOfAmmo: f22.outOfAmmo, options: f22.options, seenGames: 7, players: 2, nuke: false },
+    ],
+    players: [
+      { playerId: 101, games: 5, planes: [{ unitId: su57.unitId, name: su57.name, seenGames: 4 }, { unitId: 169, name: "Su-35S", seenGames: 2 }] },
+      { playerId: 103, games: 6, planes: [{ unitId: 309, name: "MiG-35", seenGames: 3 }] },
+    ],
+    timers: [
+      { key: "enemy:44:1", unitId: su57.unitId, name: su57.name, cost: su57.cost, options: su57.options, startedAt: at - 90_000, readyAt: su57Ready, readyAtMin: su57Ready, readyAtMax: su57Ready, confidence: "confirmed", visualHit: true },
+      { key: "enemy:297:2", unitId: f22.unitId, name: f22.name, cost: f22.cost, options: f22.options, startedAt: at - 40_000, readyAt: f22Ready, readyAtMin: f22Ready - 70_000, readyAtMax: f22Ready + 60_000, confidence: "likely", visualHit: false },
+    ],
+  };
+  return { gameVersion: airCatalog.gameVersion, deck: "预览卡组", own, namesKnown: !new URLSearchParams(location.search).has("nonames"), enemy };
+}
+
 export function installMock(options: { locked?: boolean; collapsed?: boolean; playerPreview?: boolean } = {}) {
   mockWindows("main");
   const params = new URLSearchParams(location.search);
@@ -193,26 +258,29 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       const p = report?.analysis?.players.find(row => row.id === id);
       if (!p || !report?.analysis) return [];
       const winner = report.analysis.winner;
-      const modelValues: Record<number,number> = {};
+      const modelValues: Record<number, number> = {};
       for (const u of p.units) modelValues[u.unitId] = (modelValues[u.unitId] ?? 0) + u.deployedScore;
-      const deployedUnits = p.units.map(u => ({id:u.unitId, name:u.unitName, class:u.class}));
+      const deployedUnits = p.units.map(u => ({ id: u.unitId, name: u.unitName, class: u.class }));
       return [{
         hasLocalLog: fixtureHistory.some(local => local.matchId === m.matchId),
         relation: player?.matches.find(row => row.matchId === m.matchId)?.relation ?? null,
         playedTogether: id !== fixtureSnapshot.selfId && !!player?.matches.some(row => row.matchId === m.matchId),
-        mode:reportMode, matchId:m.matchId, start:m.at, durationSecs:report.analysis.durationSecs, map:m.map,
-        team:p.team, won:winner == null ? null : p.team === winner, winner, isDraw:report.isDraw,
-        ratingDelta:reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating-p.oldRating,
-        roster:report.analysis.players.map(({id,name,team}) => ({id,name,team})),
-        performance:reportMode === "ranked" ? {kills:p.destruction ?? 0, losses:p.losses ?? 0, objectives:p.objectives ?? 0, suppliedAllies:p.supplyByAllies ?? 0,
-          spawnedScore:p.units.reduce((sum,u) => sum+u.deployedScore,0)} : null,
-        modelValues:reportMode === "ranked" ? modelValues : null,
-        composition:reportMode === "ranked" ? p.composition : [], deployedUnits:reportMode === "ranked" ? deployedUnits : [],
-        opening:reportMode === "ranked" ? deployedUnits.filter((_,i) => (p.units[i].firstSpawnSecs ?? Infinity) < 180) : null,
-        specs:reportMode === "ranked" ? report.specs[id] ?? [] : [],
+        mode: reportMode, matchId: m.matchId, start: m.at, durationSecs: report.analysis.durationSecs, map: m.map,
+        team: p.team, won: winner == null ? null : p.team === winner, winner, isDraw: report.isDraw,
+        ratingDelta: reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating - p.oldRating,
+        roster: report.analysis.players.map(({ id, name, team }) => ({ id, name, team })),
+        performance: reportMode === "ranked" ? {
+          kills: p.destruction ?? 0, losses: p.losses ?? 0, objectives: p.objectives ?? 0, suppliedAllies: p.supplyByAllies ?? 0,
+          spawnedScore: p.units.reduce((sum, u) => sum + u.deployedScore, 0),
+        } : null,
+        modelValues: reportMode === "ranked" ? modelValues : null,
+        composition: reportMode === "ranked" ? p.composition : [], deployedUnits: reportMode === "ranked" ? deployedUnits : [],
+        opening: reportMode === "ranked" ? deployedUnits.filter((_, i) => (p.units[i].firstSpawnSecs ?? Infinity) < 180) : null,
+        specs: reportMode === "ranked" ? report.specs[id] ?? [] : [],
       }];
     });
   }
+  const airState = params.has("noair") ? null : previewAir();
   const emptyPlayers = params.has("emptyPlayers");
   const fetchedPlayers = new Set<number>();
   if (emptyPlayers) {
@@ -300,10 +368,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     };
   }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
+  let overlayLocked = options.locked ?? false;
   const appStatus = () => ({
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
     overlayVisible: true,
-    overlayLocked: options.locked ?? false,
+    overlayLocked,
     hotkeyErrors: [],
     dataDir: "C:\\Users\\example\\AppData\\Local\\BAX",
     diagDir: "C:\\Users\\example\\AppData\\Local\\BAX\\diag",
@@ -329,7 +398,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "reveal_file_location":
         return null;
       case "open_match_report_file":
-        return `C:\\BAX\\match-reports\\fight_${(args as {id: number}).id}.json`;
+        return `C:\\BAX\\match-reports\\fight_${(args as { id: number }).id}.json`;
       case "locate_match_file": {
         const { id } = args as { id: number };
         return id === fixtureSnapshot.current?.matchId && fixtureSnapshot.log.file
@@ -374,6 +443,23 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_app_status":
         return appStatus();
+      case "set_overlay_locked": {
+        overlayLocked = Boolean((args as { locked?: boolean }).locked);
+        void emit("bax://app", appStatus());
+        return null;
+      }
+      case "get_air_status":
+        return airState;
+      case "dismiss_enemy_air_timer": {
+        const { key } = args as { key: string };
+        if (airState) {
+          airState.enemy.timers = airState.enemy.timers.filter(t => t.key !== key);
+          void emit("bax://air", structuredClone(airState));
+        }
+        return null;
+      }
+      case "get_overlay_cover":
+        return params.has("cover") ? { active: true, width: 622 } : { active: false, width: 0 };
       case "export_diag":
         return "C:\\Users\\example\\AppData\\Local\\BAX\\diag\\export\\bax-diag-20261117-203015.txt";
       case "set_automatic_updates": {
@@ -402,14 +488,14 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           ? Object.fromEntries(ids.filter(id => id in sample).map(id => [id, sample[id]])) : {};
       }
       case "player_fights": {
-        const id = Number((args as {id:number}).id);
+        const id = Number((args as { id: number }).id);
         const at = localStorage.getItem(`bax.dev.fightQuery.${id}`);
         const fights = playerFights(id);
         return { hasSyncedFights: at != null, lastQueriedAt: at == null ? null : Number(at), fights };
       }
       case "stop_player_fights": return null;
       case "sync_player_fights":
-        localStorage.setItem(`bax.dev.fightQuery.${(args as {id:number}).id}`, String(Date.now()));
+        localStorage.setItem(`bax.dev.fightQuery.${(args as { id: number }).id}`, String(Date.now()));
         return "查询完成 · 预览战报已收录";
       case "refresh_player": {
         fetchedPlayers.add((args as { id: number }).id);
@@ -470,12 +556,14 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         if (!roster.length) throw new Error("官方暂未提供本场回放");
         const replay: MatchReplay = {
           matchId: id, path: `C:\\BAX\\replays\\fight_${id}.replay.zip`, deathCount: 1,
-          players: roster.map((p, i) => ({id: p.id, name: p.name, units: [{
-            netId: 301 + i, name: p.units[0]?.unitName ?? "测试单位",
-            kills: i === 0 ? [{ seconds: 95, victimNetId: 302 }] : [],
-          }]})),
+          players: roster.map((p, i) => ({
+            id: p.id, name: p.name, units: [{
+              netId: 301 + i, name: p.units[0]?.unitName ?? "测试单位",
+              kills: i === 0 ? [{ seconds: 95, victimNetId: 302 }] : [],
+            }]
+          })),
         };
-        if (cmd === "match_destructions") return { updatedUnitValues:false, matchId:id, deathCount:replay.deathCount, players:replay.players };
+        if (cmd === "match_destructions") return { updatedUnitValues: false, matchId: id, deathCount: replay.deathCount, players: replay.players };
         replayFiles.set(id, replay);
         return replay;
       }
@@ -483,10 +571,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         const report = fixtureReport(Number((args as { id?: number } | undefined)?.id));
         if (report && reportMode !== "ranked") {
           report.mode = reportMode;
-            if (reportMode === "pve") {
-              report.analysis = null;
-              report.supply = [];
-            }
+          if (reportMode === "pve") {
+            report.analysis = null;
+            report.supply = [];
+          }
           report.specs = {};
         }
         return report;

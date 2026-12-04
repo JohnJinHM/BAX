@@ -39,6 +39,8 @@ export interface BattleStatus {
   /** 已进入阶段结束前的提示时段 */
   alertWindow: boolean;
   alerts: BattleAlert[];
+  /** 0：刚从画面上读到；大于 0：HUD 被挡住了这么多秒，数值是按规则推算的 */
+  staleSecs: number;
 }
 
 const battle = shallowRef<BattleStatus | null>(null);

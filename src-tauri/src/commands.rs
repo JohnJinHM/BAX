@@ -298,8 +298,28 @@ pub fn fit_overlay(
 
 /// 悬浮窗报告锁按钮的位置（物理像素，相对窗口左上角），锁定后鼠标在这里时仍可点击。
 #[tauri::command]
-pub fn set_overlay_hotspot(app: AppHandle, hotspot: Option<overlay::Hotspot>) {
-    overlay::set_hotspot(&app, hotspot);
+pub fn set_overlay_hotspot(
+    app: AppHandle,
+    hotspot: Option<overlay::Hotspot>,
+    extra: Option<Vec<overlay::Hotspot>>,
+) {
+    overlay::set_hotspot(&app, hotspot, extra.unwrap_or_default());
+}
+
+/// 空军计时的当前状态：己方卡组里的战机卡和它们的计时。
+#[tauri::command]
+pub fn get_air_status(state: State<'_, crate::air::AirState>) -> crate::air::AirStatus {
+    state.status()
+}
+
+#[tauri::command]
+pub fn dismiss_enemy_air_timer(app: AppHandle, key: String) {
+    crate::air::dismiss_enemy_timer(&app, &key);
+}
+
+#[tauri::command]
+pub fn get_overlay_cover(app: AppHandle) -> overlay::HudCover {
+    overlay::get_cover(&app)
 }
 
 #[tauri::command]

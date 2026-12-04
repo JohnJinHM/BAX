@@ -1,13 +1,22 @@
-//! 身份查询完成后，最多补取五份敌方上一场战报。
+//! 身份查询完成后，按轮询深度补取敌方最近多场战报，用于更精准地识别战前阵营专精与敌方空军挂载。
 use crate::reports::ReportEvent;
 use crate::{Clock, Snapshot};
-use bax_batrace::BatraceClient;
+use bax_batrace::{ApiError, BatraceClient};
 use bax_core::{Connection, MatchId, Phase, PlayerId, Team, Timestamp};
 use bax_store::Store;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
+
+/// 每名敌方玩家最多向前追溯的最近场次数。
+const MATCHES_PER_ENEMY: usize = 6;
+/// 单场对局内最多发起的战报补取请求数。
+const MAX_REQUESTS: u8 = 25;
+/// 连续非限流临时错误达到这次数后本场停止。
+const MAX_CONSECUTIVE_ERRORS: u8 = 3;
+/// 两次补取之间的最小间隔。
+const REQUEST_INTERVAL: Duration = Duration::from_millis(450);
 
 fn identity(snapshot: &Snapshot) -> Option<(MatchId, Timestamp)> {
     let m = snapshot.current.as_ref()?;
@@ -31,14 +40,26 @@ fn targets(snapshot: &Snapshot) -> Vec<(PlayerId, MatchId)> {
     let Some(team @ (Team::Alpha | Team::Bravo)) = m.self_team else {
         return vec![];
     };
-    m.players
+    let enemies: Vec<(PlayerId, &[MatchId])> = m
+        .players
         .iter()
         .filter(|p| {
             matches!(p.team, Some(Team::Alpha | Team::Bravo)) && p.team != Some(team) && !p.is_self
         })
-        .filter_map(|p| Some((p.id, p.profile.as_ref()?.recent_matches.first().copied()?)))
-        .filter(|(_, id)| *id != m.match_id)
-        .collect()
+        .filter_map(|p| Some((p.id, p.profile.as_ref()?.recent_matches.as_slice())))
+        .collect();
+    // 广度优先轮询：先补齐所有对手的最近 1 场，再补第 2、3… 场，开局立刻见效。
+    let mut out = Vec::new();
+    for depth in 0..MATCHES_PER_ENEMY {
+        for &(player, matches) in &enemies {
+            if let Some(&match_id) = matches.get(depth)
+                && match_id != m.match_id
+            {
+                out.push((player, match_id));
+            }
+        }
+    }
+    out
 }
 
 #[derive(Default)]
@@ -46,6 +67,7 @@ struct Budget {
     match_key: Option<(MatchId, Timestamp)>,
     attempted: HashSet<MatchId>,
     requests: u8,
+    consecutive_errors: u8,
     stopped: bool,
 }
 impl Budget {
@@ -65,12 +87,30 @@ impl Budget {
             self.attempted.insert(id);
             return false;
         }
-        if self.requests >= 5 {
+        if self.requests >= MAX_REQUESTS {
             return false;
         }
         self.attempted.insert(id);
         self.requests += 1;
         true
+    }
+    fn note_success(&mut self) {
+        self.consecutive_errors = 0;
+    }
+    fn note_error(&mut self, err: &ApiError) -> bool {
+        match err {
+            ApiError::RateLimited { .. } | ApiError::Rejected { .. } | ApiError::Challenge => {
+                self.stopped = true;
+            }
+            ApiError::NotFound | ApiError::Decode(_) => {}
+            _ => {
+                self.consecutive_errors = self.consecutive_errors.saturating_add(1);
+                if self.consecutive_errors >= MAX_CONSECUTIVE_ERRORS {
+                    self.stopped = true;
+                }
+            }
+        }
+        self.stopped
     }
 }
 
@@ -82,7 +122,7 @@ pub(crate) async fn run(
     events: mpsc::UnboundedSender<ReportEvent>,
 ) {
     let mut budget = Budget::default();
-    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    let mut interval = tokio::time::interval(REQUEST_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
@@ -112,6 +152,7 @@ pub(crate) async fn run(
         };
         match response {
             Some(Ok(fetched)) => {
+                budget.note_success();
                 if fetched.data.players().any(|(id, _)| id == player)
                     && let Ok(players) = store.save_report_with_players(
                         match_id,
@@ -126,15 +167,17 @@ pub(crate) async fn run(
                         archived: Some((match_id, players)),
                     });
                 }
-                tracing::debug!(player = %player, match_id = %match_id, requests = budget.requests, "上一场专精战报已获取");
+                tracing::debug!(player = %player, match_id = %match_id, requests = budget.requests, "敌方历史战报已补取");
             }
-            Some(Err(_)) => {
-                budget.stopped = true;
-                tracing::info!(requests = budget.requests, "上一场专精查询停止，本场不重试");
+            Some(Err(err)) => {
+                if budget.note_error(&err) {
+                    tracing::info!(requests = budget.requests, kind = ?err.kind(), "敌方战报补取停止，本场不重试");
+                } else {
+                    tracing::debug!(match_id = %match_id, kind = ?err.kind(), "跳过单场异常战报，继续补取");
+                }
             }
             None => {}
         }
-        // 以请求完成时刻计间隔，不在慢请求结束后补发累计 tick。
         interval.reset();
     }
 }
@@ -297,15 +340,15 @@ mod tests {
         let key = (MatchId(900001), Timestamp::from_millis(1));
         budget.select(key);
         assert!(!budget.take(MatchId(1), true));
-        for id in 2..7 {
+        for id in 2..(2 + u64::from(MAX_REQUESTS)) {
             assert!(budget.take(MatchId(id), false));
         }
         budget.select(key);
         assert!(!budget.take(MatchId(2), false));
-        assert!(!budget.take(MatchId(7), false));
+        assert!(!budget.take(MatchId(100), false));
         budget.select((MatchId(900002), Timestamp::from_millis(2)));
-        assert!(budget.take(MatchId(7), false));
+        assert!(budget.take(MatchId(100), false));
         budget.stopped = true;
-        assert!(!budget.take(MatchId(8), false));
+        assert!(!budget.take(MatchId(101), false));
     }
 }

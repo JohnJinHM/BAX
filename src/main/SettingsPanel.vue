@@ -363,6 +363,8 @@ async function exportDiag() {
       </div>
       <label>吸附边缘</label>
       <label class="check"><input type="checkbox" :checked="appearance.snapEdges" @change="run(() => saveSetting(appearance, 'ui.overlay', { snapEdges: ($event.target as HTMLInputElement).checked }))" />拖动松手后靠近屏幕边缘时贴边，展开收起时保持贴边</label>
+      <label>顶部计分覆盖</label>
+      <label class="check"><input type="checkbox" :checked="appearance.coverTopHud" @change="run(() => saveSetting(appearance, 'ui.overlay', { coverTopHud: ($event.target as HTMLInputElement).checked }))" />对局中覆盖游戏顶部原版计分栏，并自动将背景不透明度调为 100%（可自由拖动）</label>
     </div>
     <h3>尺寸与外观</h3>
     <div class="grid">

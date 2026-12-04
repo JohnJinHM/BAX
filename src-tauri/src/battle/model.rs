@@ -158,6 +158,8 @@ pub struct BattleStatus {
     pub kill_spare: Option<i32>,
     pub alert_window: bool,
     pub alerts: Vec<Alert>,
+    /// 0 表示刚从画面上读到；HUD 被挡住时是距上一次读到的秒数，此时各项数值是按规则推算的。
+    pub stale_secs: u32,
 }
 
 fn side(reading: SideReading, lead: i32, kill_lead: i32, phase_remaining: u32) -> SideStatus {
@@ -230,7 +232,33 @@ pub fn status(reading: Reading) -> BattleStatus {
         kill_spare,
         alert_window,
         alerts,
+        stale_secs: 0,
     }
+}
+
+/// HUD 被挡住时按规则把上一次读数往后推 `secs` 秒：计时照走，占点分按当时的点数滑动，
+/// 击杀值保持不变；跨过阶段结算时占点分和击杀值清零。部署阶段计时不走，读数原样返回。
+pub fn advance(mut reading: Reading, secs: u32) -> Reading {
+    if reading.remaining >= 3 * PHASE_SECS {
+        return reading;
+    }
+    for _ in 0..secs {
+        if reading.remaining == 0 {
+            break;
+        }
+        reading.remaining -= 1;
+        if reading.remaining > 0 && reading.remaining % PHASE_SECS == 0 {
+            for side in [&mut reading.own, &mut reading.enemy] {
+                side.conquest = 0;
+                side.destroyed = 0;
+            }
+            continue;
+        }
+        let lead = i32::from(reading.own.zones) - i32::from(reading.enemy.zones);
+        reading.own.conquest = conquest_step(reading.own.conquest, lead);
+        reading.enemy.conquest = conquest_step(reading.enemy.conquest, -lead);
+    }
+    reading
 }
 
 #[cfg(test)]
@@ -428,5 +456,30 @@ mod tests {
         let s = status(reading(1830, (150, 0, 5), (0, 0, 4)));
         assert_eq!(s.own.conquest_change, None);
         assert_eq!(s.own.conquest_stars_at_end, 0);
+    }
+
+    #[test]
+    fn a_hidden_hud_is_extrapolated_by_the_rules() {
+        let seen = reading(2000, (150, 1375, 5), (0, 200, 4));
+        let later = advance(seen, 30);
+        assert_eq!(later.remaining, 1970);
+        // 领先一个点：每秒 +1，到 200 停住。
+        assert_eq!(later.own.conquest, 180);
+        assert_eq!(advance(seen, 80).own.conquest, 200);
+        assert_eq!(later.enemy.conquest, 0);
+        assert_eq!((later.own.destroyed, later.enemy.destroyed), (1375, 200));
+        // 推算出来的读数与真实读数一样接得上。
+        assert!(follows(&later, &reading(1968, (182, 1500, 5), (0, 200, 4))));
+        // 跨过阶段结算：清零后从新阶段继续滑动。
+        let next_phase = advance(seen, 205);
+        assert_eq!(next_phase.remaining, 1795);
+        assert_eq!((next_phase.own.conquest, next_phase.own.destroyed), (5, 0));
+        assert_eq!(status(next_phase).phase, 2);
+        // 部署阶段计时不走；整场结束后不再往下减。
+        assert_eq!(
+            advance(reading(2700, (0, 0, 0), (0, 0, 0)), 40).remaining,
+            2700
+        );
+        assert_eq!(advance(reading(3, (0, 0, 1), (0, 0, 0)), 10).remaining, 0);
     }
 }

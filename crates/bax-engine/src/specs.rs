@@ -68,7 +68,7 @@ fn infer_units(units: &BTreeSet<i64>, catalog: &Catalog) -> Option<Vec<u32>> {
 }
 
 pub(crate) fn enrich(profile: &mut ProfileSummary, store: &Store, id: PlayerId) {
-    let Ok(reports) = store.recent_player_units(id, 20) else {
+    let Ok(reports) = store.recent_player_units(id, 30) else {
         return;
     };
     let mut counts = BTreeMap::<Vec<u32>, u32>::new();

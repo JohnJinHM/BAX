@@ -336,6 +336,36 @@ pub struct GameStrip {
     pub bgra: Vec<u8>,
 }
 
+/// 游戏窗口客户区在屏幕上的物理坐标 `(left, top, width, height)`。
+pub fn game_client_screen_rect() -> Option<(i32, i32, i32, i32)> {
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect};
+
+    let class: Vec<u16> = "UnityWndClass".encode_utf16().chain([0]).collect();
+    let title: Vec<u16> = "BrokenArrow".encode_utf16().chain([0]).collect();
+    // SAFETY: 字符串以 NUL 结尾；只查询游戏窗口几何坐标，不修改窗口。
+    unsafe {
+        let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
+        if hwnd.is_null() || IsIconic(hwnd) != 0 {
+            return None;
+        }
+        let mut client = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(hwnd, &mut client) == 0 || client.right < 640 || client.bottom < 360 {
+            return None;
+        }
+        let mut origin = POINT { x: 0, y: 0 };
+        if ClientToScreen(hwnd, &mut origin) == 0 {
+            return None;
+        }
+        Some((origin.x, origin.y, client.right, client.bottom))
+    }
+}
+
 /// 把游戏窗口自己的画面（不含盖在上面的其它窗口）顶部 `rows_per_1600` 行拷出来，行数按客户区高度折算。
 ///
 /// 只向系统要窗口的画面，和截图工具一样，不读写游戏进程。游戏没开、最小化或拷贝失败时返回 `None`。

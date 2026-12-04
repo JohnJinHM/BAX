@@ -22,5 +22,19 @@ fn main() {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "unknown".to_owned());
+    // 工作区有未提交的改动时标出来，免得本机修改版在诊断日志里被当成官方构建。
+    let dirty = commit != "unknown"
+        && Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=no"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .is_some_and(|out| !out.stdout.is_empty());
+    let commit = if dirty {
+        format!("{commit}-dirty")
+    } else {
+        commit
+    };
     println!("cargo:rustc-env=BAX_GIT_COMMIT={commit}");
 }

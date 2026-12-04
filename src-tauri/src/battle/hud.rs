@@ -451,6 +451,21 @@ mod tests {
     }
 
     /// HUD 是半透明的。镜头对着暗处时数字框和点位标记的颜色更深，数字周围也更暗。
+    /// 实战画面（2026-12-03）：蓝条上的 3635 曾被读成 3835。
+    #[test]
+    fn reads_a_six_on_the_bright_bar_of_a_live_match() {
+        assert_eq!(
+            read_fixture(include_bytes!(
+                "../../../fixtures/battle-hud/hud-live-3635.rgb"
+            )),
+            Some(Reading {
+                remaining: 40 * 60 + 22,
+                own: side(313, 3635, 5),
+                enemy: side(0, 505, 2),
+            })
+        );
+    }
+
     #[test]
     fn reads_the_hud_over_a_dark_scene() {
         assert_eq!(

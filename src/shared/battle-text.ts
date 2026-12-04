@@ -28,10 +28,8 @@ export function conquestNote(side: BattleSide): string {
   return `${clock(change.secs)} 后 ${delta > 0 ? "+" : "−"}${Math.abs(delta)}`;
 }
 
-/** 击杀差离得失一颗星还有多远，例如“差 150 得星 · 余 100”。 */
+/** 击杀差离拿下一颗星或打掉对方一颗星还有多远，例如“差 150 得星”。 */
 export function killNote(status: BattleStatus): string {
-  const parts: string[] = [];
-  if (status.killNeed != null) parts.push(`差 ${status.killNeed} ${status.killLead < 0 && status.enemy.killStars > 0 ? "破星" : "得星"}`);
-  if (status.killSpare != null) parts.push(`余 ${status.killSpare}`);
-  return parts.join(" · ");
+  if (status.killNeed == null) return "";
+  return `差 ${status.killNeed} ${status.killLead < 0 && status.enemy.killStars > 0 ? "破星" : "得星"}`;
 }
