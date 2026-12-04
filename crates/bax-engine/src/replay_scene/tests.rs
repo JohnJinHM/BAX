@@ -247,6 +247,43 @@ fn stream() -> Vec<u8> {
     // 目标区 7：Alpha 占领（两名玩家先后到场），之后被清空
     record(&mut s, ms(60), &capture(7, 1, 11, true));
     record(&mut s, ms(61), &capture(7, 1, 12, true));
+    let mut stock = Vec::new();
+    float(1, 500.0, &mut stock);
+    record(
+        &mut s,
+        ms(62),
+        &spawn(b"Supply", 80, 11, &stock, [106.0, 10.0, 206.0]),
+    );
+    for (t, points) in [
+        (ms(63), 500.0_f32),
+        (ms(64), 482.0),
+        (ms(64) + 500, 461.0),
+        (ms(72), 400.0),
+    ] {
+        let mut frame = vec![1, 4, 1];
+        varint(zigzag(80), &mut frame);
+        frame.extend([7, 0xa2, 3, 4]);
+        frame.extend(points.to_le_bytes());
+        record(&mut s, t, &sized(&[0xdd, 0], &frame));
+    }
+    record(&mut s, ms(73), &remove(80));
+    int(7, 1, &mut stock);
+    for id in [81, 82] {
+        record(
+            &mut s,
+            ms(75),
+            &spawn(b"Supply", id, 12, &stock, [440.0, 200.0, 804.0]),
+        );
+    }
+    let mut landed = Vec::new();
+    varint(zigzag(81), &mut landed);
+    landed.extend([0, 33]);
+    for v in [480.0_f32, 10.0, 811.0] {
+        landed.extend(v.to_le_bytes());
+    }
+    landed.extend([0; 20]);
+    record(&mut s, ms(82), &sized(&[2, 5], &landed));
+    record(&mut s, ms(82), &remove(82)); // 空中销毁，没有落地圈
     record(&mut s, ms(90), &capture(7, 4, 12, false));
     s
 }
@@ -430,6 +467,28 @@ fn zone_control_merges_players_until_the_owner_changes() {
     );
     assert_eq!(s.control[0].players, vec![11, 12]);
     assert_eq!((s.control[1].t, s.control[1].owner), (90.5, None));
+}
+
+#[test]
+fn supply_landing_inventory_and_consumption_follow_the_match_clock() {
+    let scene = scene();
+    assert_eq!(scene.supplies.len(), 2);
+    let ground = &scene.supplies[0];
+    assert_eq!(
+        (ground.id, ground.x, ground.z, ground.born, ground.end),
+        (80, 106.0, -206.0, 62.5, Some(73.5))
+    );
+    assert_eq!(
+        ground.weight_kg,
+        [(62.5, 500), (64.5, 482), (65.0, 461), (72.5, 400)]
+    );
+    assert_eq!(ground.active, [(64.5, 66.0), (72.5, 73.5)]);
+    let landed = &scene.supplies[1];
+    assert_eq!(
+        (landed.id, landed.x, landed.z, landed.born),
+        (81, 480.0, -811.0, 82.5)
+    );
+    assert!(landed.active.is_empty());
 }
 
 #[test]

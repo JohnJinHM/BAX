@@ -5,6 +5,7 @@ import type { SceneControl } from "./SceneControl";
 import type { SceneMissile } from "./SceneMissile";
 import type { ScenePlayer } from "./ScenePlayer";
 import type { SceneSide } from "./SceneSide";
+import type { SceneSupply } from "./SceneSupply";
 import type { SceneUnit } from "./SceneUnit";
 
 /**
@@ -26,4 +27,4 @@ deaths: Array<[number, number, number]>, control: Array<SceneControl>,
 /**
  * 这局启用的目标区个数，前端据此挑开局布局。
  */
-zoneCount: number | null, buildingDestructions: Array<[number, number]>, };
+zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, };

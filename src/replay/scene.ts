@@ -5,7 +5,7 @@
 // 目标区的轮廓不在回放里，由查看器按地图资源补上（maps.ts 的 matchZones）。
 
 import type { UnitClass } from "../shared/bindings/UnitClass";
-import type { UnitStatusTrack } from "./unit-status";
+import { latestSample, type UnitStatusTrack, type ValueSample } from "./unit-status";
 import type { ModelKind, ProjectileKind } from "./models";
 import { smoothTrack } from "./tracks";
 import { isAirborneType, maxSpeedOf, modelKindOf, UnitType } from "./unit-kinds";
@@ -36,6 +36,8 @@ export interface SceneFile {
   ammo: Partial<Record<string, { name: string; kind: ProjectileKind; trajectory: number; speed: number; aoe: number }>>;
   /** [开战后的秒数, 游戏建筑编号]，早期场景文件没有这一项。 */
   buildingDestructions?: [number, number][];
+  /** 已落地的补给堆；active 是由库存消耗触发的光效时段。 */
+  supplies?: SceneSupply[];
   /** [时间, 击毁者, 被击毁者] */
   deaths: [number, number, number][];
   control: { t: number; zone: number; owner: "alpha" | "bravo" | null; players: number[] }[];
@@ -48,6 +50,19 @@ export interface SceneFile {
 // ---------------------------------------------------------------- 取样用的结构
 
 export interface Point3 { x: number; y: number; z: number }
+
+export interface SceneSupply {
+  id: number; x: number; z: number; born: number; end: number | null;
+  active: [number, number][];
+  /** 回放实录的库存，按游戏界面显示为整公斤。旧场景可能只有消耗时段。 */
+  weightKg?: ValueSample[];
+}
+
+export function supplyLabelAt(supply: SceneSupply, time: number) {
+  if (time < supply.born || time >= (supply.end ?? Infinity)) return null;
+  const weight = supply.weightKg && latestSample(supply.weightKg, time)?.[1];
+  return `Supply ${weight ?? "—"} kg`;
+}
 
 export interface SceneUnit {
   id: number;
@@ -98,6 +113,7 @@ export interface ReplayScene {
   shots: SceneShot[];
   ammo: Map<number, SceneAmmo>;
   buildingDestructions: NonNullable<SceneFile["buildingDestructions"]>;
+  supplies: SceneSupply[];
   deaths: SceneFile["deaths"];
   control: SceneFile["control"];
   zoneCount: number | null;
@@ -139,6 +155,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
     units, byId: new Map(units.map(u => [u.id, u])), missiles, shots,
     ammo: new Map(Object.entries(file.ammo).flatMap(([k, v]) => (v ? [[Number(k), v] as const] : []))),
     buildingDestructions: file.buildingDestructions ?? [],
+    supplies: file.supplies ?? [],
     deaths: file.deaths, control: file.control, zoneCount: file.zoneCount ?? null, zones: file.zones ?? [],
   };
 }

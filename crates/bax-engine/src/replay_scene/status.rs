@@ -107,11 +107,11 @@ fn track_for<'a>(
 ) -> Option<&'a mut UnitStatusTrack> {
     match &mut entities[*index.get(&net)?].kind {
         EntityKind::Unit { status, .. } => Some(status),
-        EntityKind::Missile { .. } => None,
+        _ => None,
     }
 }
 
-/// GalaxyVarsFrame v1 的实体变量块，字段 1 和 5 为血量与压制。
+/// GalaxyVarsFrame v1 的实体变量块，单位字段 1、5 为血量与压制，补给堆字段 3 为库存。
 pub(super) fn read_values(
     payload: &[u8],
     ms: i64,
@@ -141,9 +141,13 @@ pub(super) fn read_values(
         let Some(values) = raw.strip_prefix(&[0xa2]) else {
             continue;
         };
-        let Some(track) = track_for(net, index, entities) else {
+        let Some(&i) = index.get(&net) else {
             continue;
         };
+        let kind = &mut entities[i].kind;
+        if matches!(kind, EntityKind::Missile { .. }) {
+            continue;
+        }
         let mut reader = Reader::new(values);
         while reader.pos < values.len() {
             let key = reader.byte()?;
@@ -151,12 +155,13 @@ pub(super) fn read_values(
             let Ok(bytes) = bytes.try_into() else {
                 continue;
             };
-            let samples = match key {
-                1 => &mut track.health,
-                5 => &mut track.stress,
-                _ => continue,
-            };
-            add_value(samples, ms, f64::from(f32::from_le_bytes(bytes)));
+            let value = f64::from(f32::from_le_bytes(bytes));
+            match (&mut *kind, key) {
+                (EntityKind::Unit { status, .. }, 1) => add_value(&mut status.health, ms, value),
+                (EntityKind::Unit { status, .. }, 5) => add_value(&mut status.stress, ms, value),
+                (EntityKind::Supply(stock), 3) => stock.record(ms, value),
+                _ => {}
+            }
         }
     }
     Ok(())

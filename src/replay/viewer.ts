@@ -21,6 +21,7 @@ import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type
 import { TrailLayer } from "./trails";
 import { UnitLayer } from "./unit-layer";
 import { UnitLabels } from "./unit-labels";
+import { SupplyLayer } from "./supplies";
 import { statusAt } from "./unit-status";
 import { openVideoExport, type VideoSize } from "./video-export";
 import { addDeathBars } from "./death-timeline";
@@ -51,7 +52,7 @@ export interface ViewerPalette {
   stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
 
-export type ViewerLayers = MatchOptions & { pads: boolean; focus: boolean; captions: boolean; unitLabels: boolean };
+export type ViewerLayers = MatchOptions & { pads: boolean; focus: boolean; captions: boolean; unitLabels: boolean; autoHideLabels: boolean };
 export type ViewName = "local" | "wide" | "top";
 
 export interface UnitCard {
@@ -107,7 +108,7 @@ function percentOption(label: string, initial: number, onInput: (fraction: numbe
 export class ReplayViewer {
   readonly root: HTMLDivElement;
   readonly stage: ReplayStage;
-  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: true, captions: true, unitLabels: false };
+  readonly layers: ViewerLayers = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: true, captions: true, unitLabels: false, autoHideLabels: false };
   /** 观察者、选中单位或载入的对局变化时调用。 */
   onChange: (() => void) | null = null;
 
@@ -119,6 +120,7 @@ export class ReplayViewer {
   private projectiles: ProjectileLayer;
   private effects: EffectLayer;
   private zones: ObjectiveLayer;
+  private supplies: SupplyLayer;
   private terrain: ReplayTerrain | null = null;
   private map: ReplayMap | null = null;
   private mapIndex: Promise<MapEntry[]> | null = null;
@@ -235,6 +237,7 @@ export class ReplayViewer {
     this.projectiles = new ProjectileLayer(this.stage.scene, this.units.light, this.theme);
     this.effects = new EffectLayer(this.stage.scene, this.theme, ratio);
     this.zones = new ObjectiveLayer(this.stage.scene, this.theme);
+    this.supplies = new SupplyLayer(this.stage.scene);
 
     this.stage.onFrame = now => this.frame(now);
     this.stage.afterFrame = () => this.updateTransport();
@@ -251,7 +254,7 @@ export class ReplayViewer {
       },
       onClick: (x, y) => {
         if (!this.match) return;
-        const id = this.pickUnit(x, y);
+        const id = this.pickEntity(x, y);
         if (id !== null && id !== this.units.selected && this.soundSwitch.checked) {
           void this.auditionSound("select");
         }
@@ -349,6 +352,7 @@ export class ReplayViewer {
     this.units.selected = null;
     this.units.hovered = null;
     this.zones.build(scene.zones.map(z => ({ id: z.uid, name: z.name, outline: z.outline })), this.terrain!.height);
+    this.supplies.build(scene.supplies, this.terrain!.height);
     this.buildZoneLabels();
     this.t = 0;
     this.el.seek.max = String(scene.duration);
@@ -375,6 +379,7 @@ export class ReplayViewer {
     this.audio.setScene(null);
     this.units.selected = this.units.hovered = null;
     this.zones.clear();
+    this.supplies.clear();
     this.buildZoneLabels();
     this.options.emptyText = message;
     this.showEmpty();
@@ -431,6 +436,7 @@ export class ReplayViewer {
     this.layers[key] = on;
     const input = this.layerInputs.get(key);
     if (input) input.checked = on;
+    if (key === "autoHideLabels") this.badges.autoHide = on;
     if (key === "focus") {
       if (on && this.selected !== null) this.startFollowing(this.selected);
       if (!on) this.stopFollowing();
@@ -466,7 +472,8 @@ export class ReplayViewer {
     const projectionRow = html("label", "rv-option-row", "投影方式");
     projectionRow.append(projection);
     panel.append(projectionRow, percentOption("景深", 0, value => this.stage.setDepthOfField(value)));
-    panel.append(layerOption("unitLabels", "游戏单位标签"), percentOption("标签不透明度", 100, value => this.badges.setOpacity(value)));
+    panel.append(layerOption("unitLabels", "游戏单位标签"), layerOption("autoHideLabels", "自动隐藏重叠标签"),
+      percentOption("标签不透明度", 100, value => this.badges.setOpacity(value)));
 
     const menu = html("details", "rv-menu");
     const toggle = html("summary");
@@ -779,8 +786,8 @@ export class ReplayViewer {
     else this.setView("wide");
   }
 
-  private pickUnit(x: number, y: number) {
-    const label = this.layers.unitLabels && !this.root.classList.contains("rv-ui-hidden") ? this.badges.pick(x, y) : null;
+  private pickEntity(x: number, y: number) {
+    const label = this.root.classList.contains("rv-ui-hidden") ? null : this.badges.pick(x, y);
     return label ?? this.units.pick(this.stage.camera, x, y, this.stage.width, this.stage.height);
   }
 
@@ -793,7 +800,7 @@ export class ReplayViewer {
     let follow = this.follow;
     // 同一位置连续滚动时，经过指针的其他单位不能抢走镜头。
     if (!follow || !Number.isFinite(follow.wheelX) || Math.hypot(x - follow.wheelX, y - follow.wheelY) > 4) {
-      const id = this.pickUnit(x, y);
+      const id = this.pickEntity(x, y);
       if (id !== null && id !== follow?.id) {
         this.startFollowing(id, x, y);
         follow = this.follow;
@@ -881,7 +888,7 @@ export class ReplayViewer {
       this.drawAt(this.t, now / 1000);
       this.centerOnUnit(now);
       if (this.pointer) {
-        const hovered = this.pickUnit(this.pointer.x, this.pointer.y);
+        const hovered = this.pickEntity(this.pointer.x, this.pointer.y);
         if (hovered !== this.units.hovered) {
           this.units.hovered = hovered;
           this.stage.invalidate();
@@ -900,6 +907,7 @@ export class ReplayViewer {
     this.projectiles.begin(wpp);
     this.effects.begin(wpp);
     this.terrain?.frame(wpp);
+    this.supplies.draw(time);
     this.match?.draw(time, wpp, this.theme, this.layers);
     this.units.end();
     this.trails.end();
@@ -973,7 +981,8 @@ export class ReplayViewer {
           ctx.fillStyle = this.theme.objective[z.owner];
           ctx.fillText(z.name, point.x, point.y);
         }
-        if (this.layers.unitLabels && this.match) this.badges.drawVideo(ctx, stage, this.units, this.match.scene, time, animationTime, this.styles);
+        const labels = this.labelFrame(time, animationTime);
+        if (labels) this.badges.drawVideo(ctx, labels);
         ctx.textAlign = "left";
         ctx.fillStyle = this.hud.fg;
         ctx.font = `600 15px ${this.hud.font}`;
@@ -1040,6 +1049,13 @@ export class ReplayViewer {
     });
   }
 
+  private labelFrame(time: number, animationTime: number) {
+    const scene = this.match?.scene;
+    if (!scene || (!this.layers.unitLabels && !scene.supplies.length)) return null;
+    return { stage: this.stage, units: this.units, supplies: this.supplies, scene,
+      time, animationTime, showUnits: this.layers.unitLabels, styles: this.styles };
+  }
+
   private placeLabels(animationTime: number) {
     if (this.root.classList.contains("rv-ui-hidden")) {
       this.badges.hide();
@@ -1049,6 +1065,7 @@ export class ReplayViewer {
     const screen = { x: 0, y: 0 };
     const reserved = this.reservedRects();
     const badgeObstacles = [...reserved];
+    const labels = this.labelFrame(this.t, animationTime);
     this.zones.entries().forEach((z, i) => {
       const tag = this.zoneTags[i];
       if (!tag) return;
@@ -1058,11 +1075,10 @@ export class ReplayViewer {
       if (tag.hidden || !p) return;
       tag.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`;
       tag.style.color = this.theme.objective[z.owner];
-      if (this.layers.unitLabels) badgeObstacles.push({ left: p.x - w, right: p.x + w, top: p.y - h, bottom: p.y + h });
+      if (labels) badgeObstacles.push({ left: p.x - w, right: p.x + w, top: p.y - h, bottom: p.y + h });
     });
-    if (this.layers.unitLabels && this.match) {
-      this.badges.show(this.stage, this.units, this.match.scene, this.t, animationTime, this.styles, badgeObstacles);
-    } else this.badges.hide();
+    if (labels) this.badges.show(labels, badgeObstacles);
+    else this.badges.hide();
     const hover = this.el.hover;
     hover.hidden = true;
     const id = this.units.hovered;
@@ -1139,6 +1155,7 @@ export class ReplayViewer {
     this.stage.onFrame = this.stage.afterFrame = null;
     this.terrain?.dispose();
     this.zones.clear();
+    this.supplies.dispose();
     this.stage.scene.traverse(o => {
       if (!(o instanceof Mesh)) return;
       o.geometry.dispose();

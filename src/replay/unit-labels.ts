@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import type { ReplayStage } from "./stage";
-import type { ReplayScene, SceneUnit } from "./scene";
+import { supplyLabelAt, type ReplayScene, type SceneSupply, type SceneUnit } from "./scene";
+import type { SupplyLayer } from "./supplies";
 import type { UnitLayer } from "./unit-layer";
 import type { PlayerStyle } from "./theme";
 import { statusAt, stressNames } from "./unit-status";
@@ -19,7 +20,8 @@ function iconIndex(unit: SceneUnit) {
   return row[0];
 }
 const componentSprites = ["LabelIcon_AimShoot", "LabelIcon_AmmoLoad", "LabelIcon_Optics", "LabelIcon_Mobility"];
-const names = ["Label_BG", "Label_Border", "Label_HP_Bg", "Label_HP_Outline", "Label_HP_Progress", "Label_StressGlow", ...componentSprites];
+const supplySprites = ["Label_BG", "Label_Border", "Label_SupplyIcon"];
+const allSprites = [...supplySprites, "Label_HP_Bg", "Label_HP_Outline", "Label_HP_Progress", "Label_StressGlow", ...componentSprites, "units"];
 const damageColors = [undefined, "#ffc04d", "#ff5551"];
 const stressColors = ["", "#ffd170", "#ff605f"];
 const labelScale = 0.9;
@@ -27,7 +29,14 @@ const foregroundOpacity = 0.9;
 const backgroundOpacity = 0.5;
 const pulsePeriod = 3.6;
 export interface LabelRect { left: number; top: number; right: number; bottom: number }
-interface Badge extends LabelRect { unit: SceneUnit; x: number; y: number; selected: boolean }
+interface Badge extends LabelRect {
+  entity: SceneUnit | SceneSupply; x: number; y: number; selected: boolean; scale: number;
+  supplyTitle?: { text: string; x: number; y: number };
+}
+interface LabelFrame {
+  stage: ReplayStage; units: UnitLayer; supplies: SupplyLayer; scene: ReplayScene;
+  showUnits: boolean; time: number; animationTime: number; styles: Map<number, PlayerStyle>;
+}
 
 function intersects(a: LabelRect, b: LabelRect) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -42,9 +51,10 @@ export class UnitLabels {
   private tints = new Map<string, HTMLCanvasElement>();
   private visible: Badge[] = [];
   private position = new Vector3();
-  private started = false;
+  private requested = new Set<string>();
   private opacity = foregroundOpacity;
   pulsing = false;
+  autoHide = false;
 
   constructor(private invalidate: () => void) {
     this.canvas.className = "rv-game-labels";
@@ -59,10 +69,10 @@ export class UnitLabels {
     this.invalidate();
   }
 
-  private load() {
-    if (this.started) return;
-    this.started = true;
-    for (const name of [...names, "units"]) {
+  private load(names: string[]) {
+    for (const name of names) {
+      if (this.requested.has(name)) continue;
+      this.requested.add(name);
       const img = new Image();
       img.onload = () => { this.art.set(name, img); this.invalidate(); };
       img.src = name === "units" ? atlasUrl : spriteUrls[`./unit-label-assets/${name}.png`];
@@ -95,31 +105,32 @@ export class UnitLabels {
   }
 
   pick(x: number, y: number) {
-    return this.visible.find(b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)?.unit.id ?? null;
+    return this.visible.find(b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)?.entity.id ?? null;
   }
 
-  show(stage: ReplayStage, units: UnitLayer, scene: ReplayScene, time: number, animationTime: number, styles: Map<number, PlayerStyle>, reserved: LabelRect[]) {
+  show(frame: LabelFrame, reserved: LabelRect[]) {
     if (this.opacity === 0) return;
-    this.load();
     this.canvas.hidden = false;
-    const { shown, pulsing } = this.render(this.ctx, stage, units, scene, time, animationTime, styles, reserved);
+    const { shown, pulsing } = this.render(this.ctx, frame, reserved);
     this.visible = shown;
     this.pulsing = pulsing;
   }
 
-  drawVideo(ctx: CanvasRenderingContext2D, stage: ReplayStage, units: UnitLayer, scene: ReplayScene, time: number, animationTime: number, styles: Map<number, PlayerStyle>) {
+  drawVideo(ctx: CanvasRenderingContext2D, frame: LabelFrame) {
     if (this.opacity === 0) return;
     this.exportCtx ??= document.createElement("canvas").getContext("2d")!;
-    this.render(this.exportCtx, stage, units, scene, time, animationTime, styles, []);
+    this.render(this.exportCtx, frame, []);
     // 与页面的 CSS opacity 一致，整层合成一次，字形与描边的重叠处也能透出底图。
     ctx.save();
     ctx.globalAlpha *= this.opacity;
     ctx.shadowBlur = 0;
-    ctx.drawImage(this.exportCtx.canvas, 0, 0, stage.width, stage.height);
+    ctx.drawImage(this.exportCtx.canvas, 0, 0, frame.stage.width, frame.stage.height);
     ctx.restore();
   }
 
-  private render(ctx: CanvasRenderingContext2D, stage: ReplayStage, units: UnitLayer, scene: ReplayScene, time: number, animationTime: number, styles: Map<number, PlayerStyle>, reserved: LabelRect[]) {
+  private render(ctx: CanvasRenderingContext2D, frame: LabelFrame, reserved: LabelRect[]) {
+    const { stage, units, supplies, scene, showUnits, time, animationTime, styles } = frame;
+    this.load(showUnits ? allSprites : supplySprites);
     const dpr = stage.pixelRatio.value;
     const w = Math.round(stage.width * dpr), h = Math.round(stage.height * dpr);
     if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
@@ -133,7 +144,8 @@ export class UnitLabels {
     ctx.save();
     ctx.shadowBlur = 0;
     ctx.font = '600 11px "Segoe UI", sans-serif';
-    for (const anchor of units.anchors()) {
+    const fits = (box: LabelRect) => box.left >= 0 && box.right <= stage.width && box.top >= 0 && box.bottom <= stage.height && !reserved.some(r => intersects(r, box));
+    for (const anchor of showUnits ? units.anchors() : []) {
       const unit = scene.byId.get(anchor.id);
       if (!unit || (unit.death !== null && time >= unit.death)) continue;
       const p = stage.toScreen(this.position.set(anchor.x, anchor.y, anchor.z));
@@ -141,30 +153,58 @@ export class UnitLabels {
       const x = Math.round(p.x), y = Math.round(p.y) - 8;
       const selected = unit.id === units.selected;
       const half = labelScale * Math.max(selected ? 48 : 30, Math.min(75, ctx.measureText(unit.name).width / 2 + 3));
-      const box = { unit, selected, x, y, left: x - half, right: x + half, top: y - labelScale * (selected ? 73 : 58), bottom: y };
-      if (box.left < 0 || box.right > stage.width || box.top < 0 || box.bottom > stage.height || reserved.some(r => intersects(r, box))) continue;
-      candidates.push(box);
+      const badge = { entity: unit, selected, x, y, scale: labelScale, left: x - half, right: x + half, top: y - labelScale * (selected ? 73 : 58), bottom: y };
+      if (fits(badge)) candidates.push(badge);
     }
-    const priority = (b: Badge) => b.selected ? 2 : b.unit.id === units.hovered ? 1 : 0;
-    candidates.sort((a, b) => priority(b) - priority(a) || a.unit.id - b.unit.id);
+    for (const { data, anchor } of supplies.visibleLabels()) {
+      const p = stage.toScreen(anchor);
+      if (!p) continue;
+      const selected = data.id === units.selected;
+      const scale = Math.min(labelScale, Math.max(0.45, 1.5 / stage.worldPerPixel));
+      const x = Math.round(p.x), y = Math.round(p.y + 25 * scale);
+      const badge: Badge = { entity: data, selected, x, y, scale, left: x - 28 * scale, right: x + 28 * scale, top: y - 44 * scale, bottom: y };
+      if (!fits(badge)) continue;
+      const text = selected || data.id === units.hovered ? supplyLabelAt(data, time) : null;
+      if (text) {
+        // Keep the title legible at every zoom. At a HUD edge the badge remains pickable.
+        const half = (ctx.measureText(text).width / 2 + 3) * labelScale;
+        const tx = Math.max(half, Math.min(stage.width - half, x));
+        for (const bottom of [badge.top - 6, badge.bottom + 20]) {
+          const title = { left: tx - half, right: tx + half, top: bottom - 14, bottom };
+          if (!fits(title)) continue;
+          badge.supplyTitle = { text, x: tx, y: bottom };
+          badge.left = Math.min(badge.left, title.left);
+          badge.right = Math.max(badge.right, title.right);
+          badge.top = Math.min(badge.top, title.top);
+          badge.bottom = Math.max(badge.bottom, bottom);
+          break;
+        }
+      }
+      candidates.push(badge);
+    }
+    const priority = (b: Badge) => b.selected ? 2 : b.entity.id === units.hovered ? 1 : 0;
+    candidates.sort((a, b) => priority(b) - priority(a) || a.entity.id - b.entity.id);
     const shown: Badge[] = [];
     let pulsing = false;
     for (const b of candidates) {
-      if (shown.some(other => intersects(other, b))) continue;
-      shown.push(b);
-      const state = statusAt(b.unit.status, b.unit.foot, time);
-      if (state.stressLevel) pulsing = true;
-      this.paint(ctx, b, state, animationTime, styles.get(b.unit.player)?.color ?? "#ddd");
+      if (!this.autoHide || !shown.some(other => intersects(other, b))) shown.push(b);
+    }
+    // pick() 按优先级从前往后命中。倒序绘制让选中与悬停的标签也在视觉上置顶。
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const b = shown[i];
+      const stressed = this.paint(ctx, b, time, animationTime, styles);
+      if (stressed) pulsing = true;
     }
     ctx.restore();
     return { shown, pulsing };
   }
 
-  private paint(ctx: CanvasRenderingContext2D, badge: Badge, state: ReturnType<typeof statusAt>, animationTime: number, color: string) {
-    const { unit, selected, x, y } = badge;
+  private paint(ctx: CanvasRenderingContext2D, badge: Badge, time: number, animationTime: number, styles: Map<number, PlayerStyle>) {
+    const { entity, selected, x, y, scale } = badge;
+    const color = "player" in entity ? styles.get(entity.player)?.color ?? "#ddd" : selected ? "#fff" : "#bcc6ce";
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(labelScale, labelScale);
+    ctx.scale(scale, scale);
     const draw = (name: string, x: number, y: number, w: number, h: number, tint?: string) => {
       const img = this.sprite(name, tint);
       if (img) ctx.drawImage(img, x, y, w, h);
@@ -175,6 +215,28 @@ export class UnitLabels {
     draw("Label_BG", -28, -44, 56, 44);
     ctx.restore();
     draw("Label_Border", -28, -44, 56, 44, color);
+    const title = (label: string, at: number, tint: string) => {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#111820";
+      ctx.strokeText(label, 0, at, 146);
+      ctx.fillStyle = tint;
+      ctx.fillText(label, 0, at, 146);
+    };
+    if (!("unit" in entity)) {
+      draw("Label_SupplyIcon", -20, -36, 40, 40 * 158 / 292);
+      if (badge.supplyTitle) {
+        ctx.translate((badge.supplyTitle.x - x) / scale, (badge.supplyTitle.y - y) / scale);
+        ctx.scale(labelScale / scale, labelScale / scale);
+        title(badge.supplyTitle.text, 0, "#fff");
+      }
+      ctx.restore();
+      return false;
+    }
+    const unit = entity;
+    const state = statusAt(unit.status, unit.foot, time);
     const level = state.stressLevel;
     if (level) {
       ctx.save();
@@ -205,16 +267,6 @@ export class UnitLabels {
         if (tint) draw(name, [-29, -18, 6, 17][i], i === 0 || i === 3 ? -18 : -13, 12, 12, tint);
       });
     }
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "#111820";
-    const title = (label: string, at: number, tint: string) => {
-      ctx.strokeText(label, 0, at, 146);
-      ctx.fillStyle = tint;
-      ctx.fillText(label, 0, at, 146);
-    };
     title(unit.name, -44, "#fff");
     if (selected) {
       const hp = state.health == null ? "血量未知" : `${Math.round(state.health * 10) / 10}/${state.maxHealth ?? "?"} HP`;
@@ -222,5 +274,6 @@ export class UnitLabels {
       title(hp + stress, -58, level ? stressColors[level] : "#dce8ec");
     }
     ctx.restore();
+    return !!level;
   }
 }

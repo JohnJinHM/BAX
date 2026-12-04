@@ -53,6 +53,7 @@ pub struct ReplaySceneFile {
     pub zone_count: Option<i64>,
     // [开战后的秒数, 游戏建筑编号]
     pub building_destructions: Vec<(f64, i32)>,
+    pub supplies: Vec<SceneSupply>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -69,6 +70,19 @@ pub struct ScenePlayer {
     pub id: i64,
     pub name: String,
     pub team: SceneSide,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SceneSupply {
+    pub id: i64,
+    pub x: f64,
+    pub z: f64,
+    pub born: f64,
+    pub end: Option<f64>,
+    pub weight_kg: Vec<(f64, i64)>,
+    pub active: Vec<(f64, f64)>,
 }
 
 #[derive(Debug, Serialize)]
@@ -538,6 +552,7 @@ struct Sample {
 }
 
 enum EntityKind {
+    Supply(SupplyStock),
     Unit {
         unit: i64,
         info: Option<usize>,
@@ -548,6 +563,35 @@ enum EntityKind {
         source: Option<i64>,
         target: Option<i64>,
     },
+}
+
+#[derive(Default)]
+struct SupplyStock {
+    awaiting_landing: bool,
+    points: Option<f64>,
+    weight_kg: Vec<(i64, i64)>,
+    active: Vec<(i64, i64)>,
+}
+
+impl SupplyStock {
+    fn record(&mut self, ms: i64, points: f64) {
+        if !points.is_finite() {
+            return;
+        }
+        if self.points.is_some_and(|last| points < last) {
+            // 游戏每次消耗都会触发一秒光效，期间再次消耗就续接。
+            let until = ms.saturating_add(1000);
+            match self.active.last_mut() {
+                Some(last) if ms <= last.1 => last.1 = until,
+                _ => self.active.push((ms, until)),
+            }
+        }
+        self.points = Some(points);
+        let kg = points.round().max(0.0) as i64;
+        if self.weight_kg.last().is_none_or(|s| s.1 != kg) {
+            self.weight_kg.push((ms, kg));
+        }
+    }
 }
 
 struct Entity {
@@ -651,7 +695,7 @@ fn assemble(
                 let mut packet = sized_packet(payload, 2)?;
                 let flags = packet.varint()?;
                 let key = packet.blob()?;
-                if key != b"Unit" && key != b"Missile" {
+                if !matches!(key, b"Unit" | b"Missile" | b"Supply") {
                     continue;
                 }
                 if flags & 2 != 0 {
@@ -686,6 +730,15 @@ fn assemble(
                         info: instance.info_index,
                         status: UnitStatusTrack::initial(&descriptor, unit, &info.options, ms)?,
                     }
+                } else if key == b"Supply" {
+                    let mut stock = SupplyStock {
+                        awaiting_landing: descriptor.int(7).unwrap_or(0) != 0,
+                        ..Default::default()
+                    };
+                    if descriptor.bytes(1).is_some_and(|v| v.len() == 4) {
+                        stock.record(ms, descriptor.f32(1));
+                    }
+                    EntityKind::Supply(stock)
                 } else {
                     let shot =
                         Fields::parse(Fields::parse(descriptor.need_bytes(3)?)?.need_bytes(1)?)?;
@@ -713,6 +766,26 @@ fn assemble(
                 }
             }
             (0xdd, 0x00) => status::read_values(payload, ms, &index, &mut entities)?,
+            (0x02, 0x05) => {
+                let mut packet = sized_packet(payload, 2)?;
+                let Some(&i) = index.get(&packet.signed()?) else {
+                    continue;
+                };
+                let entity = &mut entities[i];
+                let EntityKind::Supply(stock) = &mut entity.kind else {
+                    continue;
+                };
+                if stock.awaiting_landing {
+                    packet.varint()?; // 组件地址
+                    if packet.varint()? == 33 && packet.data.len() - packet.pos == 32 {
+                        let xyz = [packet.f32()?, packet.f32()?, packet.f32()?].map(f64::from);
+                        entity.born = ms;
+                        entity.track.clear();
+                        entity.track.push((ms, xyz));
+                        stock.awaiting_landing = false;
+                    }
+                }
+            }
             (0x02, 0x18) => status::read_components(payload, ms, &index, &mut entities)?,
             (214, _) => {
                 for (net, change) in transforms(payload)? {
@@ -819,6 +892,7 @@ fn assemble(
         slots: i64,
     }
     let mut drafts: Vec<Draft> = Vec::new();
+    let mut supplies = Vec::new();
     let mut missiles: Vec<(SceneMissile, Vec<Sample>)> = Vec::new();
     for e in entities {
         let samples: Vec<Sample> = e
@@ -832,6 +906,30 @@ fn assemble(
         let born = r2(seconds(e.born));
         let end = e.end.map(|ms| r2(seconds(ms)));
         match e.kind {
+            EntityKind::Supply(stock) => {
+                if stock.awaiting_landing {
+                    continue;
+                }
+                let [x, _, z] = e.track[0].1;
+                let aligned = |ms| round_to(seconds(ms), 1000.0);
+                supplies.push(SceneSupply {
+                    id: e.id,
+                    x: r1(x),
+                    z: r1(-z),
+                    born: aligned(e.born),
+                    end: e.end.map(aligned),
+                    weight_kg: stock
+                        .weight_kg
+                        .into_iter()
+                        .map(|(t, kg)| (aligned(t), kg))
+                        .collect(),
+                    active: stock
+                        .active
+                        .into_iter()
+                        .map(|(a, b)| (aligned(a), aligned(b)))
+                        .collect(),
+                });
+            }
             EntityKind::Unit { unit, info, status } => {
                 let row = units_table.get(&unit);
                 let info = info.and_then(|i| details.unit_infos.get(i));
@@ -1038,6 +1136,7 @@ fn assemble(
         control,
         zone_count: stats.total_objective_zones_count,
         building_destructions,
+        supplies,
     })
 }
 
