@@ -46,6 +46,10 @@ GLB 坐标为 `(Unity X, Unity Y, -Unity Z)`。模型覆盖静态地形与建筑
 
 逐实例核对了游戏位置表与 GLB 的位置、旋转和缩放。BA-Briefing 与 BAX 的浏览器加载检查覆盖 22 张图，逐图检查了建筑数量、大型地物数量、驻守高亮和分类纹理尺寸。
 
+## 道路与建筑摧毁
+
+22 张正式地图使用游戏中的道路、机场和桥面网格。导出工具将地表分类中缺少网格的路面轮廓补齐，再沿地形三角面切分并保存为 `roads.bin.gz`。回放仅在收到建筑摧毁记录（`00 54`）后将对应实例变暗，保留 60% 不透明度、原有高度和驻守判定。拖动时间轴会重新取样该状态。
+
 ## 本机复现
 
 在 BAX 根目录运行。二维导出复用相邻 BA-Units 项目的任务数据读取函数。两个脚本只读取游戏安装，二进制资源保存在本机导出目录。
@@ -60,4 +64,5 @@ $python = '.local/replay-map-env/Scripts/python.exe'
 & $python tools/replay-maps/export_terrain.py --game $game --out .local/replay-maps
 & $python tools/replay-maps/export_buildings.py --game $game --out .local/replay-maps
 & $python tools/replay-maps/pack_maps.py --maps .local/replay-maps --out public/replay-maps
+& $python tools/replay-maps/export_roads.py --game $game --maps public/replay-maps
 ```

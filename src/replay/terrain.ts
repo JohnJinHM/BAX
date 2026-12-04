@@ -25,6 +25,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import type { CoverMap } from "./cover";
 import { buildingMaterial, buildingOutlineMaterial, terrainMaterial, type LightUniforms } from "./materials";
+import { roadGeometry } from "./roads";
 import { edgeDirections } from "./models";
 import type { ReplayTheme } from "./theme";
 
@@ -46,6 +47,9 @@ export interface ReplayTerrain {
   setGarrisons(garrisons: Map<number, Color>): void;
   /** 每帧调用：描边按屏幕像素换算。 */
   frame(worldPerPixel: number): void;
+  setBuildingDestructions(events: [number, number][]): void;
+  sampleBuildings(time: number): void;
+  addRoads(bytes: ArrayBuffer): Promise<void>;
   setCover(cover: CoverMap | null): void;
   readonly cover: CoverMap | null;
   setTheme(theme: ReplayTheme): void;
@@ -76,13 +80,18 @@ export async function loadBuildingTemplates(bytes: ArrayBuffer): Promise<Buildin
 }
 
 /** 规则网格上的双线性高度查询。 */
-function gridHeight(bounds: Bounds, n: number, samples: Float32Array) {
+function gridHeight(bounds: Bounds, n: number, samples: Float32Array, triangular = false) {
   const dx = (bounds.xmax - bounds.xmin) / n, dz = (bounds.zmax - bounds.zmin) / n;
   return (x: number, z: number) => {
     const u = Math.min(Math.max((x - bounds.xmin) / dx, 0), n - 1e-4);
     const v = Math.min(Math.max((z - bounds.zmin) / dz, 0), n - 1e-4);
     const i = Math.floor(u), j = Math.floor(v), fx = u - i, fz = v - j;
     const at = (a: number, b: number) => samples[a + b * (n + 1)];
+    if (triangular) {
+      const nw = at(i, j), ne = at(i + 1, j), sw = at(i, j + 1), se = at(i + 1, j + 1);
+      return fx + fz <= 1 ? nw + fx * (ne - nw) + fz * (sw - nw)
+        : se + (1 - fx) * (sw - se) + (1 - fz) * (ne - se);
+    }
     const top = at(i, j) + (at(i + 1, j) - at(i, j)) * fx;
     const bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx;
     return top + (bottom - top) * fz;
@@ -101,11 +110,27 @@ const triangles = (g: BufferGeometry) => (g.index ? g.index.count : g.getAttribu
 // ---------------------------------------------------------------- 建筑
 
 const CELL = 64;
+const float = new Float32Array(1), bits = new Int32Array(float.buffer);
+function floatHash(value: number) {
+  float[0] = value || 0;
+  return bits[0];
+}
+
+/** BuildingService.InitBuildingSegment hashes the Unity root position and its Euler Y
+ * angle as float32. glTF uses the opposite Z axis. */
+function networkBuildingId(matrix: Matrix4) {
+  const e = matrix.elements;
+  const position = floatHash(e[12]) ^ (floatHash(e[13]) << 2) ^ (floatHash(-e[14]) >> 2);
+  let yaw = Math.atan2(-e[8], e[10]) * 180 / Math.PI;
+  if (yaw < -0.0001 * 180 / Math.PI) yaw += 360; // Unity Quaternion.Internal_MakePositive
+  return (Math.imul(position, 31) + floatHash(yaw) + 0x5657) | 0;
+}
 
 interface Batch {
   geometry: BufferGeometry;
   mesh: InstancedMesh;
   garrison: InstancedBufferAttribute;
+  destroyedAt: InstancedBufferAttribute;
   matrices: Matrix4[];
   outline: InstancedMesh | null;
 }
@@ -118,10 +143,11 @@ class BuildingSet {
   private batches: Batch[] = [];
   private outlineMaterial = buildingOutlineMaterial();
   private lit = new Set<number>();
+  private networkIds = new Map<number, number>();
   private signature = "";
   triangles = 0;
 
-  constructor(private root: Group, private material: ShaderMaterial) {}
+  constructor(private root: Group, private materials: ShaderMaterial[]) {}
 
   /** 一种建筑模板的全部实例；enterable 为 false 的大型地物只画出来，不参与驻守判定。 */
   add(template: BufferGeometry, matrices: Matrix4[], enterable = true) {
@@ -129,8 +155,15 @@ class BuildingSet {
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
     const garrison = new InstancedBufferAttribute(new Float32Array(matrices.length * 4), 4).setUsage(DynamicDrawUsage);
+    const destroyedAt = new InstancedBufferAttribute(new Float32Array(matrices.length).fill(Infinity), 1);
     geometry.setAttribute("garrison", garrison);
-    const mesh = new InstancedMesh(geometry, this.material, matrices.length);
+    geometry.setAttribute("destroyedAt", destroyedAt);
+    // 只有含摧毁事件的批次会用到第二遍绘制。同一份几何和实例矩阵供两遍共用。
+    geometry.clearGroups();
+    geometry.addGroup(0, geometry.getAttribute("position").count, 0);
+    geometry.addGroup(0, geometry.getAttribute("position").count, 1);
+    const mesh = new InstancedMesh(geometry, this.materials[0], matrices.length);
+    mesh.renderOrder = -2;
     const batch = this.batches.length;
     const center = new Vector3(), low = new Vector3(), high = new Vector3();
     matrices.forEach((m, index) => {
@@ -149,6 +182,8 @@ class BuildingSet {
         hx: (box.max.x - box.min.x) / 2 * sx, hz: (box.max.z - box.min.z) / 2 * sz, base: low.y, top: high.y,
       });
       this.refs.push({ batch, index });
+      const networkId = networkBuildingId(m);
+      this.networkIds.set(networkId, this.networkIds.has(networkId) ? -1 : id);
       const reach = Math.hypot(this.footprints[id].hx, this.footprints[id].hz);
       for (let gx = Math.floor((center.x - reach) / CELL); gx <= Math.floor((center.x + reach) / CELL); gx++) {
         for (let gz = Math.floor((center.z - reach) / CELL); gz <= Math.floor((center.z + reach) / CELL); gz++) {
@@ -160,7 +195,7 @@ class BuildingSet {
     });
     mesh.computeBoundingSphere();
     this.root.add(mesh);
-    this.batches.push({ geometry, mesh, garrison, matrices, outline: null });
+    this.batches.push({ geometry, mesh, garrison, destroyedAt, matrices, outline: null });
     this.triangles += triangles(geometry) * matrices.length;
   }
 
@@ -174,6 +209,31 @@ class BuildingSet {
       if (Math.abs(dx * f.ux + dz * f.uz) <= f.hx + 0.5 && Math.abs(dx * f.vx + dz * f.vz) <= f.hz + 0.5) return id;
     }
     return -1;
+  }
+
+  setDestructions(events: [number, number][]) {
+    // 同一张地形可以载入另一场对局。没有摧毁事件的实例始终显示原色。
+    for (const { destroyedAt, mesh } of this.batches) {
+      mesh.material = this.materials[0];
+      destroyedAt.array.fill(Infinity);
+      destroyedAt.needsUpdate = true;
+    }
+    for (const [t, hash] of events) {
+      // Rotation normalization in the GLB and Unity's float trig can differ by three
+      // float32 ULPs. Accept only a unique placement across the entire interval.
+      let id: number | undefined;
+      for (let delta = -3; delta <= 3; delta++) {
+        const candidate = this.networkIds.get((hash + delta) | 0);
+        if (candidate === undefined) continue;
+        if (candidate < 0 || id !== undefined) { id = undefined; break; }
+        id = candidate;
+      }
+      if (id === undefined) continue;
+      const { batch, index } = this.refs[id];
+      this.batches[batch].mesh.material = this.materials;
+      const times = this.batches[batch].destroyedAt;
+      times.setX(index, Math.min(t, times.getX(index)));
+    }
   }
 
   set(garrisons: Map<number, Color>) {
@@ -211,6 +271,8 @@ class BuildingSet {
         if (!g.getAttribute("edge")) g.setAttribute("edge", edgeDirections(g));
         b.outline = new InstancedMesh(g, this.outlineMaterial, Math.max(8, list.length * 2));
         b.outline.instanceColor = new InstancedBufferAttribute(new Float32Array(b.outline.instanceMatrix.count * 3), 3);
+        // 楼体先写入深度，背面扩张出的玩家色只会出现在轮廓上。
+        b.outline.renderOrder = -1;
         b.outline.frustumCulled = false;
         this.root.add(b.outline);
       }
@@ -250,8 +312,10 @@ function finishTerrain(
   set: BuildingSet,
   theme: ReplayTheme,
   groundTriangles: number,
+  surfaceHeight: (x: number, z: number) => number,
   owned: { dispose(): void }[],
 ): ReplayTerrain {
+  let roadTriangles = 0;
   let current = theme;
   let cover: CoverMap | null = null;
   return {
@@ -259,7 +323,19 @@ function finishTerrain(
     bounds,
     height,
     buildings: set.footprints.length,
-    triangles: groundTriangles + set.triangles,
+    get triangles() { return groundTriangles + roadTriangles + set.triangles; },
+    setBuildingDestructions: events => set.setDestructions(events),
+    sampleBuildings: time => { houses.material.uniforms.uReplayTime.value = time; },
+    async addRoads(bytes) {
+      const geometry = await roadGeometry(bytes, bounds, surfaceHeight);
+      const material = ground.roadMaterial();
+      const mesh = new Mesh(geometry, material);
+      mesh.name = "Roads";
+      mesh.renderOrder = 1;
+      root.add(mesh);
+      roadTriangles = triangles(geometry);
+      owned.push(geometry, material);
+    },
     buildingAt: (x, y, z) => set.at(x, y, z),
     building: id => set.footprints[id],
     setGarrisons: g => set.set(g),
@@ -277,6 +353,7 @@ function finishTerrain(
       cover?.dispose();
       ground.material.dispose();
       houses.material.dispose();
+      houses.destroyed.dispose();
     },
   };
 }
@@ -306,14 +383,14 @@ export function heightfieldTerrain(
   root.add(new Mesh(geo, ground.material));
 
   const houses = buildingMaterial(light, theme);
-  const set = new BuildingSet(root, houses.material);
+  const set = new BuildingSet(root, [houses.material, houses.destroyed]);
   const unit = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const q = new Quaternion(), s = new Vector3(), p = new Vector3(), up = new Vector3(0, 1, 0);
   if (opts.buildings?.length) {
     set.add(unit, opts.buildings.map(b => new Matrix4().compose(p.set(b.x, height(b.x, b.z) - 0.5, b.z), q.setFromAxisAngle(up, b.yaw), s.set(b.w, b.h, b.l))));
   }
   for (const t of opts.templates ?? []) set.add(t.geometry, t.matrices, t.enterable);
-  return finishTerrain(root, bounds, height, ground, houses, set, theme, triangles(geo), [geo, unit, opts.map]);
+  return finishTerrain(root, bounds, height, ground, houses, set, theme, triangles(geo), gridHeight(bounds, n, samples, true), [geo, unit, opts.map]);
 }
 
 /**
@@ -356,8 +433,8 @@ export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes
   const houses = buildingMaterial(light, theme);
   const root = new Group();
   root.add(new Mesh(geo, ground.material));
-  const set = new BuildingSet(root, houses.material);
+  const set = new BuildingSet(root, [houses.material, houses.destroyed]);
   for (const [template, { matrices, enterable }] of templates) set.add(template, matrices, enterable);
-  return finishTerrain(root, bounds, gridHeight(bounds, n, samples), ground, houses, set, theme, triangles(geo), [geo, map]);
+  return finishTerrain(root, bounds, gridHeight(bounds, n, samples), ground, houses, set, theme, triangles(geo), gridHeight(bounds, n, samples, true), [geo, map]);
 }
 

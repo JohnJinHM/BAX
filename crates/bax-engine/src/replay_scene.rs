@@ -51,6 +51,8 @@ pub struct ReplaySceneFile {
     pub control: Vec<SceneControl>,
     /// 这局启用的目标区个数，前端据此挑开局布局。
     pub zone_count: Option<i64>,
+    // [开战后的秒数, 游戏建筑编号]
+    pub building_destructions: Vec<(f64, i32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -627,6 +629,7 @@ fn assemble(
     let mut index: HashMap<i64, usize> = HashMap::new();
     let mut offsets: Vec<f64> = Vec::new();
     let mut shots: Vec<Shot> = Vec::new();
+    let mut destroyed_buildings = Vec::new();
     let mut captures: Vec<Capture> = Vec::new();
 
     for (field, value) in Reader::new(stream).fields()?.0 {
@@ -750,6 +753,10 @@ fn assemble(
                     });
                 }
             }
+            (0x00, 0x54) => {
+                let id = sized_packet(payload, 2)?.fields()?.int(1).unwrap_or(0) as i32;
+                destroyed_buildings.push((ms, id));
+            }
             (0x00, 0x51) => {
                 let message = sized_packet(payload, 2)?.fields()?;
                 if message.int(1) == Some(3) {
@@ -778,6 +785,15 @@ fn assemble(
     };
     let offset = (high - 1000.0 + low) / 2.0;
     let seconds = |ms: i64| (ms as f64 - offset) / 1000.0;
+
+    // 同一栋楼只取首次摧毁，时间相同时保留数据流中的顺序。
+    destroyed_buildings.sort_by_key(|&(ms, _)| ms);
+    let mut seen = BTreeSet::new();
+    let building_destructions = destroyed_buildings
+        .into_iter()
+        .filter(|&(_, id)| seen.insert(id))
+        .map(|(ms, id)| (r2(seconds(ms)), id))
+        .collect();
 
     let mut deaths: Vec<(f64, i64, i64)> = details
         .unit_deaths
@@ -1006,6 +1022,7 @@ fn assemble(
         deaths: deaths.into_iter().map(|(t, k, v)| (r2(t), k, v)).collect(),
         control,
         zone_count: stats.total_objective_zones_count,
+        building_destructions,
     })
 }
 

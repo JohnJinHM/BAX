@@ -238,6 +238,12 @@ fn stream() -> Vec<u8> {
     // 未知射手和未知弹药的开火不进场景
     record(&mut s, ms(55), &fire(77, 1, Some(20), None));
     record(&mut s, ms(55), &fire(30, 999_999, Some(20), None));
+    let mut building = Vec::new();
+    int(1, -620688562i64 as u64, &mut building);
+    record(&mut s, ms(50), &sized(&[0, 0x53], &building)); // 受损仍显示原色
+    record(&mut s, ms(58), &sized(&[0, 0x54], &building));
+    record(&mut s, ms(56), &sized(&[0, 0x54], &building)); // 重复记录取最早时间
+    record(&mut s, ms(56), &sized(&[0, 0x54], &[])); // protobuf 默认编号为零
     // 目标区 7：Alpha 占领（两名玩家先后到场），之后被清空
     record(&mut s, ms(60), &capture(7, 1, 11, true));
     record(&mut s, ms(61), &capture(7, 1, 12, true));
@@ -424,6 +430,10 @@ fn zone_control_merges_players_until_the_owner_changes() {
 #[test]
 fn serializes_as_the_viewer_scene_file() {
     let value = serde_json::to_value(scene()).expect("JSON");
+    assert_eq!(
+        value["buildingDestructions"],
+        json!([[56.5, -620688562], [56.5, 0]])
+    );
     assert_eq!(value["match"], 9000002);
     assert_eq!(value["units"][0]["type"], 4);
     assert_eq!(value["units"][1]["carried"], json!([[10.5, 40.5, 20]]));

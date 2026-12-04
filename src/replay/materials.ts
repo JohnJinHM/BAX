@@ -1,7 +1,7 @@
 // 回放共用的着色器。光照写在着色器里（一盏方向光加天光），不用阴影贴图和全屏泛光：
 // 亮边、尾迹和目标区的光晕在各自的材质里画出来，开销固定，文字和细线也不会被泛光糊掉。
 
-import { AdditiveBlending, BackSide, Color, LessEqualDepth, ShaderMaterial, Vector3, type Texture } from "three";
+import { AdditiveBlending, BackSide, Color, DoubleSide, LessEqualDepth, ShaderMaterial, Vector3, type Texture } from "three";
 
 import type { ProjectileKind } from "./models";
 import type { ReplayTheme } from "./theme";
@@ -182,9 +182,20 @@ export function projectileMaterial(light: LightUniforms, theme: ReplayTheme, kin
 
 const buildingVertex = /* glsl */ `
 attribute vec4 garrison;
+attribute float destroyedAt;
+uniform float uReplayTime;
 varying vec3 vNormal;
 varying vec4 vGarrison;
 void main() {
+  #ifdef DESTROYED_BUILDING
+    bool visible = uReplayTime >= destroyedAt;
+  #else
+    bool visible = uReplayTime < destroyedAt;
+  #endif
+  if (!visible) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   mat4 model = modelMatrix;
   #ifdef USE_INSTANCING
     model = model * instanceMatrix;
@@ -209,7 +220,11 @@ void main() {
   // 有步兵驻守：墙面向玩家色染一层，屋顶更亮，远看也能认出是哪一方占着；亮度与全息单位的填充相当
   vec3 held = lit(vGarrison.rgb, n) * mix(0.95, 1.25, smoothstep(0.55, 0.9, n.y));
   color = mix(color, held, vGarrison.a * uTint);
-  gl_FragColor = vec4(color, 1.0);
+  #ifdef DESTROYED_BUILDING
+    gl_FragColor = vec4(color * 0.40, 0.60);
+  #else
+    gl_FragColor = vec4(color, 1.0);
+  #endif
   #include <colorspace_fragment>
 }`;
 
@@ -217,6 +232,7 @@ export function buildingMaterial(light: LightUniforms, theme: ReplayTheme) {
   const m = new ShaderMaterial({
     uniforms: {
       ...light,
+      uReplayTime: { value: 0 },
       uSide: { value: new Color(theme.buildings.side) },
       uRoof: { value: new Color(theme.buildings.roof) },
       uTint: { value: theme.garrison.tint },
@@ -224,8 +240,12 @@ export function buildingMaterial(light: LightUniforms, theme: ReplayTheme) {
     vertexShader: buildingVertex,
     fragmentShader: buildingFragment,
   });
+  const destroyed = new ShaderMaterial({
+    uniforms: m.uniforms, vertexShader: buildingVertex, fragmentShader: buildingFragment,
+    defines: { DESTROYED_BUILDING: 1 }, transparent: true,
+  });
   return {
-    material: m,
+    material: m, destroyed,
     setTheme(t: ReplayTheme) {
       m.uniforms.uSide.value.set(t.buildings.side);
       m.uniforms.uRoof.value.set(t.buildings.roof);
@@ -256,7 +276,7 @@ export function buildingOutlineMaterial() {
         gl_FragColor = vec4(vColor * 1.25, 1.0);
         #include <colorspace_fragment>
       }`,
-    side: BackSide,
+    side: BackSide, transparent: true,
   });
 }
 
@@ -312,11 +332,18 @@ void main() {
   // 有地表分类时底图只给明暗起伏，地物由分类图画出
   lum = mix(lum, 0.32 + 0.35 * lum, uHasCover);
   vec3 color = mix(uLow, uHigh, pow(clamp(lum, 0.0, 1.0), uGamma));
+  #ifdef ROAD_SURFACE
+  if (uHasCover < 0.5) color = mix(color, uRoad, 0.75);
+  #endif
   if (uHasCover > 0.5) {
     vec4 cover = texture2D(uCover, coverUv(vWorld.xz));
     color = mix(color, uWater, cover.b * 0.92);
     color = mix(color, uBuilt, cover.a * 0.6);
+    #ifdef ROAD_SURFACE
+    color = mix(color, uRoad, 0.75);
+    #else
     color = mix(color, uRoad, cover.g * 0.75);
+    #endif
     // 林冠是一层高 uCanopy 米的薄板：沿视线从冠顶高度往下找第一处林地。
     // 冠顶处命中画顶面，更低处命中画朝向镜头的侧壁；俯视时视线垂直，退化成平铺的林地
     vec3 toCamera = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
@@ -413,6 +440,13 @@ export function terrainMaterial(light: LightUniforms, theme: ReplayTheme, map: T
   return {
     material: m,
     setTheme,
+    roadMaterial() {
+      return new ShaderMaterial({
+        uniforms: m.uniforms, vertexShader: terrainVertex, fragmentShader: terrainFragment,
+        defines: { ROAD_SURFACE: 1 }, side: DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+      });
+    },
     /** 地表分类：texture 的 RGBA 依次为林地、道路、水面、建成区；xform 把世界 x、z 换算成纹理坐标。 */
     setCover(texture: Texture | null, xform: [number, number, number, number] = [0, 0, 0, 0]) {
       m.uniforms.uCover.value = texture;

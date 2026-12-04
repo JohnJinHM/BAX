@@ -34,6 +34,7 @@ export interface MapInfo {
   terrain: string | null;
   /** 高度场地图独立的建筑与地物实例。 */
   buildings?: string;
+  roads?: string;
 }
 
 export interface ReplayMap { entry: MapEntry; info: MapInfo; terrain: ReplayTerrain }
@@ -92,6 +93,15 @@ export async function loadReplayMap(base: string, entry: MapEntry, light: LightU
     map.anisotropy = 4;
     terrain = heightfieldTerrain(light, theme, { bounds: info.bounds, segments: SEGMENTS, heightAt: gridSampler(info, grid), map, templates });
   }
-  terrain.setCover(await loadCoverMap(dir).catch(() => null));
+  let vectorRoads = false;
+  if (info.roads) {
+    try {
+      await terrain.addRoads(await (await fetchOk(dir + info.roads)).arrayBuffer());
+      vectorRoads = true;
+    } catch (error) {
+      console.warn("道路几何载入失败，使用地表分类道路。", error);
+    }
+  }
+  terrain.setCover(await loadCoverMap(dir, vectorRoads).catch(() => null));
   return { entry, info, terrain };
 }

@@ -22,12 +22,13 @@ export interface CoverMap {
  * pixels：每像素一个类别编号，行优先，第 0 行为北边。
  * sceneToPixel：[a, b, c, d]，列 = x·a + b，行 = z·c + d（z 为场景坐标，即 −Unity Z）。
  */
-export function coverMap(pixels: Uint8Array, width: number, height: number, sceneToPixel: [number, number, number, number]): CoverMap {
+export function coverMap(pixels: Uint8Array, width: number, height: number, sceneToPixel: [number, number, number, number], vectorRoads = false): CoverMap {
   const [a, b, c, d] = sceneToPixel;
   // 每个原生 3 米采样占一个 RGBA4 纹素；远处通过 mipmap 对分类覆盖率取平均。
   const channels = new Uint16Array(256);
   channels[TerrainClass.forest] = 0xf000;
-  channels[TerrainClass.road] = channels[TerrainClass.runway] = 0x0f00;
+  channels[TerrainClass.road] = vectorRoads ? 0 : 0x0f00;
+  channels[TerrainClass.runway] = channels[TerrainClass.road];
   channels[TerrainClass.water] = 0x00f0;
   channels[TerrainClass.built] = 0x000f;
   const masks = new Uint16Array(pixels.length);
@@ -57,7 +58,7 @@ export function coverMap(pixels: Uint8Array, width: number, height: number, scen
 }
 
 /** 读取导出工具写出的 terrain-classes.png 与 terrain-classes.json。 */
-export async function loadCoverMap(base: string): Promise<CoverMap> {
+export async function loadCoverMap(base: string, vectorRoads = false): Promise<CoverMap> {
   const [info, blob] = await Promise.all([
     fetch(base + "terrain-classes.json").then(r => { if (!r.ok) throw new Error(`terrain-classes.json ${r.status}`); return r.json(); }),
     fetch(base + "terrain-classes.png").then(r => { if (!r.ok) throw new Error(`terrain-classes.png ${r.status}`); return r.blob(); }),
@@ -71,5 +72,5 @@ export async function loadCoverMap(base: string): Promise<CoverMap> {
   const rgba = ctx.getImageData(0, 0, width, height).data;
   const pixels = new Uint8Array(width * height);
   for (let i = 0; i < pixels.length; i++) pixels[i] = rgba[i * 4];
-  return coverMap(pixels, width, height, info.sceneToPixel);
+  return coverMap(pixels, width, height, info.sceneToPixel, vectorRoads);
 }

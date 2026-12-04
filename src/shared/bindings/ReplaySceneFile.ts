@@ -26,4 +26,4 @@ deaths: Array<[number, number, number]>, control: Array<SceneControl>,
 /**
  * 这局启用的目标区个数，前端据此挑开局布局。
  */
-zoneCount: number | null, };
+zoneCount: number | null, buildingDestructions: Array<[number, number]>, };

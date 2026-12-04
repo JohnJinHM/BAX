@@ -296,9 +296,13 @@ async function setScenario(next: Scenario) {
   if (next !== "match") {
     const wanted = el<HTMLSelectElement>("map-source").value;
     if (mapId !== wanted) await loadMap(wanted);
+    terrain?.sampleBuildings(-Infinity);
   } else {
     const slug = findMap(mapIndex ?? [], match!.scene.map)?.slug;
-    if (slug && mapId !== slug) await loadMap(slug);
+    if (slug && mapId !== slug) {
+      const entry = matches.find(m => m.match === match!.scene.match);
+      if (entry) await useMatch(entry);
+    }
   }
   scenario = next;
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-scenario]")) b.setAttribute("aria-pressed", String(b.dataset.scenario === next));

@@ -47,6 +47,7 @@ export class MatchPlayback {
   private counts = { garrisoned: 0, carried: 0, covered: 0, wrecks: 0 };
 
   constructor(readonly scene: ReplayScene, private layers: MatchLayers) {
+    layers.terrain.setBuildingDestructions(scene.buildingDestructions);
     for (const u of scene.units) this.modelKind.set(u.id, u.model);
     for (const p of scene.players) this.team.set(p.id, p.team);
     for (const k of projectileKinds) this.kindColors[k] = new Color();
@@ -101,6 +102,7 @@ export class MatchPlayback {
 
   draw(t: number, worldPerPixel: number, theme: ReplayTheme, opts: MatchOptions) {
     const { units, terrain, effects, zones } = this.layers;
+    terrain.sampleBuildings(t);
     const wpp = worldPerPixel;
     const focusing = opts.focus && units.selected !== null;
     this.garrisons.clear();

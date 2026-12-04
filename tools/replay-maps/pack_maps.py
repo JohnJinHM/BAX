@@ -79,6 +79,7 @@ def pack(maps, out):
             "layouts": layouts(data),
             "heights": {k: heights[k] for k in ("cols", "rows", "step", "origin", "scale")},
             "terrain": "terrain.glb" if glb.exists() else None,
+            **({"roads": "roads.bin.gz"} if (dest / "roads.bin.gz").is_file() else {}),
             **({"buildings": buildings.name} if not glb.exists() else {}),
         })
         minimap(source / "minimap.png", data, dest / "minimap.jpg")

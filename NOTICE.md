@@ -94,7 +94,7 @@ SOFTWARE.
 
 ## 回放地图资源
 
-`public/replay-maps/` 由 `tools/replay-maps/` 的脚本从本机游戏安装导出并打包：地图底图（`minimap.jpg`）、地形高度网格与地表分类（`terrain-heights.bin`、`terrain-classes.png`）、目标区轮廓与开局布局（`map.json`），以及全部正式地图的房区建筑和大型地物（Airbase 收在 `terrain.glb`，高度场地图收在 `buildings.glb`）。由地表分类导出的 SVG 沿用相同的素材权利归属。这些内容取自游戏文件，权利归原权利人所有，不属于 BAX 的 MIT 许可范围。
+`public/replay-maps/` 由 `tools/replay-maps/` 的脚本从本机游戏安装导出并打包：地图底图（`minimap.jpg`）、地形高度网格与地表分类（`terrain-heights.bin`、`terrain-classes.png`）、目标区轮廓与开局布局（`map.json`），以及全部正式地图的房区建筑和大型地物（Airbase 收在 `terrain.glb`，高度场地图收在 `buildings.glb`）。道路网格（`roads.bin.gz`）取自游戏的道路、桥面和机场模型，未覆盖区域由地表分类补绘。道路网格与分类 SVG 沿用相同的素材权利归属。这些内容取自游戏文件，权利归原权利人所有，不属于 BAX 的 MIT 许可范围。
 
 ## 回放单位与弹药表
 
