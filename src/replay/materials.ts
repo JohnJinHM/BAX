@@ -39,14 +39,12 @@ vec3 lit(vec3 base, vec3 n) {
 const unitVertex = /* glsl */ `
 uniform float uScale;
 attribute float tone;
-attribute float emphasis;
 attribute float fade;
 attribute vec2 cover;
 varying vec3 vNormal;
 varying vec3 vColor;
 varying float vTone;
 varying float vHeight;
-varying float vEmphasis;
 varying float vFade;
 varying vec2 vCover;
 void main() {
@@ -55,7 +53,6 @@ void main() {
   vColor = instanceColor;
   vTone = tone;
   vHeight = position.y;
-  vEmphasis = emphasis;
   vFade = fade;
   vCover = cover;
   gl_Position = projectionMatrix * viewMatrix * model * vec4(position * uScale, 1.0);
@@ -64,7 +61,6 @@ void main() {
 const unitFragment = /* glsl */ `
 ${lighting}
 uniform float uGrounded;
-uniform vec3 uMuted;
 uniform float uFill;
 uniform float uRim;
 uniform float uScan;
@@ -76,7 +72,6 @@ varying vec3 vNormal;
 varying vec3 vColor;
 varying float vTone;
 varying float vHeight;
-varying float vEmphasis;
 varying float vFade;
 varying vec2 vCover;
 void main() {
@@ -98,9 +93,6 @@ void main() {
   float alpha = (uFill + 0.3 * max(vTone, 0.0)) * vFade * (1.0 - hidden) + 0.55 * rim * uRim * mix(vFade, 1.0, 0.5) * (1.0 - 0.5 * hidden);
   // 地面单位底部渐隐，像从地面投出来的影像
   alpha *= mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.14, vHeight)), uGrounded);
-  float grey = dot(color, vec3(0.299, 0.587, 0.114));
-  color = mix(mix(vec3(grey), uMuted, 0.55) * 0.8, color, vEmphasis);
-  alpha *= mix(0.5, 1.0, vEmphasis);
   gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
   #include <colorspace_fragment>
 }`;
@@ -108,7 +100,6 @@ void main() {
 export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded: boolean, pixelRatio: number | { value: number }, time: { value: number }) {
   const scale = { value: 1 };
   const cover = { value: theme.unit.cover }, flicker = { value: theme.unit.coverFlicker };
-  const muted = { value: new Color(theme.unit.muted) };
   const fill = { value: theme.unit.fill }, rim = { value: theme.unit.rim }, scan = { value: theme.unit.scan };
   // 先只写深度，再按深度相等着色：半透明模型只显示最前面的一层面，不会透出自身背面和内部的杂乱交线
   const depth = new ShaderMaterial({
@@ -119,7 +110,7 @@ export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded
     transparent: true,
   });
   const body = new ShaderMaterial({
-    uniforms: { ...light, uScale: scale, uGrounded: { value: grounded ? 1 : 0 }, uMuted: muted, uFill: fill, uRim: rim, uScan: scan, uPixelRatio: typeof pixelRatio === "number" ? { value: pixelRatio } : pixelRatio, uTime: time, uCover: cover, uCoverFlicker: flicker },
+    uniforms: { ...light, uScale: scale, uGrounded: { value: grounded ? 1 : 0 }, uFill: fill, uRim: rim, uScan: scan, uPixelRatio: typeof pixelRatio === "number" ? { value: pixelRatio } : pixelRatio, uTime: time, uCover: cover, uCoverFlicker: flicker },
     vertexShader: unitVertex,
     fragmentShader: unitFragment,
     transparent: true,
@@ -132,7 +123,6 @@ export function unitMaterials(light: LightUniforms, theme: ReplayTheme, grounded
     /** 每帧按视距更新模型缩放。 */
     setScale(modelScale: number) { scale.value = modelScale; },
     setTheme(t: ReplayTheme) {
-      muted.value.set(t.unit.muted);
       fill.value = t.unit.fill; rim.value = t.unit.rim; scan.value = t.unit.scan;
       cover.value = t.unit.cover; flicker.value = t.unit.coverFlicker;
     },

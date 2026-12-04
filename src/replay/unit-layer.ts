@@ -29,7 +29,6 @@ interface KindBatch {
   geometry: BufferGeometry;
   depth: InstancedMesh;
   body: InstancedMesh;
-  emphasis: InstancedBufferAttribute;
   fade: InstancedBufferAttribute;
   cover: InstancedBufferAttribute;
   materials: ReturnType<typeof unitMaterials>;
@@ -46,8 +45,6 @@ export interface UnitDraw {
   ground: number;
   yaw: number;
   color: Color;
-  /** 1 为正常，0 为淡化（聚焦其他单位时）。 */
-  emphasis?: number;
   /** 整体不透明度：残骸小于 1。 */
   fade?: number;
   /** 处在林地里的程度（0～1）：填充降低并缓慢闪烁。 */
@@ -166,9 +163,7 @@ export class UnitLayer {
     }
     const model = unitModel(kind);
     const geometry = model.geometry.clone();
-    const emphasis = new InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1).setUsage(DynamicDrawUsage);
     const fade = new InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1).setUsage(DynamicDrawUsage);
-    geometry.setAttribute("emphasis", emphasis);
     geometry.setAttribute("fade", fade);
     const cover = new InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage);
     geometry.setAttribute("cover", cover);
@@ -187,14 +182,13 @@ export class UnitLayer {
       mesh.count = 0;
       this.scene.add(mesh);
     }
-    const batch: KindBatch = { model, geometry, depth, body, emphasis, fade, cover, materials, count: 0, scale: 1 };
+    const batch: KindBatch = { model, geometry, depth, body, fade, cover, materials, count: 0, scale: 1 };
     if (existing) {
       // 帧中途扩容：保留本帧已经写入的实例
       batch.count = existing.count;
       batch.scale = existing.scale;
       body.instanceMatrix.array.set(existing.body.instanceMatrix.array);
       body.instanceColor!.array.set(existing.body.instanceColor!.array);
-      emphasis.array.set(existing.emphasis.array);
       fade.array.set(existing.fade.array);
       cover.array.set(existing.cover.array);
     }
@@ -227,14 +221,12 @@ export class UnitLayer {
     const extra = u.scale ?? 1;
     const fade = u.fade ?? 1;
     const cover = u.cover ?? 0;
-    const emphasis = u.emphasis ?? 1;
     const i = b.count++;
     if (cover > 0) this.coverCount++;
     this.quat.setFromAxisAngle(UP, u.yaw);
     this.matrix.compose(u.position, this.quat, this.scaleVec.setScalar(extra));
     b.body.setMatrixAt(i, this.matrix);
     b.body.setColorAt(i, u.color);
-    b.emphasis.setX(i, emphasis);
     b.fade.setX(i, fade);
     // 相位取自单位编号的黄金分割序列：相邻编号的单位闪烁错开
     b.cover.setXY(i, cover, (u.id * 0.618034) % 1);
@@ -247,13 +239,13 @@ export class UnitLayer {
       this.matrix.makeScale(r, 1, r).setPosition(u.position.x, u.ground + 0.4, u.position.z);
       this.pads.setMatrixAt(k, this.matrix);
       this.pads.setColorAt(k, u.color);
-      this.padStrength.setX(k, (air ? 0.55 : 1) * (0.3 + 0.7 * emphasis) * fade * (1 - 0.4 * cover));
+      this.padStrength.setX(k, (air ? 0.55 : 1) * fade * (1 - 0.4 * cover));
     }
     if (air && !u.bare && this.stemCount * 2 < this.stemPositions.count) {
       const k = this.stemCount++ * 6;
-      const c = u.color, e = (0.35 + 0.65 * emphasis) * fade;
+      const c = u.color;
       this.stemPositions.array.set([u.position.x, u.position.y, u.position.z, u.position.x, u.ground + 0.5, u.position.z], k);
-      this.stemColors.array.set([c.r * e, c.g * e, c.b * e, c.r * 0.25 * e, c.g * 0.25 * e, c.b * 0.25 * e], k);
+      this.stemColors.array.set([c.r * fade, c.g * fade, c.b * fade, c.r * 0.25 * fade, c.g * 0.25 * fade, c.b * 0.25 * fade], k);
     }
 
     const pickY = air ? u.position.y : u.position.y + size * 0.15;
@@ -296,7 +288,7 @@ export class UnitLayer {
         b.body.instanceColor!.clearUpdateRanges();
         b.body.instanceColor!.addUpdateRange(0, b.count * 3);
         b.body.instanceColor!.needsUpdate = true;
-        for (const attr of [b.emphasis, b.fade, b.cover]) {
+        for (const attr of [b.fade, b.cover]) {
           attr.clearUpdateRanges();
           attr.addUpdateRange(0, b.count * attr.itemSize);
           attr.needsUpdate = true;

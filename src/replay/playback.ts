@@ -23,7 +23,7 @@ export interface MatchLayers {
   terrain: ReplayTerrain;
 }
 
-export interface MatchOptions { trails: boolean; shots: boolean; bullets: boolean; cover: boolean; garrison: boolean; focus: boolean }
+export interface MatchOptions { trails: boolean; shots: boolean; bullets: boolean; cover: boolean; garrison: boolean }
 
 /** 开火记录里最长的飞行时间加落点圈：更早的开火不必再看。 */
 const SHOT_WINDOW = 60 + IMPACT_SECONDS;
@@ -103,7 +103,6 @@ export class MatchPlayback {
     const { units, terrain, effects, zones } = this.layers;
     terrain.sampleBuildings(t);
     const wpp = worldPerPixel;
-    const focusing = opts.focus && units.selected !== null;
     this.garrisons.clear();
     this.inside.clear();
     this.counts = { garrisoned: 0, carried: 0, covered: 0, wrecks: 0 };
@@ -122,14 +121,13 @@ export class MatchPlayback {
       if (!sampleTrack(u.track, at, raw)) continue;
       const ground = terrain.height(raw.x, raw.z);
       const selected = u.id === units.selected;
-      const emphasis = focusing && !selected ? 0.28 : 1;
       const color = this.colors.get(u.player) ?? this.wreck;
       const kind = this.modelKind.get(u.id)!;
       if (phase === "wreck") {
         // 击落的飞机不留残骸：坠落位置不在回放里
         if (air) continue;
         this.counts.wrecks++;
-        units.add({ id: u.id, kind, position: pos.set(raw.x, ground, raw.z), ground, yaw: heading(u.track, at), color: this.wreck, emphasis, fade: theme.unit.wreckOpacity, bare: true, air: false });
+        units.add({ id: u.id, kind, position: pos.set(raw.x, ground, raw.z), ground, yaw: heading(u.track, at), color: this.wreck, fade: theme.unit.wreckOpacity, bare: true, air: false });
         continue;
       }
       if (u.foot && opts.garrison) {
@@ -153,7 +151,7 @@ export class MatchPlayback {
         cover = Math.min(1, terrain.cover.forest(raw.x, raw.z) * 1.6);
         if (cover > 0) this.counts.covered++;
       }
-      const size = units.add({ id: u.id, kind, position: pos, ground, yaw: heading(u.track, t), color, emphasis, cover, air, scale: selected ? 1.25 : 1 });
+      const size = units.add({ id: u.id, kind, position: pos, ground, yaw: heading(u.track, t), color, cover, air, scale: selected ? 1.25 : 1 });
       if (opts.trails) {
         trailUnit = u;
         trailFloor = Math.max(u.born, lastBreak(u, t));
@@ -161,7 +159,7 @@ export class MatchPlayback {
         trailTerrain = terrain;
         const seconds = u.model === "jet" || u.model === "bomber" ? theme.trail.jetSeconds : air ? theme.trail.airSeconds : theme.trail.groundSeconds;
         const width = theme.trail.glowPx * wpp * (selected ? 1.45 : 1);
-        appendTrail(this.layers.trails, unitAt, t, seconds, color, width, theme.trail.gain * (focusing && !selected ? 0.3 : 1) * (1 - 0.35 * cover), 12, air ? 0 : 1.5 + 2 * wpp, size * theme.trail.head);
+        appendTrail(this.layers.trails, unitAt, t, seconds, color, width, theme.trail.gain * (1 - 0.35 * cover), 12, air ? 0 : 1.5 + 2 * wpp, size * theme.trail.head);
       }
     }
     terrain.setGarrisons(opts.garrison ? this.garrisons : this.noGarrisons);

@@ -50,8 +50,6 @@ export interface ReplayTheme {
     /** 被击毁、尚未移除的残骸。 */
     wreck: string;
     wreckOpacity: number;
-    /** 被淡化的单位向这个颜色靠拢。 */
-    muted: string;
   };
   /** 近期轨迹：按速度分三档的时长（秒），亮芯与柔光的屏幕宽度（像素），亮度增益，单位一端由暗渐亮的长度（模型长边的倍数）。 */
   trail: { groundSeconds: number; airSeconds: number; jetSeconds: number; corePx: number; glowPx: number; gain: number; head: number };
@@ -97,7 +95,7 @@ export const briefingTheme: ReplayTheme = {
     enemies: ["#ff2b2b", "#ff6f5c", "#ff4f93", "#c8142f", "#c02eb0"],
     neutral: "#c9d3dc",
   },
-  unit: { fill: 0.52, rim: 0.95, scan: 0.16, pad: 0.24, cover: 0.86, coverFlicker: 0.5, wreck: "#e4ecf4", wreckOpacity: 0.36, muted: "#56677a" },
+  unit: { fill: 0.52, rim: 0.95, scan: 0.16, pad: 0.24, cover: 0.86, coverFlicker: 0.5, wreck: "#e4ecf4", wreckOpacity: 0.36 },
   trail: { groundSeconds: 14, airSeconds: 9, jetSeconds: 3.5, corePx: 1.6, glowPx: 7, gain: 1.3, head: 1.6 },
   projectile: {
     body: "#dfe7ef",
@@ -134,7 +132,7 @@ export const thermalTheme: ReplayTheme = {
     enemies: ["#ff4d3a", "#ff8a70", "#ff5f9a", "#e0303f", "#e05ad0"],
     neutral: "#c9c5d6",
   },
-  unit: { ...briefingTheme.unit, wreck: "#ece8f6", muted: "#5d5870" },
+  unit: { ...briefingTheme.unit, wreck: "#ece8f6" },
   projectile: { ...briefingTheme.projectile, missile: "#fffbe8", shell: "#fff7d6" },
 };
 

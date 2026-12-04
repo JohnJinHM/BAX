@@ -105,7 +105,7 @@ let speed = 1;
 let lastTick = 0;
 /** 换场景、载入地图或对局期间时钟不走：否则虚构对局的 90 秒循环会把实际对局的起始时间绕回去。 */
 let loading = true;
-const opts = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true, focus: params.has("focus") };
+const opts = { pads: true, trails: true, shots: true, bullets: true, cover: true, garrison: true };
 
 /** 实际对局：目录、已载入的对局与观察者。 */
 let matches: MatchEntry[] = [];
@@ -417,7 +417,6 @@ function draw() {
 }
 
 function drawDemo(wpp: number) {
-  const focusing = opts.focus && units.selected !== null;
   for (const u of list) {
     if (u.died !== null && t >= u.died) {
       const age = t - u.died;
@@ -430,14 +429,13 @@ function drawDemo(wpp: number) {
     const air = modelSpecs[model].airborne;
     const ground = air ? terrain!.height(pos.x, pos.z) : pos.y;
     const selected = u.id === units.selected;
-    const emphasis = focusing && !selected ? 0.28 : 1;
     const color = colors.get(u.player)!;
-    const size = units.add({ id: u.id, kind: model, position: pos, ground, yaw: yaw.yaw, color, emphasis, scale: selected ? 1.25 : 1 });
+    const size = units.add({ id: u.id, kind: model, position: pos, ground, yaw: yaw.yaw, color, scale: selected ? 1.25 : 1 });
     if (opts.trails && scenario !== "lineup") {
       sampled = u;
       sampledLap = lapOf(u, t);
       const width = theme.trail.glowPx * wpp * (selected ? 1.45 : 1);
-      appendTrail(trails, sampleUnit, t, u.kind === "jet" ? theme.trail.jetSeconds : air ? theme.trail.airSeconds : theme.trail.groundSeconds, color, width, theme.trail.gain * (focusing && !selected ? 0.3 : 1), stressful() ? 8 : 16, air ? 0 : 1.5 + 2 * wpp, size * theme.trail.head);
+      appendTrail(trails, sampleUnit, t, u.kind === "jet" ? theme.trail.jetSeconds : air ? theme.trail.airSeconds : theme.trail.groundSeconds, color, width, theme.trail.gain, stressful() ? 8 : 16, air ? 0 : 1.5 + 2 * wpp, size * theme.trail.head);
     }
     if (opts.shots && u.fire && t >= u.fire.from) {
       const age = (t - u.fire.from) % u.fire.every;

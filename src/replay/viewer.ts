@@ -51,7 +51,7 @@ export interface ViewerPalette {
   stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
 
-export type ViewerLayers = MatchOptions & { pads: boolean; captions: boolean; unitLabels: boolean };
+export type ViewerLayers = MatchOptions & { pads: boolean; focus: boolean; captions: boolean; unitLabels: boolean };
 export type ViewName = "local" | "wide" | "top";
 
 export interface UnitCard {
@@ -900,7 +900,7 @@ export class ReplayViewer {
     this.projectiles.begin(wpp);
     this.effects.begin(wpp);
     this.terrain?.frame(wpp);
-    this.match?.draw(time, wpp, this.theme, { ...this.layers, focus: this.follow !== null });
+    this.match?.draw(time, wpp, this.theme, this.layers);
     this.units.end();
     this.trails.end();
     this.projectiles.end();
