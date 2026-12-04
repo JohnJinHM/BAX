@@ -1,10 +1,10 @@
 //! 名单出来后，为名单上的每名玩家取一次比赛摘要，让开局前的实力评级有足够的场次。
 //!
-//! 每名玩家通常一次请求（BATrace `/api/players/matches`），第一页里有效排位不到 20 场时再取一页。
+//! 每名玩家通常一次请求（BATrace `/api/players/matches`），本地与第一页合计不足 20 场有效排位时再取一页。
 //! 本地战报已经够多的玩家、不久前取过摘要的玩家不再取。
 //! 摘要只进实力评级的内存缓存；取到后借归档事件让界面重读评级。
 use crate::reports::ReportEvent;
-use crate::strength::Cache;
+use crate::strength::{self, Cache, WANTED_MATCHES};
 use crate::{Clock, Snapshot};
 use bax_batrace::{ApiError, BatraceClient};
 use bax_core::{MatchId, PlayerId, Team, Timestamp};
@@ -14,8 +14,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
-/// 本地已有这么多场有效排位战报的玩家不再取摘要。
-const ENOUGH_STORED: usize = 30;
 /// 摘要取回后这么久之内不重取：连续几局遇到同一批人时不必再问。
 const FRESH_MILLIS: i64 = 30 * 60 * 1000;
 /// 连续非限流临时错误达到这次数后本场停止。
@@ -45,18 +43,24 @@ fn targets(snapshot: &Snapshot) -> Vec<PlayerId> {
     let Some(m) = &snapshot.current else {
         return vec![];
     };
-    if snapshot.api.in_flight + snapshot.api.queued > 0 || snapshot.api.paused_until.is_some() {
+    let Some(self_team @ (Team::Alpha | Team::Bravo)) = m.self_team else {
+        return vec![];
+    };
+    if !m.roster_known
+        || snapshot.api.in_flight + snapshot.api.queued > 0
+        || snapshot.api.paused_until.is_some()
+    {
         return vec![];
     }
     let mut players: Vec<_> = m
         .players
         .iter()
-        .filter(|p| p.team != Some(Team::Spectators))
+        .filter(|p| matches!(p.team, Some(Team::Alpha | Team::Bravo)))
         .collect();
     players.sort_by_key(|p| {
         if p.is_self {
             2
-        } else if m.self_team.is_some() && p.team == m.self_team {
+        } else if p.team == Some(self_team) {
             1
         } else {
             0
@@ -65,14 +69,10 @@ fn targets(snapshot: &Snapshot) -> Vec<PlayerId> {
     players.into_iter().map(|p| p.id).collect()
 }
 
-/// 这名玩家不需要再取摘要：不久前取过，或者本地战报已经够多。
-fn settled(store: &Store, cache: &Cache, player: PlayerId, now: Timestamp) -> bool {
+fn fresh_feed(cache: &Cache, player: PlayerId, now: Timestamp) -> bool {
     cache
         .feed_fetched_at(player)
         .is_some_and(|at| now.millis_since(at) < FRESH_MILLIS)
-        || store
-            .rated_player_report_ids(player)
-            .is_ok_and(|ids| ids.len() >= ENOUGH_STORED)
 }
 
 #[derive(Default)]
@@ -124,7 +124,7 @@ impl Budget {
 }
 
 pub(crate) async fn run(
-    store: Store,
+    mut store: Store,
     client: BatraceClient,
     clock: Arc<dyn Clock>,
     cache: Arc<Cache>,
@@ -147,17 +147,45 @@ pub(crate) async fn run(
         let now = clock.now();
         let target = targets(&snapshot)
             .into_iter()
-            .find(|player| budget.take(*player, || settled(&store, &cache, *player, now)));
+            .find(|player| budget.take(*player, || fresh_feed(&cache, *player, now)));
         let Some(player) = target else {
             continue;
         };
-        let request = crate::strength::fetch_feed(&client, player);
+        // 首次核对有效性可能要解析多份完整战报，放到阻塞线程池。
+        let read_cache = Arc::clone(&cache);
+        let Ok((connection, local_ids)) = tokio::task::spawn_blocking(move || {
+            let ids = strength::local_sample_ids(&store, &read_cache, player);
+            (store, ids)
+        })
+        .await
+        else {
+            break;
+        };
+        store = connection;
+        let local_ids = match local_ids {
+            Ok(ids) if ids.len() < WANTED_MATCHES => ids,
+            Ok(_) => continue,
+            Err(err) => {
+                tracing::warn!(player = %player, error = %err, "读取评级样本失败");
+                continue;
+            }
+        };
+        let current = snapshots.borrow().clone();
+        if crate::spec_worker::identity(&current) != Some(key)
+            || !targets(&current).contains(&player)
+        {
+            budget.attempted.remove(&player);
+            continue;
+        }
+        let request = strength::fetch_feed(&client, player, &local_ids);
         tokio::pin!(request);
         let response = loop {
             tokio::select! {
                 result = &mut request => break Some(result),
                 changed = snapshots.changed() => {
-                    if changed.is_err() || crate::spec_worker::identity(&snapshots.borrow()) != Some(key) { break None; }
+                    if changed.is_err() { return; }
+                    let current = snapshots.borrow();
+                    if crate::spec_worker::identity(&current) != Some(key) || !wanted(&current) { break None; }
                 }
             }
         };
@@ -254,6 +282,28 @@ mod tests {
     }
 
     #[test]
+    fn summary_requests_wait_for_the_official_roster_and_team_assignments() {
+        let mut s = snapshot();
+        s.current.as_mut().expect("对局").roster_known = false;
+        assert!(targets(&s).is_empty());
+        let m = s.current.as_mut().expect("对局");
+        m.roster_known = true;
+        m.self_team = None;
+        assert!(targets(&s).is_empty());
+        let m = s.current.as_mut().expect("对局");
+        m.self_team = Some(Team::Alpha);
+        m.players
+            .iter_mut()
+            .find(|p| p.id == PlayerId(900_103))
+            .expect("玩家")
+            .team = None;
+        assert_eq!(
+            targets(&s),
+            [900_104, 900_105, 900_102, 900_101].map(PlayerId)
+        );
+    }
+
+    #[test]
     fn opponents_come_first_and_spectators_are_left_out() {
         let mut s = snapshot();
         let ids: Vec<u64> = targets(&s).into_iter().map(|id| id.get()).collect();
@@ -299,16 +349,15 @@ mod tests {
     }
 
     #[test]
-    fn recent_feeds_and_well_known_players_are_settled() {
-        let store = Store::open_in_memory().expect("内存库");
+    fn only_recent_feeds_are_fresh() {
         let cache = Cache::default();
         let player = PlayerId(900_103);
         let now = Timestamp::from_millis(FRESH_MILLIS * 3);
-        assert!(!settled(&store, &cache, player, now));
+        assert!(!fresh_feed(&cache, player, now));
         cache.set_feed(player, vec![], now.plus_millis(-FRESH_MILLIS - 1));
-        assert!(!settled(&store, &cache, player, now));
+        assert!(!fresh_feed(&cache, player, now));
         cache.set_feed(player, vec![], now.plus_millis(-1000));
-        assert!(settled(&store, &cache, player, now));
+        assert!(fresh_feed(&cache, player, now));
     }
 
     #[tokio::test]
@@ -332,7 +381,9 @@ mod tests {
         })
         .expect("client");
         let cache = Arc::new(Cache::default());
-        let (tx, rx) = watch::channel(Arc::new(snapshot()));
+        let mut early = snapshot();
+        early.current.as_mut().expect("对局").roster_known = false;
+        let (tx, rx) = watch::channel(Arc::new(early));
         let (events, mut observed) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(
             Store::open_in_memory().expect("store"),
@@ -342,6 +393,15 @@ mod tests {
             rx,
             events,
         ));
+        tokio::time::sleep(REQUEST_INTERVAL * 2).await;
+        assert!(
+            server
+                .received_requests()
+                .await
+                .expect("请求记录")
+                .is_empty()
+        );
+        tx.send(Arc::new(snapshot())).expect("正式名单");
         for _ in 0..5 {
             let event = tokio::time::timeout(Duration::from_secs(5), observed.recv())
                 .await

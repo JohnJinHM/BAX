@@ -43,7 +43,7 @@ const MATCH_CLIP: f64 = 0.6;
 const CACHE_LIMIT: usize = 8192;
 /// 留着比赛摘要的玩家数上限，超过后整体清空。
 const FEED_LIMIT: usize = 512;
-/// 评级希望每名玩家至少有这么多场比赛；摘要第一页不够时再取一页。
+/// 每名玩家的有效排位目标；本地战报和比赛摘要按比赛 ID 合计。
 pub(crate) const WANTED_MATCHES: usize = 20;
 /// 比赛摘要接口一页至多给这么多场。
 const FEED_PAGE: u32 = 50;
@@ -111,6 +111,70 @@ struct Career {
     kills_per_hour: f64,
 }
 
+struct LocalSample {
+    id: MatchId,
+    performance: f64,
+    share: Option<f64>,
+}
+
+fn local_samples(
+    store: &Store,
+    cache: &Cache,
+    player: PlayerId,
+    limit: usize,
+    catalog: &mut Option<HashMap<i64, UnitKind>>,
+) -> Result<Vec<LocalSample>, StoreError> {
+    let mut samples = Vec::new();
+    for id in store.rated_player_report_ids(player)? {
+        let score = match cache.get(id) {
+            Some(score) => score,
+            None => {
+                if catalog.is_none() {
+                    *catalog = Some(crate::postmatch::cached_catalog(store)?);
+                }
+                let kinds = catalog.as_ref().expect("目录已读取");
+                let score = Arc::new(
+                    store
+                        .report(id)?
+                        .and_then(|raw| serde_json::from_str::<MatchReportResponse>(&raw.raw).ok())
+                        .and_then(|response| response.match_info)
+                        .map(|info| match_score(&info, kinds))
+                        .unwrap_or_default(),
+                );
+                // 目录还没取到时算不出打法，等目录到了重算。
+                if !kinds.is_empty() {
+                    cache.put(id, Arc::clone(&score));
+                }
+                score
+            }
+        };
+        if let Some(&(performance, share)) = score.players.get(&player) {
+            samples.push(LocalSample {
+                id,
+                performance,
+                share,
+            });
+            if samples.len() == limit {
+                break;
+            }
+        }
+    }
+    Ok(samples)
+}
+
+pub(crate) fn local_sample_ids(
+    store: &Store,
+    cache: &Cache,
+    player: PlayerId,
+) -> Result<HashSet<MatchId>, StoreError> {
+    Ok(
+        local_samples(store, cache, player, WANTED_MATCHES, &mut None)?
+            .into_iter()
+            .map(|sample| sample.id)
+            .collect(),
+    )
+}
+
 pub(crate) fn ratings(
     store: &Store,
     cache: &Cache,
@@ -127,46 +191,13 @@ pub(crate) fn ratings(
             .and_then(|raw| serde_json::from_str::<PlayerInfoResponse>(raw).ok())
             .and_then(|profile| profile.stat_info)
             .and_then(|stats| career(&stats));
-        let mut performances = Vec::new();
-        let mut shares = Vec::new();
-        let stored = store.rated_player_report_ids(player)?;
-        for &id in &stored {
-            let score = match cache.get(id) {
-                Some(score) => score,
-                None => {
-                    if catalog.is_none() {
-                        catalog = Some(crate::postmatch::cached_catalog(store)?);
-                    }
-                    let kinds = catalog.as_ref().expect("目录已读取");
-                    let score = Arc::new(
-                        store
-                            .report(id)?
-                            .and_then(|raw| {
-                                serde_json::from_str::<MatchReportResponse>(&raw.raw).ok()
-                            })
-                            .and_then(|response| response.match_info)
-                            .map(|info| match_score(&info, kinds))
-                            .unwrap_or_default(),
-                    );
-                    // 目录还没取到时算不出打法，先不缓存，等目录到了重算。
-                    if !kinds.is_empty() {
-                        cache.put(id, Arc::clone(&score));
-                    }
-                    score
-                }
-            };
-            if let Some(&(performance, share)) = score.players.get(&player) {
-                performances.push(performance);
-                shares.extend(share);
-                if performances.len() == MAX_MATCHES {
-                    break;
-                }
-            }
-        }
+        let local = local_samples(store, cache, player, MAX_MATCHES, &mut catalog)?;
+        let mut performances: Vec<_> = local.iter().map(|sample| sample.performance).collect();
+        let shares: Vec<_> = local.iter().filter_map(|sample| sample.share).collect();
         // 本地没有完整战报的场次用比赛摘要补上。
         let mut summaries = 0;
         if let Some(feed) = cache.feed(player) {
-            let stored: HashSet<MatchId> = stored.into_iter().collect();
+            let stored: HashSet<_> = local.iter().map(|sample| sample.id).collect();
             for (id, performance) in feed.iter() {
                 if performances.len() >= MAX_MATCHES {
                     break;
@@ -295,11 +326,12 @@ fn match_score(info: &MatchInfo, catalog: &HashMap<i64, UnitKind>) -> MatchScore
 
 /// 取一名玩家的比赛摘要，算出逐场表现分（新的在前）。
 ///
-/// 接口一页至多 50 场，只列最近 100 场。第一页里有效的排位不到 [`WANTED_MATCHES`] 场时再取下一页。
+/// 接口一页至多 50 场，只列最近 100 场。与本地有效场次去重后仍不足 [`WANTED_MATCHES`] 场才翻页。
 /// 第一页失败算失败；后面的页失败时保留已经取到的，并把错误一并交回。
 pub(crate) async fn fetch_feed(
     client: &BatraceClient,
     player: PlayerId,
+    local_ids: &HashSet<MatchId>,
 ) -> Result<(Vec<(MatchId, f64)>, Option<ApiError>), ApiError> {
     let mut feed = Vec::new();
     let mut seen = HashSet::new();
@@ -320,8 +352,11 @@ pub(crate) async fn fetch_feed(
                 .filter(|(id, _)| seen.insert(*id)),
         );
         offset = offset.saturating_add(listed);
-        let total = fetched.total_count.unwrap_or(0);
-        if feed.len() >= WANTED_MATCHES || listed == 0 || i64::from(offset) >= total {
+        let enough = local_ids.union(&seen).count() >= WANTED_MATCHES;
+        let last_page = fetched
+            .total_count
+            .map_or(listed < FEED_PAGE, |total| i64::from(offset) >= total);
+        if enough || listed == 0 || last_page {
             break;
         }
     }
@@ -877,6 +912,7 @@ mod tests {
             Mock::given(method("GET"))
                 .and(path("/api/players/matches"))
                 .and(query_param("offset", offset.to_string()))
+                .and(query_param("limit", "50"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(body))
                 .expect(times)
                 .mount(&server)
@@ -895,13 +931,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_distinct_local_and_feed_matches_count_toward_the_second_page() {
+        // 本地已有 19 场。第一页完全重复时翻页，哪怕只有一场新比赛也已凑够 20 场。
+        let local: HashSet<_> = (900_000..900_019).map(MatchId).collect();
+        for (first_id, second_requests) in [(900_000, 1), (900_015, 0)] {
+            let server = feed_server([
+                (0, page(first_id, 5, 45, 100), 1),
+                (50, page(900_050, 1, 0, 100), second_requests),
+            ])
+            .await;
+            let (feed, error) = fetch_feed(&feed_client(&server), PlayerId(900_103), &local)
+                .await
+                .expect("摘要");
+            assert!(error.is_none());
+            assert_eq!(feed.len(), 5 + second_requests as usize);
+            server.verify().await;
+        }
+    }
+
+    #[test]
+    fn only_usable_archives_count_toward_the_roster_target() {
+        let mut store = Store::open_in_memory().expect("内存库");
+        let cache = Cache::default();
+        let player = PlayerId(900_103);
+        let at = Timestamp::from_millis(1);
+        let history = page(900_000, 20, 30, 50);
+        let entries = history["matches"].as_array().expect("比赛");
+        for entry in entries.iter().rev() {
+            let id: MatchId = entry["matchId"]
+                .as_str()
+                .expect("比赛 ID")
+                .parse()
+                .expect("ID");
+            let raw = serde_json::json!({"matchInfo": entry["data"]}).to_string();
+            store
+                .save_report(id, &raw, Default::default(), at)
+                .expect("保存");
+            if id == MatchId(900_020) {
+                assert_eq!(
+                    store.rated_player_report_ids(player).expect("索引").len(),
+                    30
+                );
+                assert!(
+                    local_sample_ids(&store, &cache, player)
+                        .expect("有效场次")
+                        .is_empty()
+                );
+            } else if id == MatchId(900_001) {
+                assert_eq!(
+                    local_sample_ids(&store, &cache, player)
+                        .expect("有效场次")
+                        .len(),
+                    19
+                );
+            }
+        }
+        let ids = local_sample_ids(&store, &cache, player).expect("有效场次");
+        assert_eq!(ids, (900_000..900_020).map(MatchId).collect());
+        // 第一场有可用完整战报，第二场只有摘要可用于评级。
+        cache.set_feed(
+            player,
+            vec![(MatchId(900_000), 0.1), (MatchId(900_020), 0.2)],
+            at,
+        );
+        let rating = ratings(&store, &cache, vec![player]).expect("评级");
+        assert_eq!(
+            (rating[&player].matches, rating[&player].summaries),
+            (21, 1)
+        );
+    }
+
+    #[tokio::test]
     async fn a_thin_first_page_is_topped_up_from_the_next_page() {
-        let server = feed_server([
-            (0, page(900_000, 5, 45, 100), 1),
-            (50, page(900_050, 30, 20, 100), 1),
-        ])
-        .await;
-        let (feed, error) = fetch_feed(&feed_client(&server), PlayerId(900_103))
+        let mut first = page(900_000, 5, 45, 100);
+        // 上游省略总数时，满页仍可能有下一页。
+        first
+            .as_object_mut()
+            .expect("分页对象")
+            .remove("totalCount");
+        let server = feed_server([(0, first, 1), (50, page(900_050, 30, 20, 100), 1)]).await;
+        let (feed, error) = fetch_feed(&feed_client(&server), PlayerId(900_103), &HashSet::new())
             .await
             .expect("feed");
         assert!(error.is_none());
@@ -918,7 +1027,7 @@ mod tests {
             (50, page(900_050, 30, 20, 100), 0),
         ])
         .await;
-        let (feed, _) = fetch_feed(&feed_client(&server), PlayerId(900_103))
+        let (feed, _) = fetch_feed(&feed_client(&server), PlayerId(900_103), &HashSet::new())
             .await
             .expect("feed");
         assert_eq!(feed.len(), WANTED_MATCHES);
@@ -933,7 +1042,7 @@ mod tests {
             (7, page(900_050, 1, 0, 7), 0),
         ])
         .await;
-        let (feed, _) = fetch_feed(&feed_client(&server), PlayerId(900_103))
+        let (feed, _) = fetch_feed(&feed_client(&server), PlayerId(900_103), &HashSet::new())
             .await
             .expect("feed");
         assert_eq!(feed.len(), 4);
