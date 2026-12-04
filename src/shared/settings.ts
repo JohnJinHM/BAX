@@ -8,6 +8,7 @@ import type { PlayerColorSlot } from "./report-player-colors";
 import type { JsonValue } from "./bindings/serde_json/JsonValue";
 import type { Snapshot } from "./bindings/Snapshot";
 import { commands } from "./engine";
+import { upgradeRadarBaselines } from "./player-analysis";
 
 export interface OverlayAppearance {
   /** 背景不透明度，0.3～1 */
@@ -96,6 +97,11 @@ export function useSetting<K extends Key>(
     }
     return base;
   });
+}
+
+export function useRadarBaselines(snapshot: ShallowRef<Snapshot | null>) {
+  const saved = useSetting(snapshot, "ui.radarBaselines");
+  return computed(() => upgradeRadarBaselines(saved.value));
 }
 
 /** 改一项设置的部分字段。 */

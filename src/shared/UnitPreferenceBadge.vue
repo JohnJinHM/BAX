@@ -3,12 +3,12 @@ import { computed } from "vue";
 import type { UnitPreference } from "./bindings/UnitPreference";
 import { calibratedAxes, leadingPreference, preferenceAxes } from "./player-analysis";
 import { useSnapshot } from "./engine";
-import { useSetting } from "./settings";
+import { useRadarBaselines } from "./settings";
 import HoverTip from "./HoverTip.vue";
 import PlayerRadar from "./PlayerRadar.vue";
 
 const props = defineProps<{ preference?: UnitPreference }>();
-const baselines = useSetting(useSnapshot(), "ui.radarBaselines");
+const baselines = useRadarBaselines(useSnapshot());
 const axes = computed(() => calibratedAxes(preferenceAxes, baselines.value));
 const values = computed(() => preferenceAxes.map(axis => props.preference?.percents[axis.key] ?? 0));
 const badge = computed(() => {

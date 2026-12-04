@@ -32,20 +32,72 @@ export type RadarField = "low" | "median" | "base";
 
 export function radarFieldKey(axis: RadarAxis, field: RadarField) {
   if (field === "median") return axis.key + (axis.symbol ? ".valueReference" : ".reference");
-  return axis.key + (field === "low" ? ".low" : axis.symbol ? ".valueHigh" : ".high");
+  if (field === "low") return axis.key + (axis.symbol ? ".valueLow" : ".low");
+  return axis.key + (axis.symbol ? ".valueHigh" : ".high");
+}
+
+// Values used by the last release with unversioned, value-based radar settings (v0.5.1).
+const previousCombatRanges: Record<string, [number, number]> = {
+  kills: [10, 50], objectives: [1, 3], survival: [30, 70], efficiency: [200, 340],
+};
+const previousPreferenceRanges: Record<string, [number, number, number]> = {
+  recon: [4.781706406404668, 12.195121951219512, 22.86665379991257],
+  infantry: [6.783549361660658, 15.547703180212014, 26.33417700510353],
+  ifv: [0, 2.949852507374631, 13.70388713052538],
+  tank: [0, 11.61524500907441, 24.091661615106798],
+  artillery: [0, 5.825731222314142, 15.75657693951047],
+  airDefense: [3.2090112640801007, 10.032102728731942, 19.71939394639825],
+  helicopter: [0, 9.286463798530955, 19.172324990280956],
+  jet: [4.79708119857165, 22.779043280182233, 47.3032252160011],
+};
+
+// Old releases wrote only overrides. Treat a stored copy of a displayed default as inherited too.
+// Normalize on read so upgrading never requires a database write or opening Settings first.
+export function upgradeRadarBaselines(saved: Record<string, number>): Record<string, number> {
+  if (saved.calibrationVersion >= 2) return saved;
+  const values = { ...saved, calibrationVersion: 2 } as Record<string, number>;
+  // The local preview already used the new fields before its first versioned save.
+  if (combatAxes.some(a => radarFieldKey(a, "median") in saved) ||
+      preferenceAxes.some(a => radarFieldKey(a, "base") in saved)) return values;
+
+  for (const axis of combatAxes) {
+    const [oldLow, oldHigh] = previousCombatRanges[axis.key];
+    const lowKey = radarFieldKey(axis, "low"), highKey = radarFieldKey(axis, "base");
+    if (values[lowKey] === oldLow) delete values[lowKey];
+    if (values[highKey] === oldHigh) delete values[highKey];
+    // Retain the former opposite endpoint only when the new one would invalidate a custom range.
+    const low = values[lowKey] ?? axis.low, high = values[highKey] ?? axis.base;
+    if (low >= high) {
+      if (!(lowKey in values) && oldLow < high) values[lowKey] = oldLow;
+      if (!(highKey in values) && low < oldHigh) values[highKey] = oldHigh;
+    }
+  }
+  for (const axis of preferenceAxes) {
+    const key = radarFieldKey(axis, "median");
+    if (!(key in values)) continue;
+    const [oldLow, oldMedian, oldHigh] = previousPreferenceRanges[axis.key];
+    const ref = values[key];
+    if (ref === oldMedian || ref === Number(oldMedian.toFixed(4))) {
+      delete values[key];
+    } else if (ref >= oldLow && ref <= oldHigh) {
+      if (ref < axis.low) values[radarFieldKey(axis, "low")] = oldLow;
+      if (ref > axis.base) values[radarFieldKey(axis, "base")] = oldHigh;
+    }
+  }
+  return values;
 }
 
 // Existing custom combat ranges keep their midpoint as the reference.
 export function withCombatRange<T extends RadarAxis>(axis: T, low: number, base: number): T {
-  const median = low === axis.low && base === axis.base ? axis.median : (low + base) / 2;
+  const median = low === axis.low && base === axis.base ? axis.median : low + (base - low) / 2;
   return {...axis, low, median, base};
 }
 
 export function calibratedAxes<T extends RadarAxis>(axes: T[], saved: Record<string, number>): T[] {
   return axes.map(axis => {
     const base = saved[radarFieldKey(axis, "base")] ?? axis.base;
-    const candidate = axis.symbol ? { ...axis, base }
-      : withCombatRange(axis, saved[radarFieldKey(axis, "low")] ?? axis.low, base);
+    const low = saved[radarFieldKey(axis, "low")] ?? axis.low;
+    const candidate = axis.symbol ? { ...axis, low, base } : withCombatRange(axis, low, base);
     candidate.median = saved[radarFieldKey(axis, "median")] ?? candidate.median;
     return validRadarAxis(candidate) ? candidate : axis;
   });
@@ -55,7 +107,6 @@ export function calibratedAxes<T extends RadarAxis>(axes: T[], saved: Record<str
 export function writeRadarAxis(settings: Record<string, number>, axis: RadarAxis, draft: RadarAxis) {
   const inherited = axis.symbol ? axis : withCombatRange(axis, draft.low, draft.base);
   for (const field of ["low", "median", "base"] as const) {
-    if (axis.symbol && field === "low") continue;
     const key = radarFieldKey(axis, field);
     const fallback = field === "median" ? inherited.median : axis[field];
     if (draft[field] === fallback) delete settings[key];

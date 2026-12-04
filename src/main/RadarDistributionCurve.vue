@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { AxisDistribution } from "../shared/engine";
-import type { RadarAxis } from "../shared/player-analysis";
+import type { RadarAxis, RadarField } from "../shared/player-analysis";
 
 const props = defineProps<{ axis: RadarAxis; draft: RadarAxis; sample: AxisDistribution; disabled: boolean }>();
-const emit = defineEmits<{ adjust: [field: "median" | "base", value: number] }>();
+const emit = defineEmits<{ adjust: [field: RadarField, value: number] }>();
 const svg = ref<SVGSVGElement>();
-const drag = ref<{ field: "median" | "base"; max: number; pointer: number } | null>(null);
+const drag = ref<{ field: RadarField; max: number; pointer: number } | null>(null);
 const left = 48, right = 610, top = 21, bottom = 160;
 const format = (n: number) => n.toLocaleString("zh-CN", {maximumFractionDigits: 2});
 const sorted = computed(() => props.sample.values);
@@ -51,12 +51,20 @@ const curve = computed(() => {
   }
   return path + " H " + right;
 });
+// Separate grab areas vertically so coincident thresholds can still be dragged independently.
+const markerPositions = {
+  low: { handle: y(.5), from: y(.75), to: y(.25) },
+  median: { handle: bottom, from: y(.25), to: bottom + 6 },
+  base: { handle: top, from: top - 6, to: y(.75) },
+};
 const markers = computed(() => (["low","median","base"] as const)
-  .map(field => ({field, value:props.draft[field]}))
+  .map(field => ({field, value:props.draft[field], ...markerPositions[field]}))
   .filter(m => Number.isFinite(m.value) && m.value >= 0 && m.value <= max.value));
 const above = computed(() => Number.isFinite(props.draft.base) && props.draft.base >= 0
   ? sorted.value.length - countThrough(props.draft.base) : null);
-function start(event: PointerEvent, field: "median" | "base") {
+const below = computed(() => Number.isFinite(props.draft.low) && props.draft.low >= 0
+  ? countThrough(props.draft.low) : null);
+function start(event: PointerEvent, field: RadarField) {
   if (props.disabled || !event.isPrimary || event.button !== 0) return;
   svg.value?.setPointerCapture(event.pointerId);
   drag.value = { field, max: max.value, pointer: event.pointerId };
@@ -88,18 +96,21 @@ function end(event: PointerEvent) {
       <path class="curve" :d="curve" />
       <g v-for="m in markers" :key="m.field" :class="m.field">
         <line class="marker" :x1="x(m.value)" :x2="x(m.value)" :y1="top-2" :y2="bottom" />
-        <template v-if="m.field !== 'low'">
-          <circle :cx="x(m.value)" :cy="m.field === 'base' ? top : bottom" r="4" />
-          <line class="hit" :x1="x(m.value)" :x2="x(m.value)" :y1="m.field==='base' ? top-5 : (top+bottom)/2"
-            :y2="m.field==='base' ? (top+bottom)/2 : bottom+5" @pointerdown.prevent="start($event,m.field)" />
-        </template>
+        <circle :cx="x(m.value)" :cy="m.handle" r="4" />
+        <line class="hit" :x1="x(m.value)" :x2="x(m.value)" :y1="m.from" :y2="m.to"
+          @pointerdown.prevent="start($event,m.field)" />
       </g>
       <text v-for="i in [0,1,2,3,4]" :key="i" :x="x(max*(i/4))" :y="bottom+21"
         :text-anchor="i===4 ? 'end' : 'middle'">{{ format(max*(i/4)) }}</text>
     </svg>
     <div class="curve-legend"><span class="low">低值</span><span class="median">参考线</span><span class="base">高值门槛</span><small>横轴 · {{ axis.unit }}</small></div>
-    <div class="summary"><span>超过高值门槛</span><strong>{{ above == null ? '—' : (above*100/sorted.length).toFixed(1)+'%' }}</strong>
-      <span v-if="above != null">{{ above.toLocaleString() }} 人</span></div>
+    <div class="summary">
+      <div v-for="stat in [{ label: '低值及以下', count: below }, { label: '超过高值门槛', count: above }]" :key="stat.label">
+        <span>{{ stat.label }}</span>
+        <strong>{{ stat.count == null ? '—' : (stat.count*100/sorted.length).toFixed(1)+'%' }}</strong>
+        <span v-if="stat.count != null">{{ stat.count.toLocaleString() }} 人</span>
+      </div>
+    </div>
     <div class="quantiles">本机分位数　P10 {{ format(quantile(.1)) }}　·　P50 {{ format(quantile(.5)) }}　·　P90 {{ format(quantile(.9)) }}</div>
   </div>
 </template>
@@ -123,7 +134,8 @@ circle { fill:currentColor; pointer-events:none; }
 .curve-legend span::before { content:""; display:inline-block; vertical-align:middle; width:16px; margin-right:5px; border-top:2px solid; }
 .curve-legend .low::before { border-top-style:dotted; } .curve-legend .median::before { border-top-style:dashed; }
 .curve-legend small { margin-left:auto; font-size:inherit; }
-.summary { margin-top:12px; gap:8px; }
+.summary { margin-top:12px; gap:8px 24px; }
+.summary > div { display:flex; gap:8px; align-items:baseline; }
 .summary strong { font-size:calc(21px * var(--bax-font-scale)); line-height:1; }
 .quantiles { margin-top:6px; }
 </style>

@@ -2,13 +2,13 @@
 import { computed } from "vue";
 import HoverTip from "./HoverTip.vue";
 
-import { useSetting } from "./settings";
+import { useRadarBaselines } from "./settings";
 import { useSnapshot } from "./engine";
 import { axisRatio, calibratedAxes, referenceValue, type RadarAxis } from "./player-analysis";
 
 const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; efficiencyGames?:number; compact?:boolean; readOnly?:boolean}>();
 const passive = computed(() => props.compact || props.readOnly);
-const baselines = useSetting(useSnapshot(), "ui.radarBaselines");
+const baselines = useRadarBaselines(useSnapshot());
 const axes = computed(() => calibratedAxes(props.axes, baselines.value));
 const ratios = computed(() => props.values.map((value,i) =>
   value == null || !props.games ? null : axisRatio(axes.value[i],value)));

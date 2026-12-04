@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef } from "vue";
 import { commands, errorText, useSnapshot, type RadarDistributions } from "../shared/engine";
-import { useSetting } from "../shared/settings";
+import { useRadarBaselines } from "../shared/settings";
 import { calibratedAxes, combatAxes, preferenceAxes, radarFieldKey, validRadarAxis, writeRadarAxis, type RadarAxis, type RadarField } from "../shared/player-analysis";
 import RadarDistributionCurve from "./RadarDistributionCurve.vue";
 
@@ -10,7 +10,7 @@ const defaults = [...combatAxes, ...preferenceAxes];
 const columns = [
   { field: "low", label: "低值" }, { field: "median", label: "参考线" }, { field: "base", label: "高值门槛" },
 ] as const;
-const saved = useSetting(useSnapshot(), "ui.radarBaselines");
+const saved = useRadarBaselines(useSnapshot());
 const current = computed(() => Object.fromEntries(calibratedAxes(defaults, saved.value).map(a => [a.key, a])));
 const edits = ref<Record<string, string>>({});
 const selectedKey = ref("recon");
@@ -40,7 +40,6 @@ onMounted(async () => {
 });
 
 const rounded = (value: number) => Number(value.toFixed(2));
-const editable = (axis: RadarAxis, field: RadarField) => !axis.symbol || field !== "low";
 function inputValue(axis: RadarAxis, field: RadarField) {
   const value = current.value[axis.key][field];
   // Always show a precision that can be entered back while retaining the exact sample default.
@@ -68,14 +67,14 @@ const draft = computed(() => drafts.value[selectedKey.value]);
 const changed = computed(() => defaults.some(a => columns.some(({field}) => drafts.value[a.key][field] !== current.value[a.key][field])));
 const invalidAxes = computed(() => defaults.filter(a => !validRadarAxis(drafts.value[a.key])));
 const canReset = computed(() => changed.value || defaults.some(a => columns.some(({field}) =>
-  editable(a,field) && radarFieldKey(a,field) in saved.value)));
+  radarFieldKey(a,field) in saved.value)));
 function edit(field: RadarField, text: string) {
   edits.value[radarFieldKey(selected.value,field)] = text;
   message.value = "";
 }
 function restoreSelected() {
   for (const {field} of columns) {
-    if (editable(selected.value,field)) edit(field, String(rounded(selected.value[field])));
+    edit(field, String(rounded(selected.value[field])));
   }
 }
 async function persist(reset: boolean) {
@@ -121,18 +120,17 @@ async function persist(reset: boolean) {
           <legend>{{ selected.label }}基准 <small>{{ selected.unit }}</small></legend>
           <label v-for="col in columns" :key="col.field">
             <span>{{ col.label }}</span>
-            <input v-if="editable(selected,col.field)" type="number" required step="any" inputmode="decimal"
+            <input type="number" required step="any" inputmode="decimal"
               min="0" :max="selected.unit==='%' ? 100 : undefined" :aria-label="group.title+' · '+selected.label+' · '+col.label"
               :aria-invalid="!validRadarAxis(draft)" :aria-describedby="!validRadarAxis(draft) ? 'radar-range-error' : undefined"
               :value="inputValue(selected,col.field)" @input="edit(col.field,($event.target as HTMLInputElement).value)" />
-            <span v-else class="fixed">{{ rounded(selected.low) }}</span>
           </label>
           <p v-if="!validRadarAxis(draft)" id="radar-range-error" class="error" role="status">低值须 ≥ 0，高值须大于低值，参考线须在两者之间{{ selected.unit==='%' ? '，百分比上限为 100%' : '' }}。</p>
           <p class="hint default-values">默认 P10 / P50 / P90<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> · 样本 {{ selected.key==='recon' ? 'B' : 'A' }}</p>
           <button type="button" class="reset-axis" :disabled="columns.every(c => draft[c.field]===selected[c.field])" @click="restoreSelected">还原此轴</button>
         </fieldset>
       </div>
-      <p class="hint note">每位玩家按有效排位取场均。拖动参考线的下端或门槛线的上端可预览{{ selected.symbol ? '，保存后的高值也用于单位偏好标签' : '' }}。</p>
+      <p class="hint note">每名玩家按有效排位取场均。拖动三条线上的圆点可预览{{ selected.symbol ? '，保存后的高值门槛也用于单位偏好标签' : '' }}。</p>
       <div class="actions">
         <button class="primary" type="submit" :disabled="busy || !changed || !!invalidAxes.length">保存基准</button>
         <button type="button" :disabled="busy || !canReset" @click="persist(true)">全部恢复默认</button>
@@ -159,8 +157,7 @@ fieldset { border:0; border-left:1px solid var(--bax-border); margin:0; padding:
 legend { float:left; width:100%; padding:0; margin-bottom:10px; font-weight:600; }
 legend small { color:var(--bax-muted); font-weight:400; }
 label { clear:both; display:grid; grid-template-columns:1fr minmax(0,6.25em); align-items:center; gap:8px; margin-bottom:6px; }
-input,.fixed { text-align:right; font:inherit; font-variant-numeric:tabular-nums; }
-.fixed { padding:4px 9px; color:var(--bax-muted); }
+input { text-align:right; font:inherit; font-variant-numeric:tabular-nums; }
 input { min-width:0; width:100%; padding:4px 8px; min-height:30px; border:1px solid var(--bax-border); border-radius:var(--bax-radius-sm); background:var(--bax-surface-2); color:var(--bax-fg); }
 input:focus-visible { outline:2px solid var(--bax-accent); outline-offset:1px; }
 input[aria-invalid=true] { border-color:var(--bax-bad); }
@@ -175,7 +172,6 @@ input::-webkit-inner-spin-button { appearance:none; }
   fieldset { border-left:0; padding:12px 0 0; border-top:1px solid var(--bax-border); display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 12px; }
   legend { float:none; grid-column:1/-1; margin:0; }
   label { display:flex; flex-direction:column; align-items:stretch; gap:4px; margin:0; }
-  .fixed { text-align:left; }
   .default-values,fieldset .error { grid-column:1/-1; margin:2px 0; }
   .reset-axis { justify-self:start; grid-column:1/-1; }
 }

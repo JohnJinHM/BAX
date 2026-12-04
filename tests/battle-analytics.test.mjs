@@ -78,7 +78,8 @@ test('log scale includes the origin and draws the return ratio in original point
     for (const [x,y] of coords) assert.ok(Math.abs(10**y-1 - slope*(10**x-1)) < 1e-10);
   }
 });
-const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes, axisRatio, referenceValue, writeRadarAxis } = await moduleFrom('../shared/player-analysis.ts');
+const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes,
+  axisRatio, referenceValue, writeRadarAxis, upgradeRadarBaselines } = await moduleFrom('../shared/player-analysis.ts');
 
 test('treemap partitions wide and narrow plots with exact, disjoint tile areas', () => {
   const items = [21, 7, 1, 4, 0, 6].map(value => ({value}));
@@ -242,6 +243,58 @@ test('independent reference and high values round-trip and apply to the preferen
   writeRadarAxis(settings, recon, recon);
   writeRadarAxis(settings, kills, kills);
   assert.deepEqual(settings, {other:7});
+});
+
+test('untouched installations and stored old defaults inherit the current calibration field by field', () => {
+  const defaults = [...combatAxes, ...preferenceAxes];
+  const legacy = {
+    'kills.low':10, 'kills.high':50, 'objectives.low':1, 'objectives.high':3,
+    'survival.low':30, 'survival.high':70, 'efficiency.low':200, 'efficiency.high':340,
+    'recon.valueReference':12.195121951219512, 'infantry.valueReference':15.5477,
+    'ifv.valueReference':2.9499, 'tank.valueReference':11.6152, 'artillery.valueReference':5.8257,
+    'airDefense.valueReference':10.0321, 'helicopter.valueReference':9.2865, 'jet.valueReference':22.7790,
+  };
+  for (const settings of [{}, legacy]) {
+    assert.deepEqual(calibratedAxes(defaults, upgradeRadarBaselines(settings)), defaults);
+  }
+  const mixed = { ...legacy, 'kills.high':65, 'recon.valueReference':14, recon:33 };
+  const updated = upgradeRadarBaselines(mixed);
+  assert.deepEqual(updated, {calibrationVersion:2, 'kills.high':65, 'recon.valueReference':14, recon:33});
+  assert.equal(calibratedAxes(combatAxes, updated)[0].low, combatAxes[0].low);
+  assert.equal(calibratedAxes(preferenceAxes, updated)[0].base, preferenceAxes[0].base);
+  assert.equal(mixed['kills.low'], 10);
+});
+
+test('valid legacy overrides outside the new range survive upgrade and unrelated saves', () => {
+  const legacy = {'recon.valueReference':20, 'tank.valueReference':2, 'kills.high':15, 'efficiency.low':330};
+  const saved = upgradeRadarBaselines(legacy);
+  const axes = [...combatAxes, ...preferenceAxes];
+  const effective = calibratedAxes(axes, saved);
+  const ranges = Object.fromEntries(effective.map(a => [a.key, [a.low,a.median,a.base]]));
+  assert.deepEqual(ranges.recon, [preferenceAxes[0].low,20,22.86665379991257]);
+  assert.deepEqual(ranges.tank, [0,2,preferenceAxes.find(a=>a.key==='tank').base]);
+  assert.deepEqual(ranges.kills, [10,12.5,15]);
+  assert.deepEqual(ranges.efficiency, [330,335,340]);
+  for (const [i, axis] of axes.entries()) writeRadarAxis(saved, axis, effective[i]);
+  assert.deepEqual(calibratedAxes(axes, upgradeRadarBaselines(JSON.parse(JSON.stringify(saved)))), effective);
+  for (const axis of axes) writeRadarAxis(saved, axis, axis);
+  assert.deepEqual(saved, {calibrationVersion:2});
+});
+
+test('each of the twelve custom lows persists, resets independently, and can equal a previous default', () => {
+  const axes = [...combatAxes, ...preferenceAxes];
+  const settings = upgradeRadarBaselines({});
+  const custom = axes.map(a => ({...a, low:a.key === 'kills' ? 10 : a.low + 0.25}));
+  custom.forEach((draft,i) => writeRadarAxis(settings, axes[i], draft));
+  const reopened = upgradeRadarBaselines(JSON.parse(JSON.stringify(settings)));
+  assert.deepEqual(calibratedAxes(axes, reopened), custom);
+  assert.ok(custom.every(a => axisRatio(a, a.low) === 0));
+  writeRadarAxis(reopened, axes[4], axes[4]);
+  assert.equal(reopened['recon.valueLow'], undefined);
+  assert.deepEqual(calibratedAxes(axes, reopened), custom.with(4, axes[4]));
+  const recon = axes[4];
+  writeRadarAxis(reopened, recon, {...recon, median:12.195121951219512});
+  assert.equal(calibratedAxes([recon], upgradeRadarBaselines(reopened))[0].median, 12.195121951219512);
 });
 
 test('only shares strictly above their default high qualify, with ties resolved in axis order', () => {
