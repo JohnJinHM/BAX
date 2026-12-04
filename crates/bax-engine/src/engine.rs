@@ -624,6 +624,29 @@ impl Engine {
     }
 
     /// 实力评级：生涯统计加本地归档的有效排位战报，见 [`crate::StrengthRating`]。
+    /// 取这名玩家的比赛摘要（BATrace，一次请求），与生涯统计和本地战报合在一起重算评级。
+    ///
+    /// 摘要只留在内存里；之后 [`Engine::strength_ratings`] 给出的评级也包含它。
+    pub async fn lookup_strength(
+        &self,
+        id: PlayerId,
+    ) -> Result<Option<crate::StrengthRating>, CommandError> {
+        let feed = self
+            .client
+            .player_matches(id, 0, 100)
+            .await
+            .map_err(|error| CommandError::Rejected(error.to_string()))?;
+        self.strength
+            .set_feed(id, crate::strength::feed_performances(id, &feed.data));
+        let cache = Arc::clone(&self.strength);
+        self.read(move |store| {
+            crate::strength::ratings(store, &cache, vec![id])
+                .map(|mut ratings| ratings.remove(&id))
+                .map_err(|err| err.to_string())
+        })
+        .await
+    }
+
     pub async fn strength_ratings(
         &self,
         ids: Vec<PlayerId>,

@@ -123,6 +123,7 @@ pub fn run() {
             commands::player_detail,
             commands::player_fights,
             commands::strength_ratings,
+            commands::lookup_strength,
             commands::unit_preferences,
             commands::sync_player_fights,
             commands::stop_player_fights,

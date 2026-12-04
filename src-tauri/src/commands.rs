@@ -77,6 +77,18 @@ pub async fn unit_preferences(
 }
 
 #[tauri::command]
+pub async fn lookup_strength(
+    state: State<'_, AppState>,
+    id: PlayerId,
+) -> Result<Option<bax_engine::StrengthRating>, String> {
+    state
+        .engine
+        .lookup_strength(id)
+        .await
+        .map_err(rejected("lookup_strength"))
+}
+
+#[tauri::command]
 pub async fn strength_ratings(
     state: State<'_, AppState>,
     ids: Vec<PlayerId>,

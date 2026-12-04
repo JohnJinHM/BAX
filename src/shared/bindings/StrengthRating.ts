@@ -18,9 +18,13 @@ grade: string,
  */
 style: PlayStyle | null, 
 /**
- * 用到的有效排位战报数。
+ * 用到的有效排位场数：本地战报加比赛摘要。
  */
 matches: number, 
+/**
+ * 其中只有比赛摘要、没有完整战报的场数。
+ */
+summaries: number, 
 /**
  * 是否用上了生涯统计。
  */

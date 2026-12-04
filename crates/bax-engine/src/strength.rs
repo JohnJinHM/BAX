@@ -3,17 +3,20 @@
 //! 三层数据，全部来自本地已归档的资料，开局前就能算：
 //!
 //! 1. 生涯统计（每小时击毁、击毁/损失比、胜率、排位场数）作起点，相当于先垫 [`PRIOR_MATCHES`] 场；
-//! 2. 最近的有效排位 5v5 战报里，相对同场十人的表现；
+//! 2. 最近的有效排位 5v5 战报里，相对同场十人的表现；查询过的玩家再加上比赛摘要里的同一项；
 //! 3. 战报里的出兵构成，用来判定打法并抵消支援打法天然的数据优势。
 //!
 //! 评级不使用 ELO：它回答“在自己那一档的对局里打得怎么样”，与名单上的 ELO 并排阅读。
 //! 系数取自 2026-12 对约 1200 名活跃玩家、1.5 万场排位的离线研究，50 分是活跃玩家的中位水平。
 //! 公式、等级和取值依据见 `docs/reference/strength-rating.md`。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use bax_batrace::model::{MatchInfo, MatchReportResponse, PlayerInfoResponse, PlayerStats};
+use bax_batrace::model::{
+    MatchInfo, MatchReportResponse, MatchSummary, PlayerInfoResponse, PlayerMatchesResponse,
+    PlayerStats,
+};
 use bax_core::report::UnitKind;
 use bax_core::{MatchId, PlayerId, Team};
 use bax_store::{Store, StoreError};
@@ -37,6 +40,8 @@ const MATCH_SCALE: f64 = 0.542;
 const MATCH_CLIP: f64 = 0.6;
 /// 单场缓存的上限，超过后整体清空。
 const CACHE_LIMIT: usize = 8192;
+/// 留着比赛摘要的玩家数上限，超过后整体清空。
+const FEED_LIMIT: usize = 512;
 
 /// 打法类型，按出兵价值里支援类单位的占比划分。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -61,8 +66,10 @@ pub struct StrengthRating {
     pub grade: String,
     /// 带出兵数据的战报不足时为 `None`。
     pub style: Option<PlayStyle>,
-    /// 用到的有效排位战报数。
+    /// 用到的有效排位场数：本地战报加比赛摘要。
     pub matches: u32,
+    /// 其中只有比赛摘要、没有完整战报的场数。
+    pub summaries: u32,
     /// 是否用上了生涯统计。
     pub career: bool,
     /// 排位场数很少，生涯数据却达到老玩家前列。
@@ -75,9 +82,16 @@ struct MatchScore {
     players: BTreeMap<PlayerId, (f64, Option<f64>)>,
 }
 
+/// 一名玩家从比赛摘要得到的逐场表现分，新的在前。
+type Feed = Arc<Vec<(MatchId, f64)>>;
+
 /// 单场结果的缓存。战报入库后不再变化，同一场比赛只解析一次。
 #[derive(Debug, Default)]
-pub(crate) struct Cache(Mutex<HashMap<MatchId, Arc<MatchScore>>>);
+pub(crate) struct Cache {
+    matches: Mutex<HashMap<MatchId, Arc<MatchScore>>>,
+    /// 查询玩家时取回的比赛摘要：这名玩家的逐场表现分，新的在前。只留在内存里，重启后重新查询。
+    feeds: Mutex<HashMap<PlayerId, Feed>>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Career {
@@ -106,7 +120,8 @@ pub(crate) fn ratings(
             .and_then(|stats| career(&stats));
         let mut performances = Vec::new();
         let mut shares = Vec::new();
-        for id in store.rated_player_report_ids(player)? {
+        let stored = store.rated_player_report_ids(player)?;
+        for &id in &stored {
             let score = match cache.get(id) {
                 Some(score) => score,
                 None => {
@@ -139,7 +154,22 @@ pub(crate) fn ratings(
                 }
             }
         }
-        if let Some(rating) = combine(career, &performances, &shares) {
+        // 本地没有完整战报的场次用比赛摘要补上。
+        let mut summaries = 0;
+        if let Some(feed) = cache.feed(player) {
+            let stored: HashSet<MatchId> = stored.into_iter().collect();
+            for (id, performance) in feed.iter() {
+                if performances.len() >= MAX_MATCHES {
+                    break;
+                }
+                if !stored.contains(id) {
+                    performances.push(*performance);
+                    summaries += 1;
+                }
+            }
+        }
+        if let Some(mut rating) = combine(career, &performances, &shares) {
+            rating.summaries = summaries;
             out.insert(player, rating);
         }
     }
@@ -148,15 +178,28 @@ pub(crate) fn ratings(
 
 impl Cache {
     fn get(&self, id: MatchId) -> Option<Arc<MatchScore>> {
-        self.0.lock().ok()?.get(&id).cloned()
+        self.matches.lock().ok()?.get(&id).cloned()
     }
 
     fn put(&self, id: MatchId, score: Arc<MatchScore>) {
-        if let Ok(mut map) = self.0.lock() {
+        if let Ok(mut map) = self.matches.lock() {
             if map.len() >= CACHE_LIMIT {
                 map.clear();
             }
             map.insert(id, score);
+        }
+    }
+
+    fn feed(&self, player: PlayerId) -> Option<Feed> {
+        self.feeds.lock().ok()?.get(&player).cloned()
+    }
+
+    pub(crate) fn set_feed(&self, player: PlayerId, feed: Vec<(MatchId, f64)>) {
+        if let Ok(mut map) = self.feeds.lock() {
+            if map.len() >= FEED_LIMIT {
+                map.clear();
+            }
+            map.insert(player, Arc::new(feed));
         }
     }
 }
@@ -207,66 +250,124 @@ fn match_score(info: &MatchInfo, catalog: &HashMap<i64, UnitKind>) -> MatchScore
             .map(|(end, start)| end - start)
     });
     let roster: Vec<_> = info.players().collect();
-    let on = |team| {
-        roster
-            .iter()
-            .filter(|(_, p)| p.team() == Some(team))
-            .count()
-    };
-    if info.data.len() != 10
-        || roster.len() != 10
-        || on(Team::Alpha) != 5
-        || on(Team::Bravo) != 5
-        || duration.is_none_or(|secs| secs < MIN_DURATION_SECS)
-    {
+    if info.data.len() != 10 || duration.is_none_or(|secs| secs < MIN_DURATION_SECS) {
         return MatchScore::default();
     }
-    let value = |v: Option<i64>| v.unwrap_or(0).max(0) as f64;
-    let kills: Vec<f64> = roster
+    let rows: Vec<_> = roster
         .iter()
-        .map(|(_, p)| value(p.destruction_score))
+        .map(|(_, p)| {
+            (
+                p.team(),
+                amount(p.destruction_score),
+                amount(p.losses_score),
+                amount(p.objectives_captured),
+            )
+        })
         .collect();
-    let losses: Vec<f64> = roster.iter().map(|(_, p)| value(p.losses_score)).collect();
-    let objectives: Vec<f64> = roster
+    let Some(scores) = performances(&rows) else {
+        return MatchScore::default();
+    };
+    let players = roster
         .iter()
-        .map(|(_, p)| value(p.objectives_captured))
+        .zip(scores)
+        .map(|((id, player), performance)| (*id, (performance, support_share(player, catalog))))
         .collect();
+    MatchScore { players }
+}
+
+/// 比赛摘要里这名玩家的逐场表现分，顺序同摘要（新的在前）。
+///
+/// 摘要与完整战报用同一套算法，只是没有单位数据，判不了打法。
+/// 只取十名真人、5v5、不少于 10 分钟、人人有赛前 ELO 的排位。
+pub(crate) fn feed_performances(
+    player: PlayerId,
+    feed: &PlayerMatchesResponse,
+) -> Vec<(MatchId, f64)> {
+    feed.matches
+        .iter()
+        .filter_map(|entry| {
+            let performance = summary_performance(player, entry.data.as_ref()?)?;
+            Some((entry.id()?, performance))
+        })
+        .collect()
+}
+
+fn summary_performance(player: PlayerId, summary: &MatchSummary) -> Option<f64> {
+    let roster: Vec<_> = summary.players().collect();
+    if summary.match_type.unwrap_or(0) != 0
+        || summary.data.len() != 10
+        || summary
+            .total_play_time_in_sec
+            .is_none_or(|secs| secs < MIN_DURATION_SECS)
+        || roster.iter().any(|(_, p)| p.old_rating.is_none())
+    {
+        return None;
+    }
+    let rows: Vec<_> = roster
+        .iter()
+        .map(|(_, p)| {
+            (
+                p.team(),
+                amount(p.destruction_score),
+                amount(p.losses_score),
+                amount(p.objectives_captured),
+            )
+        })
+        .collect();
+    let scores = performances(&rows)?;
+    roster
+        .iter()
+        .zip(scores)
+        .find(|((id, _), _)| *id == player)
+        .map(|(_, score)| score)
+}
+
+fn amount(value: Option<i64>) -> f64 {
+    value.unwrap_or(0).max(0) as f64
+}
+
+/// 十名玩家各自的（队伍、击毁分、损失分、占点数）换成表现分。不是 5v5 时为 `None`。
+fn performances(rows: &[(Option<Team>, f64, f64, f64)]) -> Option<Vec<f64>> {
+    let on = |team| rows.iter().filter(|row| row.0 == Some(team)).count();
+    if rows.len() != 10 || on(Team::Alpha) != 5 || on(Team::Bravo) != 5 {
+        return None;
+    }
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len() as f64;
+    let kills: Vec<f64> = rows.iter().map(|row| row.1).collect();
+    let losses: Vec<f64> = rows.iter().map(|row| row.2).collect();
+    let objectives: Vec<f64> = rows.iter().map(|row| row.3).collect();
     // 全场的交战规模：十人击毁分与损失分的均值。
     let scale = ((mean(&kills) + mean(&losses)) / 2.0).max(300.0);
     let objective_scale = mean(&objectives).max(0.2);
-    let raw: Vec<f64> = (0..roster.len())
-        .map(|i| {
-            kills[i] / scale - 0.6 * losses[i] / scale + 0.03 * objectives[i] / objective_scale
-        })
+    let raw: Vec<f64> = rows
+        .iter()
+        .map(|row| row.1 / scale - 0.6 * row.2 / scale + 0.03 * row.3 / objective_scale)
         .collect();
     let lobby = mean(&raw);
     let team_mean = |team| {
-        let values: Vec<f64> = roster
+        let values: Vec<f64> = rows
             .iter()
             .zip(&raw)
-            .filter(|((_, p), _)| p.team() == Some(team))
+            .filter(|(row, _)| row.0 == Some(team))
             .map(|(_, x)| *x)
             .collect();
         mean(&values)
     };
     let (alpha, bravo) = (team_mean(Team::Alpha), team_mean(Team::Bravo));
-    let players = roster
-        .iter()
-        .zip(&raw)
-        .map(|((id, player), x)| {
-            let team = if player.team() == Some(Team::Alpha) {
-                alpha
-            } else {
-                bravo
-            };
-            // 队伍赢了全队数据都好看：自己的分只减去半个本队平均，另一半按全场平均扣。
-            let performance =
-                (MATCH_SCALE * (x - 0.5 * team - 0.5 * lobby)).clamp(-MATCH_CLIP, MATCH_CLIP);
-            (*id, (performance, support_share(player, catalog)))
-        })
-        .collect();
-    MatchScore { players }
+    Some(
+        rows.iter()
+            .zip(&raw)
+            .map(|(row, x)| {
+                let team = if row.0 == Some(Team::Alpha) {
+                    alpha
+                } else {
+                    bravo
+                };
+                // 队伍赢了全队数据都好看：自己的分只减去半个本队平均，另一半按全场平均扣。
+                (MATCH_SCALE * (x - 0.5 * team - 0.5 * lobby)).clamp(-MATCH_CLIP, MATCH_CLIP)
+            })
+            .collect(),
+    )
 }
 
 /// 出兵价值里支援类单位的占比。目录里查不到的单位和非作战单位不计；没有可归类的出兵时为 `None`。
@@ -322,6 +423,7 @@ fn combine(career: Option<Career>, performances: &[f64], shares: &[f64]) -> Opti
         grade: grade(score).to_owned(),
         style,
         matches: performances.len() as u32,
+        summaries: 0,
         career: career.is_some(),
         smurf: career.is_some_and(|c| c.smurf()),
     })
@@ -350,7 +452,7 @@ fn grade(score: f64) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bax_batrace::model::{MatchPlayer, UnitInstance};
+    use bax_batrace::model::{MatchListEntry, MatchPlayer, MatchSummaryPlayer, UnitInstance};
 
     fn veteran() -> Career {
         Career {
@@ -575,5 +677,109 @@ mod tests {
         assert!(close(share, 700.0 / 1090.0));
         assert_eq!(support_share(&MatchPlayer::default(), &catalog), None);
         assert_eq!(support_share(&player, &HashMap::new()), None);
+    }
+
+    /// 比赛摘要：Alpha 是 0–4，Bravo 是 5–9；每人 (击毁分, 损失分, 占点)。
+    fn summary(id: u64, players: [(i64, i64, i64); 10]) -> MatchListEntry {
+        let mut data = MatchSummary {
+            total_play_time_in_sec: Some(1800),
+            ..Default::default()
+        };
+        for (index, (kills, losses, objectives)) in players.into_iter().enumerate() {
+            data.data.insert(
+                (900_100 + index).to_string(),
+                MatchSummaryPlayer {
+                    id: Some(900_100 + index as i64),
+                    team_id: Some(i64::from(index >= 5)),
+                    old_rating: Some(2000.0),
+                    new_rating: Some(2010.0),
+                    destruction_score: Some(kills),
+                    losses_score: Some(losses),
+                    objectives_captured: Some(objectives),
+                    ..Default::default()
+                },
+            );
+        }
+        MatchListEntry {
+            match_id: Some(id.to_string()),
+            data: Some(data),
+        }
+    }
+
+    #[test]
+    fn match_summaries_score_like_full_reports_and_skip_unusable_matches() {
+        let players = [
+            (6000, 2000, 2),
+            (4000, 3000, 1),
+            (4000, 3000, 1),
+            (3000, 3000, 1),
+            (3000, 4000, 0),
+            (3000, 4000, 1),
+            (3000, 4000, 1),
+            (3000, 4000, 1),
+            (3000, 4000, 1),
+            (3000, 4000, 1),
+        ];
+        let from_report =
+            match_score(&report(players), &HashMap::new()).players[&PlayerId(900_100)].0;
+        let mut short = summary(900_002, players);
+        short.data.as_mut().expect("摘要").total_play_time_in_sec = Some(599);
+        let mut casual = summary(900_003, players);
+        casual.data.as_mut().expect("摘要").match_type = Some(2);
+        let mut unrated = summary(900_004, players);
+        unrated
+            .data
+            .as_mut()
+            .expect("摘要")
+            .data
+            .get_mut("900105")
+            .expect("玩家")
+            .old_rating = None;
+        let feed = PlayerMatchesResponse {
+            matches: vec![
+                summary(900_001, players),
+                short,
+                casual,
+                unrated,
+                MatchListEntry::default(),
+            ],
+            ..Default::default()
+        };
+        let scores = feed_performances(PlayerId(900_100), &feed);
+        assert_eq!(scores.len(), 1);
+        assert_eq!(scores[0].0, MatchId(900_001));
+        assert!(close(scores[0].1, from_report));
+        assert!(feed_performances(PlayerId(900_199), &feed).is_empty());
+    }
+
+    #[test]
+    fn a_looked_up_player_is_rated_from_match_summaries() {
+        let store = Store::open_in_memory().expect("内存库");
+        let cache = Cache::default();
+        let player = PlayerId(900_100);
+        // 没有生涯统计，也没有本地战报：查询之前没有评级。
+        assert!(
+            ratings(&store, &cache, vec![player])
+                .expect("评级")
+                .is_empty()
+        );
+        cache.set_feed(
+            player,
+            vec![
+                (MatchId(900_001), 0.2),
+                (MatchId(900_002), 0.1),
+                (MatchId(900_003), 0.3),
+            ],
+        );
+        let rating = ratings(&store, &cache, vec![player]).expect("评级")[&player].clone();
+        assert_eq!((rating.matches, rating.summaries), (3, 3));
+        assert_eq!(rating.style, None);
+        assert!((rating.score - (50.0 + 200.0 * 0.6 / 11.0)).abs() < 0.06);
+        // 别的玩家不受影响。
+        assert!(
+            ratings(&store, &cache, vec![PlayerId(900_101)])
+                .expect("评级")
+                .is_empty()
+        );
     }
 }

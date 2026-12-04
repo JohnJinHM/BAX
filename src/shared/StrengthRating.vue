@@ -3,7 +3,8 @@ import { computed } from "vue";
 import type { PlayStyle } from "./bindings/PlayStyle";
 import type { StrengthRating } from "./bindings/StrengthRating";
 
-const props = defineProps<{ rating?: StrengthRating; compact?: boolean }>();
+/** `compact` 用在悬浮窗的名字行；`detailed` 用在玩家档案，把分数和依据直接写出来。 */
+const props = defineProps<{ rating?: StrengthRating; compact?: boolean; detailed?: boolean }>();
 
 const styleNames: Record<PlayStyle, string> = { frontline: "前线型", mixed: "综合型", support: "支援型" };
 
@@ -16,17 +17,23 @@ const tier = computed(() => {
   if (grade.startsWith("C")) return 3;
   return grade === "D+" ? 4 : 5;
 });
+const basis = computed(() => {
+  const rating = props.rating;
+  if (!rating) return "";
+  const reports = rating.matches - rating.summaries;
+  return [
+    reports ? `${reports} 场完整战报` : null,
+    rating.summaries ? `${rating.summaries} 场比赛摘要` : null,
+    rating.career ? "生涯数据" : null,
+  ].filter(Boolean).join(" + ");
+});
 const hint = computed(() => {
   const rating = props.rating;
   if (!rating) return "";
-  const basis = [
-    rating.matches ? `${rating.matches} 场排位战报` : null,
-    rating.career ? "生涯数据" : null,
-  ].filter(Boolean).join(" + ");
   return [
     `实力评级 ${rating.grade} · ${rating.score.toFixed(1)} 分（40 及格，50 为活跃玩家中位）`,
     style.value ? `打法：${style.value}` : "打法：战报不足，暂不判定",
-    `依据：${basis}`,
+    `依据：${basis.value}`,
     rating.smurf ? "排位场数很少，但生涯数据达到老玩家前列，可能是小号" : null,
   ].filter(Boolean).join("\n");
 });
@@ -35,8 +42,10 @@ const hint = computed(() => {
 <template>
   <span v-if="rating" class="strength-rating" :class="{ compact }" :data-tier="tier" :aria-label="hint" :title="hint">
     <b class="grade">{{ rating.grade }}</b>
-    <span v-if="style" class="style">{{ compact ? style[0] : style.slice(0, 2) }}</span>
+    <span v-if="detailed" class="score">{{ rating.score.toFixed(1) }} 分</span>
+    <span v-if="style" class="style">{{ compact ? style[0] : detailed ? style : style.slice(0, 2) }}</span>
     <span v-if="rating.smurf" class="smurf">{{ compact ? "小" : "小号?" }}</span>
+    <span v-if="detailed" class="basis">{{ basis }}</span>
   </span>
 </template>
 
@@ -56,6 +65,8 @@ const hint = computed(() => {
 }
 .strength-rating.compact { gap: 1px; margin-inline-start: 0; padding-inline: 2px; line-height: 1.25; }
 .grade { font-weight: 700; font-variant-numeric: tabular-nums; }
+.score { font-variant-numeric: tabular-nums; }
+.basis { color: var(--bax-muted); font-size: .9em; }
 .style { color: var(--bax-muted); font-size: .9em; }
 .smurf { color: var(--bax-danger); font-size: .9em; }
 .strength-rating[data-tier="1"] { color: var(--bax-tier-1); }

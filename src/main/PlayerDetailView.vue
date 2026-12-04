@@ -22,6 +22,7 @@ import { countries } from "../../crates/bax-engine/src/spec-units.json";
 import Sparkline from "./Sparkline.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import StrengthRating from "../shared/StrengthRating.vue";
+import { shown } from "../shared/player-display";
 import type { StrengthRating as StrengthRatingValue } from "../shared/bindings/StrengthRating";
 
 const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; strengthRating?: StrengthRatingValue; preference?: UnitPreference }>();
@@ -172,13 +173,18 @@ async function refresh(id: number) {
       emit("profileSaved");
       if (props.id === id) await load();
     });
-    const [profile, archive] = await Promise.allSettled([profileRequest, syncFights(id)]);
+    // 评级：取一次比赛摘要，与刚刷新的生涯统计和战报合起来重算。评级不显示时不发请求。
+    const ratingRequest = shown(snapshot.value, "profile", "rating")
+      ? commands.lookupStrength(id).then(() => { emit("profileSaved"); })
+      : Promise.resolve();
+    const [profile, archive, strength] = await Promise.allSettled([profileRequest, syncFights(id), ratingRequest]);
     if (props.id === id) {
       await load();
       if (props.id === id) {
         const errors = [
           profile.status === "rejected" ? "资料刷新失败："+errorText(profile.reason) : "",
           archive.status === "rejected" ? "对局刷新失败："+errorText(archive.reason) : "",
+          strength.status === "rejected" ? "评级用的比赛摘要没有取到："+errorText(strength.reason) : "",
         ].filter(Boolean);
         if (errors.length) failure.value = errors.join("；");
       }
@@ -203,7 +209,8 @@ async function refresh(id: number) {
           </svg>
         </button>
       </div>
-      <StrengthRating :rating="strengthRating" />
+      <StrengthRating detailed :rating="strengthRating" />
+      <span v-if="refreshing && shown(snapshot, 'profile', 'rating')" class="hint" role="status">{{ strengthRating ? "正在更新评级…" : "正在计算评级…" }}</span>
       <span v-if="detail?.isSelf" class="tag">本机</span>
       <span class="hint">ID {{ id }}</span>
       <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">日志名 {{ detail.logName }}</span>
