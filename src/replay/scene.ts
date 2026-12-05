@@ -28,6 +28,8 @@ export interface SceneFile {
     type?: number | null; role?: number | null;
     status?: UnitStatusTrack;
     options?: number[];
+    /** 实时防空雷达开关轨迹（[t0, 1|0, t1, 1|0, ...]；出生默认关闭 0，由 0xd1 0x00 cmd=22 解码）。 */
+    radar?: number[];
     born: number; end: number | null; death: number | null; track: number[]; carried?: [number, number, number][];
   }[];
   missiles: { id: number; player: number; ammo: number; source: number | null; target: number | null; born: number; end: number | null; track: number[] }[];
@@ -46,6 +48,8 @@ export interface SceneFile {
   zoneCount?: number | null;
   /** 目标区轮廓（场景坐标）；场景文件里没有时由查看器按地图补上。 */
   zones?: { uid: number; name: string; outline: [number, number][] }[];
+  /** 是否已从回放流解析 0xd1 0x00 实时防空雷达开关事件（旧导出静态 JSON 为 false/undefined）。 */
+  hasRadarTelemetry?: boolean;
 }
 
 // ---------------------------------------------------------------- 取样用的结构
@@ -90,6 +94,8 @@ export interface SceneUnit {
   model: ModelKind;
   options?: number[];
   status?: UnitStatusTrack;
+  /** 实时防空雷达开关轨迹（[t0, 1|0, t1, 1|0, ...]；出生默认关闭 0）。 */
+  radar?: number[];
   born: number;
   /** 回放流移除对象的时刻；可能比击毁晚几十秒。 */
   end: number | null;
@@ -126,6 +132,8 @@ export interface ReplayScene {
   control: SceneFile["control"];
   zoneCount: number | null;
   zones: NonNullable<SceneFile["zones"]>;
+  /** 回放流是否包含 0xd1 0x00 实时雷达开关遥测；为 true 时无雷达切换记录的防空单位视为全程关闭。 */
+  hasRadarTelemetry: boolean;
 }
 
 /** 残骸留在原地的最长时间（秒）；回放流更早移除对象时以移除为准。 */
@@ -145,6 +153,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
       id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, cost: u.cost ?? null, thumbnail: u.thumbnail ?? null, foot: !!u.foot,
       type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role),
       born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks, status: u.status, options: u.options,
+      ...(u.radar?.length ? { radar: u.radar } : {}),
     } satisfies SceneUnit;
   });
   const missiles = file.missiles
@@ -166,7 +175,49 @@ export function prepareScene(file: SceneFile): ReplayScene {
     supplies: file.supplies ?? [],
       supplyExplosions: file.supplyExplosions ?? [],
     deaths: file.deaths, control: file.control, zoneCount: file.zoneCount ?? null, zones: file.zones ?? [],
+    hasRadarTelemetry: file.hasRadarTelemetry ?? units.some(u => (u.radar?.length ?? 0) > 0),
   };
+}
+
+export type RadarLiveState = "on" | "off" | "assumed_on" | "none";
+
+/**
+ * 查询单位在 t 时刻的真实防空雷达状态：
+ * - 游戏内 RadarAbilityComponent 出生时 isActive=false（默认关闭），仅当 0xd1/cmd=22 切换后开启；
+ * - 若对局包含实时雷达遥测（hasRadarTelemetry=true）：严格按 u.radar 阶跃曲线判定（无切换记录即始终关闭）；
+ * - 若为旧版静态导出 JSON（hasRadarTelemetry=false）：由 assumeWhenMissing 决定是否按默认开启估算。
+ */
+export function radarStatusAt(
+  unit: Pick<SceneUnit, "radar">,
+  hasRadarCapableHardware: boolean,
+  t: number,
+  hasRadarTelemetry: boolean,
+  assumeWhenMissing = true,
+): RadarLiveState {
+  const track = unit.radar;
+  if (track && track.length >= 2) {
+    let active = false;
+    for (let i = 0; i < track.length; i += 2) {
+      if (track[i] <= t) active = track[i + 1] !== 0;
+      else break;
+    }
+    return active ? "on" : "off";
+  }
+  if (!hasRadarCapableHardware) return "none";
+  if (hasRadarTelemetry) return "off";
+  return assumeWhenMissing ? "assumed_on" : "off";
+}
+
+/** t 时刻该单位的防空雷达是否处于主动开机状态。 */
+export function isRadarActiveAt(
+  unit: Pick<SceneUnit, "radar">,
+  hasRadarCapableHardware: boolean,
+  t: number,
+  hasRadarTelemetry: boolean,
+  assumeWhenMissing = true,
+): boolean {
+  const s = radarStatusAt(unit, hasRadarCapableHardware, t, hasRadarTelemetry, assumeWhenMissing);
+  return s === "on" || s === "assumed_on";
 }
 
 // ---------------------------------------------------------------- 轨迹

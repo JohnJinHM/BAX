@@ -12,8 +12,8 @@ export { ObjectiveLayer, type ZoneOwner, type ZoneShape } from "./objectives";
 export { clock, MatchPlayback, type MatchLayers, type MatchOptions } from "./playback";
 export { ProjectileLayer, projectileStyle } from "./projectiles";
 export {
-  flightAt, heading, lastBreak, lowerBound, prepareScene, sampleTrack, shotFlight, unitPhase, WRECK_SECONDS,
-  type Flight, type Point3, type ReplayScene, type SceneAmmo, type SceneFile, type SceneMissile, type SceneShot, type SceneUnit, type UnitPhase,
+  flightAt, heading, isRadarActiveAt, lastBreak, lowerBound, prepareScene, radarStatusAt, sampleTrack, shotFlight, unitPhase, WRECK_SECONDS,
+  type Flight, type Point3, type RadarLiveState, type ReplayScene, type SceneAmmo, type SceneFile, type SceneMissile, type SceneShot, type SceneUnit, type UnitPhase,
 } from "./scene";
 export { ReplayStage } from "./stage";
 export { glbTerrain, heightfieldTerrain, type Bounds, type BuildingBox, type BuildingFootprint, type ReplayTerrain } from "./terrain";

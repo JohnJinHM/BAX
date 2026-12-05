@@ -28,4 +28,8 @@ deaths: Array<[number, number, number]>, control: Array<SceneControl>,
 /**
  * 这局启用的目标区个数，前端据此挑开局布局。
  */
-zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, supplyExplosions: Array<SupplyExplosion>, };
+zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, supplyExplosions: Array<SupplyExplosion>, 
+/**
+ * 回放流是否包含 0xd1 0x00 实时防空雷达开关遥测；旧版静态场景未设置此字段。
+ */
+hasRadarTelemetry?: boolean, };
