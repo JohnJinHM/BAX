@@ -1,10 +1,12 @@
 # BAX
 
+**简体中文** · [English](README.en.md)
+
 《Broken Arrow／断箭》的对局辅助工具。通过本机游戏日志识别对局，优先从游戏数据源获取玩家基础资料与战报，由 BATrace 补充缺失功能，并保存为本地长期记录。
 
 **当前版本 0.5.3。** 包含对局悬浮窗、主窗口、托盘、计时提醒、玩家档案和战后分析。从 [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest) 下载 Windows x64 安装包或便携版。
 
-在「设置」的「语言」中可切换简体中文和 English。首次使用跟随系统语言，之后记住本机选择。主窗口、悬浮窗和回放一起切换。
+从当前源码构建的版本可在「设置 → 语言」中切换简体中文和 English。首次使用跟随系统语言，之后记住本机选择。主窗口、悬浮窗和回放一起切换。
 
 ## 功能
 
@@ -47,7 +49,7 @@ Rust 后台，SQLite 本地存储，Tauri 桌面外壳，Vue 3＋TypeScript 前�
 
 ## 试用
 
-需要 Rust 1.88 以上、MSVC 生成工具和 Node.js 22，详见[开发指南](docs/guides/development.md)。
+需要 Rust 1.88 或更新版本、MSVC 生成工具和 Node.js 22.12 或更新版本，详见[开发指南](docs/guides/development.md)。
 
 ```powershell
 pwsh -File scripts/build.ps1 -Mode Dev
@@ -58,7 +60,7 @@ cargo build --release -p bax-cli
 
 不需要窗口时，`.\target\release\bax.exe run` 在命令行里显示同样的信息。
 
-安装版数据保存在 `%LOCALAPPDATA%\BAX`，便携版双击程序或启动脚本均使用程序旁的 `data` 目录。迁移前退出 BAX，将完整的 `data` 放到新程序旁，或用 `BAX_DATA_DIR` 指定其位置。首次打开已有长期库时会在数据目录生成对应旧版本的备份（如 `bax.db.v7.bak`），随后升级至结构 v12。回到旧版时需使用对应版本的备份。
+安装版数据保存在 `%LOCALAPPDATA%\BAX`，便携版双击程序或启动脚本均使用程序旁的 `data` 目录。迁移前退出 BAX，将完整的 `data` 放到新程序旁，或用 `BAX_DATA_DIR` 指定其位置。升级已有数据库结构前，BAX 会在数据目录保存对应旧版本的备份（如 `bax.db.v7.bak`）。回到旧版时需使用对应版本的备份。
 
 ## Windows 构建
 
