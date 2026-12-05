@@ -981,11 +981,28 @@ export class ReplayViewer {
     });
   }
 
-  private captureVideo(view: VideoSize, size: VideoSize): VideoCapture {
+  /** Snapshot of visible settings for a second viewer rendering a saved shot. */
+  productionAppearance() {
+    return { themeId: this.theme.id, observer: this.observerId, selected: this.selected,
+      teams: { alpha: this.theme.objective.alpha, bravo: this.theme.objective.bravo },
+      neutral: this.theme.objective.neutral, projectile: { ...this.theme.projectile },
+      styles: Array.from(this.styles, ([id, style]) => ({ id, ...style })),
+      labelOpacity: this.badges.opacityFraction, captionSize: this.feed.sizePercent,
+      captionOpacity: this.feed.opacityPercent, followId: this.follow?.id ?? null };
+  }
+
+  setCaptureLabels(opacity: number, captionSize: number, captionOpacity: number) {
+    this.badges.setOpacity(opacity);
+    this.feed.sizePercent = captionSize;
+    this.feed.opacityPercent = captionOpacity;
+  }
+
+  prepareCaptureLabels() { return this.badges.ready(); }
+
+  captureVideo(view: VideoSize, size: VideoSize): VideoCapture {
     const captionsCanvas = document.createElement("canvas");
     const stage = this.stage, focus = stage.focus.clone();
-    const followId = this.follow?.id;
-    const unit = followId === undefined ? undefined : this.match?.scene.byId.get(followId);
+    const unit = this.follow && this.match?.scene.byId.get(this.follow.id);
     const hovered = this.units.hovered;
     const restore = () => {
       stage.focus.copy(focus);
@@ -1006,6 +1023,11 @@ export class ReplayViewer {
     const left = (size.width - w * scale) / 2, top = (size.height - h * scale) / 2;
     return {
       end: restore,
+      subjectPixel: id => {
+        const anchor = this.units.anchor(id);
+        const screen = anchor && stage.toScreen(new Vector3(anchor.x, anchor.y, anchor.z));
+        return screen ? { x: left + scale * screen.x, y: top + scale * screen.y } : null;
+      },
       draw: (ctx, time, captions, animationTime) => {
         this.drawAt(time, time);
         if (unit && (unit.death === null || time < unit.death)) {

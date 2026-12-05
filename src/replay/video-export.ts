@@ -1,7 +1,7 @@
 import { mountVideoPreview, VIDEO_FPS, type VideoCapture } from "./video-preview";
 
 export interface VideoSize { width: number; height: number }
-export interface ClipRange { start: number; end: number; speed: number; size: VideoSize; captions: boolean }
+export interface ClipRange { start: number; end: number; speed: number; fps?: 30 | 60; size: VideoSize; captions: boolean }
 
 function resolutionOptions(canvas: VideoSize) {
   const scale = Math.min(1, 1920 / Math.max(canvas.width, canvas.height));
@@ -54,6 +54,7 @@ export function openVideoExport(options: ExportOptions) {
       <label>开始时间<input name="start" type="text" autocomplete="off" required></label>
       <label>结束时间<input name="end" type="text" autocomplete="off" required></label>
       <label>导出倍速<select name="speed"></select></label>
+      <label>帧率<select name="fps"><option>30</option><option>60</option></select></label>
       <label>分辨率<select name="resolution"></select></label>
       <label class="rv-caption-switch"><input type="checkbox" name="captions">击毁报幕</label>
     </fieldset>
@@ -76,6 +77,7 @@ export function openVideoExport(options: ExportOptions) {
   const start = form.elements.namedItem("start") as HTMLInputElement;
   const end = form.elements.namedItem("end") as HTMLInputElement;
   const speed = form.elements.namedItem("speed") as HTMLSelectElement;
+  const fps = form.elements.namedItem("fps") as HTMLSelectElement;
   const resolution = form.elements.namedItem("resolution") as HTMLSelectElement;
   const captions = form.elements.namedItem("captions") as HTMLInputElement;
   captions.checked = options.captions;
@@ -112,9 +114,9 @@ export function openVideoExport(options: ExportOptions) {
     generate.disabled = !valid;
     generate.hidden = false;
     const size = sizes[resolution.selectedIndex], rate = Number(speed.value);
-    range = valid ? { start: a, end: b, speed: rate, size, captions: captions.checked } : null;
+    range = valid ? { start: a, end: b, speed: rate, fps: fps.value === "60" ? 60 : VIDEO_FPS, size, captions: captions.checked } : null;
     preview.update(range);
-    status.textContent = valid ? `成片 ${clipTime((b - a) / rate)} · ${size.width} × ${size.height} · ${VIDEO_FPS} fps · MP4`
+    status.textContent = valid ? `成片 ${clipTime((b - a) / rate)} · ${size.width} × ${size.height} · ${fps.value} fps · MP4`
       : `请在 0:00 至 ${clipTime(limit)} 之间选择时间，结束须晚于开始。`;
   }
   function close() {

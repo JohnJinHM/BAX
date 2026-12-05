@@ -50,6 +50,7 @@ export class UnitLabels {
   private tints = new Map<string, HTMLCanvasElement>();
   private visible: Badge[] = [];
   private position = new Vector3();
+  private images = new Set<HTMLImageElement>();
   private requested = new Set<string>();
   private opacity = foregroundOpacity;
   pulsing = false;
@@ -59,6 +60,13 @@ export class UnitLabels {
     this.canvas.className = "rv-game-labels";
     this.canvas.style.opacity = String(this.opacity);
     this.canvas.hidden = true;
+  }
+
+  get opacityFraction() { return this.opacity / foregroundOpacity; }
+
+  async ready() {
+    this.load();
+    await Promise.all([...this.images].map(image => image.decode()));
   }
 
   setOpacity(fraction: number) {
@@ -73,6 +81,7 @@ export class UnitLabels {
       if (this.requested.has(name)) continue;
       this.requested.add(name);
       const img = new Image();
+      this.images.add(img);
       img.onload = () => { this.art.set(name, img); this.invalidate(); };
       img.src = name === "units" ? atlasUrl : spriteUrls[`./unit-label-assets/${name}.png`];
     }
