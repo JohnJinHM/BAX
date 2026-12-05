@@ -6,6 +6,7 @@
 // 大型地物（油罐、储气球罐等）和建筑同样画法，但进不去，不记占地。
 
 import {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   Color,
@@ -149,13 +150,21 @@ class BuildingSet {
   private signature = "";
   triangles = 0;
 
-  constructor(private root: Group, private materials: ShaderMaterial[]) {}
+  constructor(private root: Group, private materials: ShaderMaterial[], private bounds: Bounds) {}
 
   /** 一种建筑模板的全部实例；enterable 为 false 的大型地物只画出来，不参与驻守判定。 */
-  add(template: BufferGeometry, matrices: Matrix4[], enterable = true) {
+  add(template: BufferGeometry, instances: Matrix4[], enterable = true) {
+    if (!template.boundingBox) template.computeBoundingBox();
+    const box = template.boundingBox!;
+    const worldBox = new Box3();
+    // 使用变换后的整个包围盒；压线的楼也保留驻守、摧毁和描边索引。
+    const matrices = instances.filter(matrix => {
+      worldBox.copy(box).applyMatrix4(matrix);
+      return worldBox.max.x >= this.bounds.xmin && worldBox.min.x <= this.bounds.xmax
+        && worldBox.max.z >= this.bounds.zmin && worldBox.min.z <= this.bounds.zmax;
+    });
+    if (!matrices.length) return;
     const geometry = flatNormals(template);
-    geometry.computeBoundingBox();
-    const box = geometry.boundingBox!;
     const garrison = new InstancedBufferAttribute(new Float32Array(matrices.length * 4), 4).setUsage(DynamicDrawUsage);
     const destroyedAt = new InstancedBufferAttribute(new Float32Array(matrices.length).fill(Infinity), 1);
     geometry.setAttribute("garrison", garrison);
@@ -396,7 +405,7 @@ export function heightfieldTerrain(
   root.add(new Mesh(geo, ground.material));
 
   const houses = buildingMaterial(light, theme);
-  const set = new BuildingSet(root, [houses.material, houses.destroyed]);
+  const set = new BuildingSet(root, [houses.material, houses.destroyed], bounds);
   const unit = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const q = new Quaternion(), s = new Vector3(), p = new Vector3(), up = new Vector3(0, 1, 0);
   if (opts.buildings?.length) {
@@ -446,7 +455,7 @@ export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes
   const houses = buildingMaterial(light, theme);
   const root = new Group();
   root.add(new Mesh(geo, ground.material));
-  const set = new BuildingSet(root, [houses.material, houses.destroyed]);
+  const set = new BuildingSet(root, [houses.material, houses.destroyed], bounds);
   for (const [template, { matrices, enterable }] of templates) set.add(template, matrices, enterable);
   const surface = gridHeight(bounds, n, samples, true);
   const height = buildingGround ? applyBuildingGround(geo, bounds, n, buildingGround, surface) : gridHeight(bounds, n, samples);
