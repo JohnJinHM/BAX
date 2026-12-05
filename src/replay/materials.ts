@@ -1,7 +1,10 @@
 // 回放共用的着色器。光照写在着色器里（一盏方向光加天光），不用阴影贴图和全屏泛光：
 // 亮边、尾迹和目标区的光晕在各自的材质里画出来，开销固定，文字和细线也不会被泛光糊掉。
 
-import { AdditiveBlending, BackSide, Color, DoubleSide, LessEqualDepth, ShaderMaterial, Vector3, type Texture } from "three";
+import {
+  AdditiveBlending, AlwaysStencilFunc, Color, DoubleSide, LessEqualDepth, NotEqualStencilFunc,
+  ReplaceStencilOp, ShaderMaterial, Vector3, type Texture,
+} from "three";
 
 import type { ProjectileKind } from "./models";
 import type { ReplayTheme } from "./theme";
@@ -244,7 +247,25 @@ export function buildingMaterial(light: LightUniforms, theme: ReplayTheme) {
   };
 }
 
-/** 驻守建筑的玩家色描边：背面沿轮廓方向按屏幕像素外推（建筑实例有非等比缩放，外推在世界空间里做）。 */
+// 模板缓冲的第 0 位记录驻守楼体的可见部分，供所有建筑的描边共用。
+const garrisonBit = 1;
+
+export function buildingOutlineMaskMaterial() {
+  return new ShaderMaterial({
+    vertexShader: /* glsl */ `
+      void main() {
+        mat4 model = modelMatrix * instanceMatrix;
+        vec4 world = model * vec4(position, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: "void main() { gl_FragColor = vec4(0.0); }",
+    transparent: true, colorWrite: false, depthWrite: false,
+    stencilWrite: true, stencilWriteMask: garrisonBit, stencilFuncMask: garrisonBit,
+    stencilRef: garrisonBit, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
+  });
+}
+
+/** 沿世界空间轮廓方向外推正面，只给楼体遮罩外的像素上色。 */
 export function buildingOutlineMaterial() {
   return new ShaderMaterial({
     uniforms: { uOutline: { value: 1 } },
@@ -266,7 +287,9 @@ export function buildingOutlineMaterial() {
         gl_FragColor = vec4(vColor * 1.25, 1.0);
         #include <colorspace_fragment>
       }`,
-    side: BackSide, transparent: true,
+    transparent: true,
+    stencilWrite: true, stencilWriteMask: 0, stencilFuncMask: garrisonBit,
+    stencilRef: garrisonBit, stencilFunc: NotEqualStencilFunc,
   });
 }
 

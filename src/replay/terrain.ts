@@ -24,7 +24,7 @@ import {
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import type { CoverMap } from "./cover";
-import { buildingMaterial, buildingOutlineMaterial, terrainMaterial, type LightUniforms } from "./materials";
+import { buildingMaterial, buildingOutlineMaskMaterial, buildingOutlineMaterial, terrainMaterial, type LightUniforms } from "./materials";
 import { roadGeometry } from "./roads";
 import { edgeDirections } from "./models";
 import type { ReplayTheme } from "./theme";
@@ -132,7 +132,7 @@ interface Batch {
   garrison: InstancedBufferAttribute;
   destroyedAt: InstancedBufferAttribute;
   matrices: Matrix4[];
-  outline: InstancedMesh | null;
+  highlight: { mask: InstancedMesh; outline: InstancedMesh } | null;
 }
 
 /** 建筑实例、占地索引和驻守高亮。 */
@@ -141,6 +141,7 @@ class BuildingSet {
   private refs: { batch: number; index: number }[] = [];
   private grid = new Map<number, number[]>();
   private batches: Batch[] = [];
+  private maskMaterial = buildingOutlineMaskMaterial();
   private outlineMaterial = buildingOutlineMaterial();
   private lit = new Set<number>();
   private networkIds = new Map<number, number>();
@@ -195,7 +196,7 @@ class BuildingSet {
     });
     mesh.computeBoundingSphere();
     this.root.add(mesh);
-    this.batches.push({ geometry, mesh, garrison, destroyedAt, matrices, outline: null });
+    this.batches.push({ geometry, mesh, garrison, destroyedAt, matrices, highlight: null });
     this.triangles += triangles(geometry) * matrices.length;
   }
 
@@ -263,27 +264,36 @@ class BuildingSet {
     for (const b of touched) b.garrison.needsUpdate = true;
     for (const b of this.batches) {
       const list = outlines.get(b) ?? [];
-      if (b.outline) b.outline.count = 0;
-      if (!list.length) { if (b.outline) b.outline.visible = false; continue; }
-      if (!b.outline || b.outline.instanceMatrix.count < list.length) {
-        if (b.outline) { this.root.remove(b.outline); b.outline.dispose(); }
-        const g = b.outline?.geometry ?? b.geometry.clone();
-        if (!g.getAttribute("edge")) g.setAttribute("edge", edgeDirections(g));
-        b.outline = new InstancedMesh(g, this.outlineMaterial, Math.max(8, list.length * 2));
-        b.outline.instanceColor = new InstancedBufferAttribute(new Float32Array(b.outline.instanceMatrix.count * 3), 3);
-        // 楼体先写入深度，背面扩张出的玩家色只会出现在轮廓上。
-        b.outline.renderOrder = -1;
-        b.outline.frustumCulled = false;
-        this.root.add(b.outline);
+      if (!list.length) {
+        if (b.highlight) b.highlight.mask.visible = b.highlight.outline.visible = false;
+        continue;
       }
+      if (!b.highlight || b.highlight.outline.instanceMatrix.count < list.length) {
+        if (b.highlight) {
+          this.root.remove(b.highlight.mask, b.highlight.outline);
+          b.highlight.mask.dispose();
+          b.highlight.outline.dispose();
+        }
+        if (!b.geometry.hasAttribute("edge")) b.geometry.setAttribute("edge", edgeDirections(b.geometry));
+        const outline = new InstancedMesh(b.geometry, this.outlineMaterial, Math.max(8, list.length * 2));
+        const mask = new InstancedMesh(b.geometry, this.maskMaterial, 0);
+        mask.instanceMatrix = outline.instanceMatrix;
+        // 包括已摧毁的半透明建筑在内，先画楼体，再画所有遮罩，最后统一描边。
+        mask.renderOrder = -1.5;
+        outline.renderOrder = -1;
+        mask.frustumCulled = outline.frustumCulled = false;
+        this.root.add(mask, outline);
+        b.highlight = { mask, outline };
+      }
+      const { mask, outline } = b.highlight;
       list.forEach(({ index, color }, k) => {
-        b.outline!.setMatrixAt(k, b.matrices[index]);
-        b.outline!.setColorAt(k, color);
+        outline.setMatrixAt(k, b.matrices[index]);
+        outline.setColorAt(k, color);
       });
-      b.outline.count = list.length;
-      b.outline.visible = true;
-      b.outline.instanceMatrix.needsUpdate = true;
-      b.outline.instanceColor!.needsUpdate = true;
+      mask.count = outline.count = list.length;
+      mask.visible = outline.visible = true;
+      outline.instanceMatrix.needsUpdate = true;
+      outline.instanceColor!.needsUpdate = true;
     }
   }
 
@@ -295,9 +305,10 @@ class BuildingSet {
     for (const b of this.batches) {
       b.mesh.dispose();
       b.geometry.dispose();
-      b.outline?.dispose();
-      b.outline?.geometry.dispose();
+      b.highlight?.mask.dispose();
+      b.highlight?.outline.dispose();
     }
+    this.maskMaterial.dispose();
     this.outlineMaterial.dispose();
   }
 }

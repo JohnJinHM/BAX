@@ -57,7 +57,7 @@ export class ReplayStage {
   cpuMs = 0;
 
   constructor(readonly host: HTMLElement, theme: ReplayTheme) {
-    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer = new WebGLRenderer({ antialias: true, stencil: true, powerPreference: "high-performance" });
     this.renderer.setClearColor(new Color(theme.background));
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.width = this.renderer.domElement.style.height = "100%";

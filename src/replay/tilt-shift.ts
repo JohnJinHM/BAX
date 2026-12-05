@@ -15,6 +15,9 @@ export class TiltShift {
 
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
     this.composer = new EffectComposer(renderer);
+    // 开启景深时，驻守楼体的遮罩随场景一起绘制到离屏缓冲。
+    this.composer.renderTarget1.stencilBuffer = true;
+    this.composer.renderTarget2.stencilBuffer = true;
     this.scenePass = new RenderPass(scene, camera);
     this.horizontal.uniforms.r.value = this.vertical.uniforms.r.value = 0.5;
     for (const pass of [this.scenePass, this.horizontal, this.vertical, new OutputPass()]) this.composer.addPass(pass);
