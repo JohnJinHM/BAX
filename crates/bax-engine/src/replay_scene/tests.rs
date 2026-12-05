@@ -594,8 +594,10 @@ fn radar_command(cmd_id: u64, data: &[u8]) -> Vec<u8> {
     cmd
 }
 
+type SyncProperty<'a> = (u8, Option<[u8; 2]>, &'a [u8]);
+
 /// 构造 0xd1 0x00（NetworkUnitValuesSync）同步批次：(net_id, [(prop_id, ext_2b, blob)])。
-fn unit_sync(entries: &[(i64, &[(u8, Option<[u8; 2]>, &[u8])])]) -> Vec<u8> {
+fn unit_sync(entries: &[(i64, &[SyncProperty<'_>])]) -> Vec<u8> {
     let mut body = Vec::new();
     varint(entries.len() as u64, &mut body);
     for (net, props) in entries {
@@ -660,6 +662,12 @@ fn radar_switch_d1_decodes_commands_skips_extended_props_and_deduplicates() {
         &unit_sync(&[(20, &[(0x0a, None, &sam_on)])]),
     );
 
+    // 同一毫秒先关再开，最终状态与 35 秒相同，不能留下重复观测。
+    record(
+        &mut s,
+        ms(36),
+        &unit_sync(&[(20, &[(10, None, &mobile_off), (10, None, &mobile_on)])]),
+    );
     let tmp = tempfile::tempdir().expect("临时目录");
     let path = tmp.path().join("radar.replay.zip");
     archive_with_stream(&path, replay_model(MATCH), s);
