@@ -167,6 +167,8 @@ fn ms(seconds: u64) -> u64 {
 
 fn stream() -> Vec<u8> {
     let mut s = Vec::new();
+    record(&mut s, 0, &sized(&[0, 0x98], &[0x0a]));
+    record(&mut s, 3500, &sized(&[0, 0x98], &[0x14]));
     // 11 号玩家：BMP-3（可载 7 人）和一队摩托化步兵；12 号玩家：T-72B
     let mut bmp = unit(3);
     float(6, 18.0, &mut bmp);
@@ -309,9 +311,8 @@ fn stream() -> Vec<u8> {
     s
 }
 
-fn archive(path: &Path, id: MatchId) {
-    let mut zip = ZipWriter::new(File::create(path).expect("文件"));
-    let model = json!({
+fn replay_model(id: MatchId) -> serde_json::Value {
+    json!({
         "Id": id, "ClientVersion": "test-1", "Duration": 120.0, "WinnerTeam": 1,
         "Details": {
             "FightStatistic": {"StartTime": START, "TotalObjectiveZonesCount": 5, "Data": {
@@ -323,7 +324,11 @@ fn archive(path: &Path, id: MatchId) {
             "UnitDeaths": [{"Time": START + 70, "KillerNetId": 30, "VictimNetId": 20},
                            {"Time": START + 65, "VictimNetId": 21}]
         }
-    });
+    })
+}
+
+fn archive(path: &Path, model: serde_json::Value) {
+    let mut zip = ZipWriter::new(File::create(path).expect("文件"));
     let members: [(&str, Vec<u8>); 5] = [
         (
             "manifest.json",
@@ -359,8 +364,37 @@ fn archive(path: &Path, id: MatchId) {
 fn scene() -> ReplaySceneFile {
     let tmp = tempfile::tempdir().expect("临时目录");
     let path = tmp.path().join("fight.replay.zip");
-    archive(&path, MATCH);
+    archive(&path, replay_model(MATCH));
     build(&path, MATCH).expect("场景")
+}
+
+#[test]
+fn custom_room_uses_battle_phase_for_stream_events_and_unix_deaths() {
+    let tmp = tempfile::tempdir().expect("临时目录");
+    let path = tmp.path().join("custom.replay.zip");
+    let mut model = replay_model(MATCH);
+    model["Details"]["FightStatistic"]["StartTime"] = json!(0);
+    archive(&path, model);
+    let s = build(&path, MATCH).expect("自定义回放");
+    assert_eq!(s.units[0].born, 8.5);
+    assert_eq!(s.units[0].track[0], 8.5);
+    assert_eq!(s.shots[0][0], 51.5);
+    assert_eq!(s.control[0].t, 58.5);
+    assert_eq!(s.deaths, [(63.0, 0, 21), (68.0, 30, 20)]);
+    assert_eq!(s.units[0].death, Some(68.0));
+}
+
+#[test]
+fn recording_date_anchors_deaths_when_spawn_statistics_are_missing() {
+    let tmp = tempfile::tempdir().expect("临时目录");
+    let path = tmp.path().join("custom.replay.zip");
+    let mut model = replay_model(MATCH);
+    model["Date"] = json!("1970-01-01T00:16:38Z");
+    model["Details"]["FightStatistic"] = json!({});
+    archive(&path, model);
+    let s = build(&path, MATCH).expect("自定义回放");
+    assert_eq!(s.units[0].born, 8.5);
+    assert_eq!(s.deaths, [(64.0, 0, 21), (69.0, 30, 20)]);
 }
 
 #[test]
@@ -544,7 +578,7 @@ fn serializes_as_the_viewer_scene_file() {
 fn rejects_other_matches_and_broken_archives() {
     let tmp = tempfile::tempdir().expect("临时目录");
     let path = tmp.path().join("fight.replay.zip");
-    archive(&path, MatchId(42));
+    archive(&path, replay_model(MatchId(42)));
     assert!(build(&path, MATCH).expect_err("别的对局").contains("42"));
     fs_write(&path, b"partial");
     assert!(build(&path, MATCH).is_err());

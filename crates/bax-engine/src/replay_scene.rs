@@ -5,7 +5,7 @@
 //! （`preview/src/replay_wire.py`、`full_match.py`，见 NOTICE.md）。独立查看器 BA-Replay 另有一份
 //! TypeScript 实现（`src/import/`），两边改动时一起改。
 //!
-//! 场景坐标为 (Unity X, Unity Y, −Unity Z)，与地图资源一致；时间为开战（FightStatistic.StartTime）后的秒数，
+//! 场景坐标为 (Unity X, Unity Y, −Unity Z)，与地图资源一致；时间为开战后的秒数，
 //! 按出生记录逐场对齐回放流的时钟。
 use bax_core::MatchId;
 use bax_core::report::UnitClass;
@@ -443,6 +443,7 @@ struct Manifest {
 #[serde(rename_all = "PascalCase")]
 struct Model {
     id: MatchId,
+    date: Option<String>,
     #[serde(default)]
     client_version: String,
     duration: Option<f64>,
@@ -465,7 +466,7 @@ struct Details {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct FightStatistic {
-    start_time: f64,
+    start_time: Option<f64>,
     #[serde(default)]
     data: HashMap<String, PlayerStatistic>,
     total_objective_zones_count: Option<i64>,
@@ -684,11 +685,12 @@ fn assemble(
     let (units_table, ammo_table) = &*TABLES;
     let details = &model.details;
     let stats = &details.fight_statistic;
-    let start = stats.start_time;
 
     let mut entities: Vec<Entity> = Vec::new();
     let mut index: HashMap<i64, usize> = HashMap::new();
-    let mut offsets: Vec<f64> = Vec::new();
+    let mut earliest_epoch_ms = f64::INFINITY;
+    let mut latest_epoch_ms = f64::NEG_INFINITY;
+    let mut battle_phase_ms = None;
     let mut shots: Vec<Shot> = Vec::new();
     let mut destroyed_buildings = Vec::new();
     let mut supply_blasts = Vec::new();
@@ -735,9 +737,11 @@ fn assemble(
                         .get(&player.to_string())
                         .and_then(|p| p.unit_data.get(&net.to_string()))
                         .and_then(|u| u.spawn_time)
-                        .filter(|&s| s != 0.0);
+                        .filter(|&s| s > 0.0);
                     if let Some(spawn) = spawn {
-                        offsets.push(ms as f64 - (spawn - start) * 1000.0);
+                        let epoch_ms = spawn * 1000.0 - ms as f64;
+                        earliest_epoch_ms = earliest_epoch_ms.min(epoch_ms);
+                        latest_epoch_ms = latest_epoch_ms.max(epoch_ms);
                     }
                     EntityKind::Unit {
                         unit,
@@ -860,6 +864,12 @@ fn assemble(
                     });
                 }
             }
+            (0x00, 0x98) if payload.len() == 5 => {
+                // 0x0a 是部署阶段；首次 0x14 标记开战。
+                if sized_packet(payload, 2)?.byte()? == 0x14 {
+                    battle_phase_ms.get_or_insert(ms as f64);
+                }
+            }
             (0x00, 0x54) => {
                 let id = sized_packet(payload, 2)?.fields()?.int(1).unwrap_or(0) as i32;
                 destroyed_buildings.push((ms, id));
@@ -883,15 +893,25 @@ fn assemble(
         }
     }
 
-    // 回放流的毫秒与开战时间的差：出生记录给出的差值取中间，留出一秒的出生延迟
-    let (Some(low), Some(high)) = (
-        offsets.iter().copied().reduce(f64::min),
-        offsets.iter().copied().reduce(f64::max),
-    ) else {
-        return Err("回放里没有可以对齐时钟的出生记录".into());
+    // 出生统计精确到整秒，用它估计录像第 0 毫秒的 Unix 时间。
+    let stream_epoch_ms = if earliest_epoch_ms.is_finite() {
+        (earliest_epoch_ms + latest_epoch_ms + 1000.0) / 2.0
+    } else {
+        model
+            .date
+            .as_deref()
+            .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
+            .ok_or("回放里没有可以对齐时钟的出生记录或录像日期")?
+            .timestamp_millis() as f64
     };
-    let offset = (high - 1000.0 + low) / 2.0;
-    let seconds = |ms: i64| (ms as f64 - offset) / 1000.0;
+    let (start, battle_start_ms) = match stats.start_time.filter(|s| *s > 0.0) {
+        Some(start) => (start, start * 1000.0 - stream_epoch_ms),
+        None => {
+            let ms = battle_phase_ms.ok_or("回放缺少开战时间和开战阶段记录")?;
+            (((stream_epoch_ms + ms) / 1000.0).floor(), ms)
+        }
+    };
+    let seconds = |ms: i64| (ms as f64 - battle_start_ms) / 1000.0;
     supply_blasts.sort_by_key(|&(ms, _, _)| ms);
     let supply_explosions = supply_blasts
         .into_iter()
