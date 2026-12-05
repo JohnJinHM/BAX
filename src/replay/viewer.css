@@ -83,6 +83,15 @@
 .rv-title .rv-map { font-size: 40px; font-weight: 600; letter-spacing: -1.5px; line-height: 1.15; margin: 2px 0 4px; }
 .rv-title span { font-size: 12px; color: var(--rv-hud-soft); letter-spacing: 0.5px; }
 
+.rv .rv-overview {
+  position: absolute; top: 18px; right: 18px; z-index: 1;
+  min-height: 34px; padding: 0 10px; border: 1px solid var(--rv-hud-line); border-radius: var(--rv-radius);
+  background: color-mix(in srgb, var(--rv-hud) 96%, transparent); color: var(--rv-hud-fg);
+}
+.rv-scene:has(.rv-menu) .rv-overview { right: 60px; }
+.rv .rv-overview:hover { border-color: var(--rv-accent); }
+.rv:not(.rv-loaded) .rv-overview, .rv-ui-hidden .rv-overview, .rv-trail-mode .rv-overview { display: none; }
+
 .rv-menu {
   position: absolute;
   top: 18px;
@@ -296,6 +305,8 @@
   .rv-title { left: 16px; top: 14px; }
   .rv-title .rv-map { font-size: 26px; letter-spacing: -0.8px; }
   .rv-menu { top: 12px; right: 12px; }
+  .rv .rv-overview { top: 12px; right: 12px; }
+  .rv-scene:has(.rv-menu) .rv-overview { right: 54px; }
   .rv-footer { left: 12px; right: 12px; bottom: 12px; }
   .rv-legend .rv-shot, .rv-legend .rv-zone { display: none; }
   .rv-transport { gap: 8px; padding: 8px 12px; }

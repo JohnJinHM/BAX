@@ -15,7 +15,7 @@ import { ObjectiveLayer } from "./objectives";
 import { clock, MatchPlayback, type MatchOptions } from "./playback";
 import { ProjectileLayer } from "./projectiles";
 import { prepareScene, sampleTrack, supplyLabelAt, type ReplayScene, type SceneFile } from "./scene";
-import { ReplayStage, type Projection } from "./stage";
+import { INITIAL_YAW, ReplayStage, type Projection } from "./stage";
 import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
 import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
 import { TrailLayer } from "./trails";
@@ -67,6 +67,7 @@ export interface UnitCard {
 }
 
 const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
+const OVERVIEW_TILT = 1.02;
 const CENTER_MS = 700;
 const ZOOM_MS = 200;
 const easeOutRemaining = (elapsed: number, duration: number) => (1 - Math.max(0, Math.min(1, elapsed / duration))) ** 3;
@@ -166,6 +167,12 @@ export class ReplayViewer {
     scene.tabIndex = 0;
     scene.setAttribute("aria-label", "对局回放画面");
     const stageHost = html("div", "rv-stage");
+    const overview = html("button", "rv-overview", "回到总览");
+    overview.type = "button";
+    overview.onclick = () => {
+      this.resetOverview();
+      scene.focus({ preventScroll: true });
+    };
     const labels = html("div", "rv-labels");
     labels.setAttribute("aria-hidden", "true");
     const hover = html("div", "rv-unit-label");
@@ -202,7 +209,7 @@ export class ReplayViewer {
     const empty = html("div", "rv-empty", options.emptyText ?? "");
     const footer = html("div", "rv-footer");
     footer.append(status, caption, readouts);
-    scene.append(stageHost, labels, titleBox, footer, empty);
+    scene.append(stageHost, labels, titleBox, overview, footer, empty);
 
     const transport = html("div", "rv-transport");
     const play = html("button", "rv-play", "▶");
@@ -378,7 +385,7 @@ export class ReplayViewer {
     this.root.classList.add("rv-loaded");
     this.setStatus(map ? "" : failure ? `地图资源载入失败（${failure}），改用平地显示。` : `没有 ${scene.map ?? "这张地图"} 的地图资源，改用平地显示。`);
     this.applyTheme();
-    this.setView("wide");
+    this.resetOverview();
     this.onChange?.();
   }
 
@@ -785,8 +792,8 @@ export class ReplayViewer {
     const terrain = this.terrain;
     if (!terrain) return;
     const b = terrain.bounds;
-    this.stage.yaw = -0.36;
-    this.stage.tilt = view === "top" ? Math.PI / 2 - 0.001 : view === "wide" ? 1.02 : 0.82;
+    this.stage.yaw = INITIAL_YAW;
+    this.stage.tilt = view === "top" ? Math.PI / 2 - 0.001 : view === "wide" ? OVERVIEW_TILT : 0.82;
     if (view !== "local" || !this.match) {
       this.stage.fit(b, terrain.height((b.xmin + b.xmax) / 2, (b.zmin + b.zmax) / 2));
       return;
@@ -804,6 +811,12 @@ export class ReplayViewer {
     this.stage.focus.copy(sum);
     this.stage.span = 1800;
     this.stage.invalidate();
+  }
+
+  private resetOverview() {
+    this.stage.yaw = INITIAL_YAW;
+    this.stage.tilt = OVERVIEW_TILT;
+    this.frameObjectives();
   }
 
   frameObjectives() {
@@ -1075,7 +1088,7 @@ export class ReplayViewer {
   /** 固定读数（地图名、机位、图例、字幕）占住的区域：地图标签落在这里时收起，不压在读数上。 */
   private reservedRects() {
     const host = this.el.labels.getBoundingClientRect();
-    return [".rv-title", ".rv-menu", ".rv-team-controls", ".rv-follow:not([hidden])", ".rv-caption:not([hidden])"].flatMap(sel => {
+    return [".rv-title", ".rv-menu", ".rv-overview", ".rv-team-controls", ".rv-follow:not([hidden])", ".rv-caption:not([hidden])"].flatMap(sel => {
       const node = this.root.querySelector(sel);
       if (!node) return [];
       const r = node.getBoundingClientRect();

@@ -22,6 +22,7 @@ export interface StageControls {
 }
 
 const DISTANCE = 20000;
+export const INITIAL_YAW = -0.36;
 
 export class ReplayStage {
   readonly renderer: WebGLRenderer;
@@ -35,7 +36,7 @@ export class ReplayStage {
   /** Orbit distance for this framing, also used as the listener distance in orthographic view. */
   get viewDistance() { return this.span / (2 * Math.tan(this.perspective.fov * Math.PI / 360)); }
   readonly focus = new Vector3();
-  yaw = -0.36;
+  yaw = INITIAL_YAW;
   tilt = 0.82;
   /** 画面高度对应的世界长度。 */
   span = 1400;
@@ -205,6 +206,7 @@ export class ReplayStage {
       const half = Math.max(Math.abs(p.x) / ratio, Math.abs(p.y)) * margin + slope * p.z;
       this.span = Math.max(this.span, 2 * half);
     }
+    this.maxSpan = Math.max(this.maxSpan, this.span);
     this.invalidate();
   }
 
