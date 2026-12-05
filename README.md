@@ -6,7 +6,7 @@ BAX is a Windows overlay for *Broken Arrow*. It detects matches from your game l
 
 **Download BAX 0.5.3 for Windows x64** as an installer or a portable ZIP. Both include the overlay, desktop window, system tray controls, match reminders, player profiles and post-match analysis. [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest)
 
-If you build from the current source, choose **Settings → Language** to switch between English and Simplified Chinese. BAX starts in your system language and remembers your choice on this computer. The main window, overlay and replay viewer switch together.
+The current source version uses Simplified Chinese in the main window, overlay, and replay viewer while the English translation is under review.
 
 ## Features
 

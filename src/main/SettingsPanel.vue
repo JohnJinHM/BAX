@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { chooseLanguage } from "../i18n/desktop";
 import { displayLabel, locale, tr } from "../i18n/vue";
 import { computed, onMounted, ref, watch } from "vue";
 
@@ -211,15 +210,6 @@ async function exportDiag() {
 </script>
 
 <template>
-  <section class="card">
-    <label class="row">
-      <span>{{ tr("语言") }}</span>
-      <select :value="locale" @change="chooseLanguage(($event.target as HTMLSelectElement).value === 'en' ? 'en' : 'zh-CN')">
-        <option value="zh-CN" lang="zh-CN">简体中文</option>
-        <option value="en" lang="en">English</option>
-      </select>
-    </label>
-  </section>
   <section v-if="update" id="app-update" class="card" tabindex="-1">
     <h2>{{ tr("应用更新") }}</h2>
     <p>BAX {{ update.currentVersion }} · {{ displayLabel(update.build) }}</p>

@@ -66,7 +66,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The WebView resolves the persisted preference and the OS language list.
+/// Updates native labels when the desktop requests a language change.
 #[tauri::command]
 pub fn set_native_language(app: AppHandle, english: bool) -> Result<(), String> {
     let menu = app.state::<Menu<tauri::Wry>>();
