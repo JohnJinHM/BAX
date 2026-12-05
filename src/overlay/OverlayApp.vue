@@ -12,7 +12,7 @@ import { justReady, shortPlane } from "../shared/air-timers";
 import { overlayItems, rosterGroups, type RosterRow } from "../shared/roster";
 import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, onUpdated, provide, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 
 import { commands, errorText, useAppStatus, useSnapshot, type HudCover } from "../shared/engine";
 import { fetchText, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
@@ -97,17 +97,14 @@ const timer = computed(() => {
   if (elapsed.value == null) return m.rejoined ? tr("未校准") : "";
   return elapsed.value < 0 ? tr("准备 {0}", mmss(-elapsed.value)) : mmss(elapsed.value);
 });
+const countingDown = computed(() => (elapsed.value ?? 0) < 0);
 
 /** 下一条还没到点的提醒。 */
-const nextReminder = computed(() => {
-  if (replay.value) return null;
-  const list = snapshot.value?.reminders ?? [];
-  const pending = list
-    .filter((r) => r.enabled && r.outcome == null && r.fireAt != null && r.fireAt > now.value)
-    .sort((a, b) => (a.fireAt ?? 0) - (b.fireAt ?? 0));
-  const first = pending[0];
-  return first && first.fireAt != null ? { label: first.label, inMs: first.fireAt - now.value } : null;
-});
+const pendingReminders = computed(() => (snapshot.value?.reminders ?? [])
+  .flatMap(r => r.enabled && r.outcome == null && r.fireAt != null ? [{ label: r.label, fireAt: r.fireAt }] : [])
+  .sort((a, b) => a.fireAt - b.fireAt));
+const nextReminder = computed(() => replay.value ? null : pendingReminders.value.find(r => r.fireAt > now.value));
+const reminderTime = computed(() => nextReminder.value ? mmss(nextReminder.value.fireAt - now.value) : "");
 
 /** 15 秒内刚触发的提醒。 */
 const activeAlert = computed(() => {
@@ -152,27 +149,26 @@ const pendingLabels: Record<NameStatus, string> = {
 
 /**
  * 行换位时滑过去而不是跳过去：分队、推测同队，或上方多出一行备注，都是同一批行换了位置。
- * 每次渲染前后各量一遍相对列表的位置，差值用一段位移动画补上。进出场的行自己有高度过渡，
+ * 只在名单或行内情报变化时量更新前后的位置，计时和提示卡更新不参与。进出场的行自己有高度过渡，
  * 渲染当下不占位移，所以这里只会动到真正换了位置的行。
  * 没有用 TransitionGroup 自带的换位：它按屏幕坐标算位移，面板缩放不是 100% 时会算偏。
  */
 const roster = ref<{ $el: HTMLElement } | null>(null);
-let rowTops = new Map<string, number>();
-function measureRows() {
-  const list = roster.value?.$el;
+function measureRows(list: HTMLElement) {
   const tops = new Map<string, number>();
-  if (!list) return tops;
   const origin = list.getBoundingClientRect().top;
   for (const row of list.children as HTMLCollectionOf<HTMLElement>) {
     if (row.dataset.key) tops.set(row.dataset.key, row.getBoundingClientRect().top - origin);
   }
   return tops;
 }
-onBeforeUpdate(() => { rowTops = measureRows(); });
-onUpdated(() => {
+async function animateRosterChanges() {
   const list = roster.value?.$el;
-  if (!list || !appearance.value.animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const tops = measureRows();
+  if (!list || !expanded.value || !appearance.value.animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const rowTops = measureRows(list);
+  await nextTick();
+  if (roster.value?.$el !== list) return;
+  const tops = measureRows(list);
   // 量到的是屏幕像素，写进样式的是缩放前的像素。
   const zoom = (list as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
   for (const row of list.children as HTMLCollectionOf<HTMLElement>) {
@@ -187,7 +183,7 @@ onUpdated(() => {
       : [{ transform: from }, { transform: "translateY(0)" }],
       { duration: 460, easing: "cubic-bezier(.16, 1, .3, 1)" });
   }
-});
+}
 
 const preferences = usePlayerValues(() => shown(snapshot.value, "overlay", "unitPreference")
   ? teams.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
@@ -460,6 +456,7 @@ let tipOpen = false;
 let baseScreenTop = 0;
 let tipWorkHeight = screen.availHeight;
 let fitting = false;
+let fitPending = false;
 
 provide(overlayTooltipKey, {
   bounds() {
@@ -473,6 +470,7 @@ provide(overlayTooltipKey, {
       panelHeight: rect.height, screenTop: baseScreenTop };
   },
   fit(top, bottom) {
+    if (tipOpen && tipTop.value === top && tipBottom === bottom && lastSize) return;
     tipOpen = true;
     tipTop.value = top;
     tipBottom = bottom;
@@ -496,6 +494,10 @@ function onWindowResize() {
 }
 
 async function fitWindow() {
+  if (fitting) {
+    fitPending = true;
+    return;
+  }
   const el = root.value ?? panel.value;
   if (!el || !snapshot.value) return;
   const rect = el.getBoundingClientRect();
@@ -503,7 +505,6 @@ async function fitWindow() {
   const height = Math.ceil(rect.height + tipTop.value + tipBottom);
   const inset = tipOpen ? tipTop.value : null;
   const key = `${width}x${height}/${inset}`;
-  if (fitting) return;
   if (key === lastSize || width === 0 || height === 0) return;
   lastSize = key;
   // 由外壳改大小：开启吸附边缘时要和位置一起算（贴着下边展开时保持贴边）
@@ -514,7 +515,10 @@ async function fitWindow() {
     lastSize = "";
   } finally {
     fitting = false;
-    if (lastSize) void fitWindow();
+    if (fitPending) {
+      fitPending = false;
+      void fitWindow();
+    }
   }
 }
 
@@ -552,6 +556,7 @@ onUnmounted(() => {
   unlistenHover?.();
   unlistenCover?.();
 });
+watch([items, airHabits], animateRosterChanges);
 watch(appearance, () => requestAnimationFrame(relayout));
 </script>
 
@@ -612,7 +617,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
         {{ replay ? tr("回放") : current ? phaseNames[current.phase] : "BAX" }}
       </span>
       <span class="map" :title="displayMap ?? undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap }}</span>
-      <span class="timer num" :class="{ countdown: (elapsed ?? 0) < 0, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
+      <span class="timer num" :class="{ countdown: countingDown, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
       <span class="tools">
         <template v-if="!locked">
           <button :title="expanded ? tr('收起') : tr('展开')" :aria-expanded="expanded" @click="toggleExpanded">
@@ -654,7 +659,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
 
     <div v-if="activeAlert" class="alert">⏰ {{ activeAlert.label }}</div>
     <div v-else-if="!hudCover && nextReminder && current?.phase !== 'ended'" class="next">
-      {{ tr("{0} · 还有", nextReminder.label) }} <span class="num">{{ mmss(nextReminder.inMs) }}</span>
+      {{ tr("{0} · 还有", nextReminder.label) }} <span class="num">{{ reminderTime }}</span>
     </div>
 
     <ReplayRoster v-if="replay" :replay="replay" :report="result" :self-id="snapshot?.selfId ?? null" :expanded="expanded"

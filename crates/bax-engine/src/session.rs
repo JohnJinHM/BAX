@@ -385,6 +385,7 @@ impl Session {
             // 处理过程中的诊断记录都挂在当前比赛的 span 下
             let span = self.match_span.clone();
             let _entered = span.enter();
+            let clock_tick = matches!(input, Input::Tick);
             let recheck_labels = matches!(
                 &input,
                 Input::Command(Command::ReloadArchive)
@@ -468,14 +469,26 @@ impl Session {
                     (name, generation, result)
                 });
             }
-            let snapshot = self.build_snapshot();
-            let next_key = crate::label_worker::Request::from_snapshot(&snapshot);
-            if recheck_labels || label_key != next_key {
+            self.dispatch(name_tasks.len());
+            // 空闲 tick 没有改名单；启动时逐行补读日志也不需要为标签组装完整快照。
+            if clock_tick && !self.dirty {
+                continue;
+            }
+            let next_key = if self.log.ready {
+                crate::label_worker::Request::from_snapshot(&self.build_snapshot())
+            } else {
+                None
+            };
+            let roster_changed = label_key != next_key;
+            if recheck_labels || roster_changed {
                 label_tasks.abort_all();
                 label_seq += 1;
-                self.labels.clear();
-                self.inferred_parties.clear();
-                self.dirty = true;
+                // 同一份名单重读归档时，保留已有结果直到新一轮扫描完成。
+                if roster_changed {
+                    self.labels.clear();
+                    self.inferred_parties.clear();
+                    self.dirty = true;
+                }
                 if let Some(key) = next_key.clone() {
                     label_tasks.spawn(crate::label_worker::scan(
                         self.config.store_path.clone(),
@@ -489,7 +502,6 @@ impl Session {
                 }
                 label_key = next_key;
             }
-            self.dispatch(name_tasks.len());
             if self.dirty && self.log.ready {
                 self.publish();
             }

@@ -23,6 +23,11 @@ const preferredClass = computed(() => leadingPreference(props.cardPreference, ca
 const status = useAppStatus();
 const items = computed(() => status.value?.overlayLocked ? [] : [{ key: "player", title: props.name, detail: "" }]);
 const visible = ref(false);
+let readAfter = 0;
+function cardVisibility(open: boolean, focused: boolean) {
+  readAfter = open && !focused ? performance.now() + 100 : 0;
+  visible.value = open;
+}
 const storedProfile = shallowRef<ProfileSummary | null>(null);
 const profile = computed(() => props.profile ?? storedProfile.value);
 const profileStatus = ref("");
@@ -36,12 +41,20 @@ const averages = computed(() => overview.value?.averages);
 // Keep the small aggregate for this roster entry, including an in-flight read on a quick revisit.
 let archive: { id: number; revision: number | undefined; result: ReturnType<typeof readOverview> } | undefined;
 
-watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, revision], _, cleanup) => {
+watch([visible, () => props.id, () => snapshot.value?.archive.seq], async ([open, id, revision], _, cleanup) => {
   if (!open) return;
   let current = true;
   cleanup(() => { current = false; });
   storedProfile.value = null;
   profileStatus.value = "";
+  if (archive?.id !== id) overview.value = undefined;
+  archiveStatus.value = overview.value ? "" : tr("正在读取本地战报…");
+  // 先画卡片。指针扫过多行时只为停留的卡片查归档，键盘聚焦和已缓存的结果立即读取。
+  const delay = readAfter - performance.now();
+  if (delay > 0 && (archive?.id !== id || archive.revision !== revision)) {
+    await new Promise(resolve => window.setTimeout(resolve, delay));
+    if (!current) return;
+  }
   if (!props.profile) {
     profileStatus.value = tr("正在读取排位资料…");
     commands.playerDetail(id).then(detail => {
@@ -50,8 +63,6 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
       profileStatus.value = storedProfile.value ? "" : tr("暂无排位资料");
     }).catch(() => { if (current) profileStatus.value = tr("排位资料读取失败"); });
   }
-  overview.value = undefined;
-  archiveStatus.value = tr("正在读取本地战报…");
   if (archive?.id !== id || archive.revision !== revision) {
     archive = { id, revision, result: readOverview(id) };
   }
@@ -62,13 +73,16 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
     archiveStatus.value = "";
   }).catch(() => {
     if (archive === request) archive = undefined;
-    if (current) archiveStatus.value = tr("本地战报读取失败");
+    if (current) {
+      overview.value = undefined;
+      archiveStatus.value = tr("本地战报读取失败");
+    }
   });
 });
 </script>
 
 <template>
-  <HoverTip :items="items" :panel-width="620" @visibility="visible = $event">
+  <HoverTip :items="items" :panel-width="620" @visibility="cardVisibility">
     <template #default="{ trigger }"><slot :bind="items.length ? trigger('player') : {}" /></template>
     <template #panel>
       <div class="player-overview">

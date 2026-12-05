@@ -192,6 +192,7 @@ pub(crate) async fn scan(
     online: bool,
 ) {
     let Ok(mut store) = Store::open(&path) else {
+        let _ = tx.send(Update::Labels(seq, Labels::new(), Vec::new()));
         return;
     };
     let units = store
@@ -221,7 +222,7 @@ pub(crate) async fn scan(
         .filter(|id| *id != req.id)
         .collect();
     let mut facts = FactsMap::new();
-    let load = |facts: &mut FactsMap, store: &mut Store, catalog: &HashMap<i64, UnitKind>| {
+    let load = async |facts: &mut FactsMap, store: &mut Store, catalog: &HashMap<i64, UnitKind>| {
         let mut visited = BTreeSet::new();
         for list in local.values() {
             let mut possible = 0;
@@ -230,10 +231,12 @@ pub(crate) async fn scan(
                 if *id == req.id || !seen.insert(*id) {
                     continue;
                 }
-                if visited.insert(*id)
-                    && let Some(f) = local_facts(store, req.cooldown_window, *id, catalog)
-                {
-                    facts.insert(*id, f);
+                if visited.insert(*id) {
+                    // 名单还在陆续到达；已取消的旧扫描最多再解析一份本地战报。
+                    tokio::task::yield_now().await;
+                    if let Some(f) = local_facts(store, req.cooldown_window, *id, catalog) {
+                        facts.insert(*id, f);
+                    }
                 }
                 if !matches!(facts.get(id), Some(None)) {
                     possible += 1;
@@ -244,7 +247,7 @@ pub(crate) async fn scan(
             }
         }
     };
-    load(&mut facts, &mut store, &catalog);
+    load(&mut facts, &mut store, &catalog).await;
     let publish = |facts: &FactsMap| {
         let h = histories(&req, &local, facts);
         let (labels, inferred) = labels::evaluate_roster(&req.members, &h, facts);
@@ -259,7 +262,7 @@ pub(crate) async fn scan(
     {
         catalog = postmatch::catalog(&r.data);
         let _ = store.set_reference(postmatch::UNITS_KEY, &r.raw, clock.now());
-        load(&mut facts, &mut store, &catalog);
+        load(&mut facts, &mut store, &catalog).await;
         publish(&facts);
     }
     // Round robin across players. Only IDs from STB history are fetched.
