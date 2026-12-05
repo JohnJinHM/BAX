@@ -290,7 +290,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     fixtureSnapshot.current = null;
     fixtureSnapshot.selfId = null;
     fixtureSnapshot.api = { inFlight: 0, queued: 0, pausedUntil: null, lastError: null };
-    fixtureSnapshot.archive = { pending: 0, lastArchived: null, seq: 0 };
+    fixtureSnapshot.archive = { pending: 0, lastArchived: null, seq: 0, resetSeq: 0, playerRevisions: {} };
     fixtureSnapshot.alert = null;
   }
   const previewLogDir = fixtureSnapshot.log.dir;
@@ -404,7 +404,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return [`${previewLogDir}\\选中的日志.log`];
       case "import_history": {
         const count = (args as { files?: string[] }).files?.length ?? 3;
-        fixtureSnapshot.archive.seq++;
+        fixtureSnapshot.archive.resetSeq = ++fixtureSnapshot.archive.seq;
         void emit("bax://snapshot", structuredClone(fixtureSnapshot));
         return { files: count, matches: count, failed: 0 };
       }
@@ -553,7 +553,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         const id = Number((args as { id: number }).id);
         const at = localStorage.getItem(`bax.dev.fightQuery.${id}`);
         const fights = playerFights(id);
-        return { hasSyncedFights: at != null, lastQueriedAt: at == null ? null : Number(at), fights };
+        return { hasSyncedFights: at != null, lastQueriedAt: at == null ? null : Number(at),
+          sync: { completedAt: at == null ? null : Number(at), retryAt: null }, fights };
       }
       case "stop_player_fights": return null;
       case "sync_player_fights":

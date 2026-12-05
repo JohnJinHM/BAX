@@ -27,6 +27,7 @@ use crate::postmatch::{UNITS_KEY, report_meta};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReportEvent {
     pub pending: u32,
+    pub catalog_updated: bool,
     /// 刚刚存进来的战报及需要刷新专精统计的玩家。
     pub archived: Option<(MatchId, BTreeSet<PlayerId>)>,
 }
@@ -250,12 +251,10 @@ impl ReportWorker {
         let has_reports = self.store.report_count().unwrap_or(0) > 0;
         let fresh = self
             .store
-            .reference(UNITS_KEY)
+            .reference_time(UNITS_KEY)
             .ok()
             .flatten()
-            .is_some_and(|c| {
-                now.millis_since(c.fetched_at) < self.timing.catalog_max_age.as_millis() as i64
-            });
+            .is_some_and(|c| now.millis_since(c) < self.timing.catalog_max_age.as_millis() as i64);
         if !has_reports || fresh {
             return None;
         }
@@ -264,10 +263,14 @@ impl ReportWorker {
                 let count = fetched.data.units.len();
                 if let Err(err) = self.store.set_reference(UNITS_KEY, &fetched.raw, now) {
                     tracing::warn!(error = %err, "保存单位目录失败");
+                    return Some(now.plus_millis(CATALOG_RETRY.as_millis() as i64));
                 }
                 tracing::info!(units = count, "单位目录已更新");
-                // 目录影响已有战报的解读，让界面重新读取
-                self.publish(None);
+                let _ = self.events.send(ReportEvent {
+                    pending: self.store.pending_reports().unwrap_or_default(),
+                    archived: None,
+                    catalog_updated: true,
+                });
                 None
             }
             Err(err) => {
@@ -279,7 +282,11 @@ impl ReportWorker {
 
     fn publish(&self, archived: Option<(MatchId, BTreeSet<PlayerId>)>) {
         let pending = self.store.pending_reports().unwrap_or(0);
-        let _ = self.events.send(ReportEvent { pending, archived });
+        let _ = self.events.send(ReportEvent {
+            pending,
+            archived,
+            catalog_updated: false,
+        });
     }
 }
 

@@ -6,7 +6,7 @@ use crate::{
 };
 use bax_batrace::{
     BatraceClient,
-    model::{MatchInfo, MatchReportResponse, UnitsResponse},
+    model::{MatchInfo, MatchReportResponse},
 };
 use bax_core::{Connection, MatchId, Phase, Team, Timestamp, report::UnitKind};
 use bax_store::Store;
@@ -195,12 +195,7 @@ pub(crate) async fn scan(
         let _ = tx.send(Update::Labels(seq, Labels::new(), Vec::new()));
         return;
     };
-    let units = store
-        .reference(postmatch::UNITS_KEY)
-        .ok()
-        .flatten()
-        .and_then(|r| serde_json::from_str::<UnitsResponse>(&r.raw).ok());
-    let mut catalog = units.as_ref().map(postmatch::catalog).unwrap_or_default();
+    let mut catalog = postmatch::cached_catalog(&store).unwrap_or_default();
     let mut local = BTreeMap::new();
     for m in &req.members {
         let ids = if m.recent.is_empty() {
@@ -260,8 +255,17 @@ pub(crate) async fn scan(
     if catalog.is_empty()
         && let Ok(r) = client.units().await
     {
-        catalog = postmatch::catalog(&r.data);
-        let _ = store.set_reference(postmatch::UNITS_KEY, &r.raw, clock.now());
+        catalog = Arc::new(postmatch::catalog(&r.data));
+        if store
+            .set_reference(postmatch::UNITS_KEY, &r.raw, clock.now())
+            .is_ok()
+        {
+            let _ = tx.send(Update::Archived(crate::reports::ReportEvent {
+                pending: store.pending_reports().unwrap_or_default(),
+                archived: None,
+                catalog_updated: true,
+            }));
+        }
         load(&mut facts, &mut store, &catalog).await;
         publish(&facts);
     }
@@ -313,6 +317,7 @@ pub(crate) async fn scan(
                                 let _ = tx.send(Update::Archived(crate::reports::ReportEvent {
                                     pending: store.pending_reports().unwrap_or_default(),
                                     archived: Some((id, players)),
+                                    catalog_updated: false,
                                 }));
                             }
                             Err(e) => tracing::warn!(error=%e,"标签战报归档失败"),

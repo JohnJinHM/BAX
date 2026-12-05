@@ -122,7 +122,7 @@ fn local_samples(
     cache: &Cache,
     player: PlayerId,
     limit: usize,
-    catalog: &mut Option<HashMap<i64, UnitKind>>,
+    catalog: &mut Option<bax_store::UnitCatalog>,
 ) -> Result<Vec<LocalSample>, StoreError> {
     let mut samples = Vec::new();
     for id in store.rated_player_report_ids(player)? {
@@ -180,7 +180,7 @@ pub(crate) fn ratings(
     cache: &Cache,
     players: Vec<PlayerId>,
 ) -> Result<BTreeMap<PlayerId, StrengthRating>, StoreError> {
-    let mut catalog: Option<HashMap<i64, UnitKind>> = None;
+    let mut catalog = None;
     let mut out = BTreeMap::new();
     let records = store.players(&players)?;
     for player in players {

@@ -162,6 +162,7 @@ pub(crate) async fn run(
                     let _ = events.send(ReportEvent {
                         pending,
                         archived: Some((match_id, players)),
+                        catalog_updated: false,
                     });
                 }
                 tracing::debug!(player = %player, match_id = %match_id, requests = budget.requests, "敌方历史战报已补取");

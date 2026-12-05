@@ -9,7 +9,8 @@ import { ago, minutes, percent, rating, ratio } from "../shared/format";
 import { useNow } from "../shared/useNow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import { playerAverages, combatAxes, preferenceAxes, unitPreferenceSections } from "../shared/player-analysis";
-import { profileRefreshes, refreshProfile } from "./player-fight-sync";
+import { playerArchiveRevision } from "../shared/player-archive";
+import { profileRefreshes, refreshProfile, syncFights } from "./player-fight-sync";
 import { goBack, openPlayer, openPlayerPreview, playerPreview as preview } from "./navigation";
 import PlayerRadar from "../shared/PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
@@ -75,7 +76,7 @@ async function load() {
         checkFreshness = false;
         if (profileRefreshes.has(requestedId) || !result?.profile || result.fetchedAt == null
           || Date.now() - result.fetchedAt >= profileMaxAge) {
-          void refresh(requestedId);
+          void refresh(requestedId, false);
         }
       }
     }
@@ -115,14 +116,27 @@ watch([() => props.id, () => props.searchHit, pageActive], async ([id, hit, acti
   checkFreshness = true;
   await load();
 }, { immediate: true });
-watch(() => snapshot.value?.archive.seq, (next, previous) => {
-  if (previous != null && next !== previous) void load();
+// Merge a burst of related reports. Hidden profiles read current data when reactivated.
+let reloadTimer: number | undefined;
+function cancelReload() {
+  window.clearTimeout(reloadTimer);
+  reloadTimer = undefined;
+}
+watch([() => props.id, pageActive], cancelReload);
+onBeforeUnmount(cancelReload);
+function queueReload() {
+  if (!pageActive.value) return;
+  cancelReload();
+  reloadTimer = window.setTimeout(() => { reloadTimer = undefined; void load(); }, 350);
+}
+watch([() => props.id, () => playerArchiveRevision(snapshot.value?.archive, props.id)], ([id], [previousId]) => {
+  if (id === previousId) queueReload();
 });
 watch(() => {
   const match = snapshot.value?.current;
   return match?.players?.find(p => p.id === props.id)?.traceCount;
 }, count => {
-  if (count != null && count !== detail.value?.traceCount) void load();
+  if (count != null && count !== detail.value?.traceCount) queueReload();
 });
 
 const title = computed(() => {
@@ -183,29 +197,31 @@ async function toggleFavorite() {
   }
 }
 
-async function refresh(id: number) {
+async function refresh(id: number, manual = true) {
   if (refreshingPlayers.has(id)) return;
   checkFreshness = false;
   refreshingPlayers.add(id);
   if (props.id === id) failure.value = null;
   try {
     const job = refreshProfile(id, showStrength.value);
-    void job.profile.then(() => {
+    const archiveJob = manual ? syncFights(id) : Promise.resolve();
+    const updated = job.profile.then(() => {
       emit("profileSaved");
-      if (pageActive.value && props.id === id) void load();
+      if (pageActive.value && props.id === id) {
+        cancelReload();
+        return load();
+      }
     }, () => {});
     if (showStrength.value) void job.strength.then(() => emit("profileSaved"), () => {});
-    const [profile, archive, strength] = await job.done;
+    const [profile, archive, strength] = await Promise.allSettled([job.profile, archiveJob, job.strength]);
+    await updated;
     if (pageActive.value && props.id === id) {
-      await load();
-      if (pageActive.value && props.id === id) {
-        const errors = [
-          profile.status === "rejected" ? tr("资料刷新失败：")+errorText(profile.reason) : "",
-          archive.status === "rejected" ? tr("对局刷新失败：")+errorText(archive.reason) : "",
-          strength.status === "rejected" ? tr("评级用的比赛摘要没有取到：")+errorText(strength.reason) : "",
-        ].filter(Boolean);
-        if (errors.length) failure.value = errors.join("；");
-      }
+      const errors = [
+        profile.status === "rejected" ? tr("资料刷新失败：")+errorText(profile.reason) : "",
+        archive.status === "rejected" ? tr("对局刷新失败：")+errorText(archive.reason) : "",
+        strength.status === "rejected" ? tr("评级用的比赛摘要没有取到：")+errorText(strength.reason) : "",
+      ].filter(Boolean);
+      if (errors.length) failure.value = errors.join("；");
     }
   } finally {
     refreshingPlayers.delete(id);
@@ -324,7 +340,7 @@ async function refresh(id: number) {
 
     </template>
 
-    <PlayerFightArchive v-model:fights="fights" v-model:ready="archiveReady" v-model:has-synced="hasSyncedFights" :id="id" :encounters="detail?.isSelf ? [] : (detail?.matches ?? [])" @preview="openPlayerPreview" />
+    <PlayerFightArchive :page-active="pageActive" v-model:fights="fights" v-model:ready="archiveReady" v-model:has-synced="hasSyncedFights" :id="id" :encounters="detail?.isSelf ? [] : (detail?.matches ?? [])" @preview="openPlayerPreview" />
     <PlayerReportPreview v-if="preview" :match-id="preview.id" :map="preview.map" :player-id="id" :player-name="title" @close="goBack" />
 
   </section>

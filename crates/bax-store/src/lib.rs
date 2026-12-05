@@ -22,7 +22,8 @@ pub use cache::{CacheStore, CachedEntry};
 pub use error::StoreError;
 pub use reports::{
     FightMember, FightPerformance, HistoryRow, IndexedReport, MatchMode, QueuedReport, RadarGame,
-    ReportMeta, ReportState, ReportTiming, StoredPlayerFight, StoredRaw,
+    ReportMeta, ReportState, ReportTiming, StoredPlayerFight, StoredRaw, UNIT_CATALOG_KEY,
+    UnitCatalog,
 };
 pub use store::{
     EncounterSummary, MatchPlayerRow, MatchRecord, PlayerRecord, ProfileUpdate, RatingPoint, Store,

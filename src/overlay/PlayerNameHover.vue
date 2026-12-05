@@ -4,6 +4,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import type { ProfileSummary } from "../shared/bindings/ProfileSummary";
 import { commands, useAppStatus, useSnapshot } from "../shared/engine";
 import { percent, rating, ratio } from "../shared/format";
+import { playerArchiveRevision } from "../shared/player-archive";
 import HoverTip from "../shared/HoverTip.vue";
 import PlayerRadar from "../shared/PlayerRadar.vue";
 import { calibratedAxes, combatAxes, leadingPreference, overviewSections, preferenceAxes } from "../shared/player-analysis";
@@ -37,7 +38,7 @@ const sections = computed(() => overview.value ? overviewSections(overview.value
 // Keep the small aggregate for this roster entry, including an in-flight read on a quick revisit.
 let archive: { id: number; revision: number | undefined; result: ReturnType<typeof readOverview> } | undefined;
 
-watch([visible, () => props.id, () => snapshot.value?.archive.seq], async ([open, id, revision], _, cleanup) => {
+watch([visible, () => props.id, () => playerArchiveRevision(snapshot.value?.archive, props.id)], async ([open, id, revision], _, cleanup) => {
   if (!open) return;
   let current = true;
   cleanup(() => { current = false; });

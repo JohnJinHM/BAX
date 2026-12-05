@@ -3,7 +3,8 @@
 //! 战报原文按接口返回的样子整份保存，口径变了可以重新解析。待获取队列跨重启保留：
 //! 应用在战报出来之前退出，下次启动接着等。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use bax_core::{MatchId, Phase, PlayerId, Team, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -11,6 +12,16 @@ use serde::Serialize;
 
 use crate::Result;
 use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db, team_to_db};
+
+pub const UNIT_CATALOG_KEY: &str = "batrace.units";
+pub type UnitCatalog = Arc<HashMap<i64, bax_core::report::UnitKind>>;
+
+#[derive(Debug)]
+pub(crate) struct CatalogEntry {
+    stamp: Option<(Timestamp, i64)>,
+    fetched_at: Option<Timestamp>,
+    kinds: UnitCatalog,
+}
 
 /// 归档的一份原文。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -860,12 +871,65 @@ impl Store {
             .optional()?)
     }
 
+    pub fn reference_time(&self, key: &str) -> Result<Option<Timestamp>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT fetched_at FROM reference_data WHERE key=?1")?
+            .query_row([key], |row| row.get::<_, i64>(0))
+            .optional()?
+            .map(Timestamp::from_millis))
+    }
+
+    pub fn unit_catalog(
+        &self,
+        parse: impl FnOnce(&str) -> Option<HashMap<i64, bax_core::report::UnitKind>>,
+    ) -> Result<(UnitCatalog, Option<Timestamp>)> {
+        let mut version = self.conn.prepare_cached(
+            "SELECT fetched_at, COALESCE((SELECT CAST(value AS INTEGER) FROM settings
+                     WHERE key='batrace.units.revision'), 0)
+             FROM reference_data WHERE key=?1",
+        )?;
+        let stamp = version
+            .query_row([UNIT_CATALOG_KEY], |row| {
+                Ok((Timestamp::from_millis(row.get(0)?), row.get(1)?))
+            })
+            .optional()?;
+        let mut cache = self.unit_catalog.borrow_mut();
+        if let Some(entry) = cache.as_ref().filter(|entry| entry.stamp == stamp) {
+            return Ok((entry.kinds.clone(), entry.fetched_at));
+        }
+        let parsed = if stamp.is_some() {
+            self.reference(UNIT_CATALOG_KEY)?
+                .and_then(|stored| parse(&stored.raw).map(|kinds| (kinds, Some(stored.fetched_at))))
+        } else {
+            None
+        };
+        let (kinds, fetched_at) = parsed.unwrap_or_default();
+        let kinds = UnitCatalog::new(kinds);
+        *cache = Some(CatalogEntry {
+            stamp,
+            fetched_at,
+            kinds: kinds.clone(),
+        });
+        Ok((kinds, fetched_at))
+    }
+
     pub fn set_reference(&mut self, key: &str, raw: &str, at: Timestamp) -> Result<()> {
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT INTO reference_data(key, raw, fetched_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET raw = excluded.raw, fetched_at = excluded.fetched_at",
             params![key, raw, at.as_millis()],
         )?;
+        if key == UNIT_CATALOG_KEY {
+            // Cross-connection invalidation also covers two replacements in the same millisecond.
+            tx.execute(
+                "INSERT INTO settings(key,value) VALUES('batrace.units.revision','1')
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",
+                [],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

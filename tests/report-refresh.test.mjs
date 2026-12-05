@@ -21,8 +21,8 @@ function component(file, engine, extra = {}) {
   const script = compileScript(parse(source).descriptor, { id: file }).content;
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
-  const modules = { '../i18n/vue': i18n, ...extra };
-  const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus', PlayerDetailView: 'player-fight-sync' }[file];
+  const modules = { '../i18n/vue': i18n, '../shared/player-archive': loadTs('../src/shared/player-archive.ts'), ...extra };
+  const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus', PlayerDetailView: 'player-fight-sync', PlayerFightArchive: 'player-fight-sync' }[file];
   if (composable) {
     const replay = {};
     const source = readFileSync(new URL(`../src/main/${composable}.ts`, import.meta.url), 'utf8');
@@ -32,7 +32,7 @@ function component(file, engine, extra = {}) {
   }
   vm.runInNewContext(compiled, { exports, require: id => id === 'vue' ? vue : id.endsWith('/engine') ? engine : id.endsWith('/format') ? format : (modules[id] ?? {}),
     getComputedStyle: () => ({ getPropertyValue: () => '#ffffff' }), document: { documentElement: {} },
-    window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }) },
+    setTimeout, clearTimeout, window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }) },
   });
   return { ...exports.default, render: () => null };
 }
@@ -152,8 +152,76 @@ test('opening a player refreshes missing or day-old data once and keeps manual r
     assert.deepEqual(requested, [102, 103], 'successful refresh updates the freshness window');
     const manual = app._instance.subTree.component.setupState.refresh(102);
     pending.get(102)(); await manual;
-    assert.deepEqual(archived, [[102, 20], [103, 20], [102, 20]]);
+    assert.deepEqual(archived, [[102, 20]], 'the manual refresh includes reports; automatic archive freshness belongs to the archive view');
     assert.deepEqual(summaries, [102, 103, 102]);
+  } finally { app.unmount(); }
+});
+
+test('profile reloads coalesce and ignore reports for other players and pending-only updates', async () => {
+  const snapshot = shallowRef(snapshotData());
+  let loads = 0;
+  const panel = component('PlayerDetailView', { useSnapshot: () => snapshot, commands: {
+    playerDetail: async () => { loads++; return { profile: {}, fetchedAt: Date.now() }; },
+  } }, { '../shared/useNow': { useNow: () => ref(0) }, '../shared/player-display': { ratingMode: () => 'strength' } });
+  const app = renderer.createApp({ render: () => h(panel, { id: 101 }) });
+  app.mount({});
+  const archive = async (seq, revisions, resetSeq = 0) => {
+    snapshot.value = { ...snapshot.value, archive: { seq, playerRevisions: revisions, resetSeq } };
+    await flush();
+  };
+  const settle = () => new Promise(r => setTimeout(r, 400));
+  try {
+    await flush();
+    await archive(2, {});
+    await archive(3, { 202: 3 });
+    await settle();
+    assert.equal(loads, 1);
+    await archive(4, { 101: 4 });
+    await archive(5, { 101: 5 });
+    await archive(6, { 101: 5, 202: 6 });
+    await settle();
+    assert.equal(loads, 2);
+    await archive(7, {}, 7);
+    await settle();
+    assert.equal(loads, 3, 'an import or new catalog refreshes the profile');
+  } finally { app.unmount(); }
+});
+
+test('recent reports retry independently while the archive is visible and respect the saved deadline', async () => {
+  const visible = ref(true);
+  const snapshot = shallowRef(snapshotData());
+  let sync = { completedAt: null, retryAt: null };
+  const requests = [];
+  const panel = component('PlayerFightArchive', {
+    useSnapshot: () => snapshot, errorText: String, commands: {
+      playerFights: async () => ({ sync, fights: [], hasSyncedFights: false, lastQueriedAt: null }),
+      syncPlayerFights: async (id, limit) => {
+        requests.push([id, limit]);
+        if (requests.length === 1) {
+          sync = { completedAt: null, retryAt: Date.now() + 200 };
+          throw new Error('limited');
+        }
+        sync = { completedAt: Date.now(), retryAt: null };
+      },
+    },
+  });
+  const app = renderer.createApp({ render: () => h(panel, { id: 101, encounters: [], pageActive: visible.value,
+    fights: [], ready: false, hasSynced: false }) });
+  app.mount({});
+  try {
+    await flush(); await flush();
+    assert.deepEqual(requests, [[101, 20]]);
+    visible.value = false; await flush();
+    await new Promise(r => setTimeout(r, 250));
+    assert.equal(requests.length, 1);
+    // The initial read also honors an upcoming deadline when returning to the page.
+    sync.retryAt = Date.now() + 120;
+    visible.value = true; await flush();
+    assert.equal(requests.length, 1);
+    await new Promise(r => setTimeout(r, 180));
+    assert.deepEqual(requests, [[101, 20], [101, 20]]);
+    visible.value = false; await flush(); visible.value = true; await flush();
+    assert.equal(requests.length, 2, 'a successful recent-history sync stays fresh');
   } finally { app.unmount(); }
 });
 

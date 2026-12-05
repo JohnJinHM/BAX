@@ -223,6 +223,7 @@ pub(crate) async fn run(
                 let _ = events.send(ReportEvent {
                     pending,
                     archived: None,
+                    catalog_updated: false,
                 });
                 tracing::debug!(player = %player, valid, "比赛摘要已取回，用于实力评级");
             }
