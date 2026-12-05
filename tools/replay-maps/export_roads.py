@@ -20,37 +20,7 @@ from scipy.ndimage import maximum_filter
 from shapely.geometry import shape
 from xml.etree import ElementTree as ET
 
-
-def mesh_triangles(level, archive, scratch):
-    from export_airbase import MeshHandler, serialized, world_matrix
-
-    sources = {}
-    for obj in level.objects.values():
-        if obj.type.name != "GameObject" or not (obj.peek_name() or "").startswith(("road_geo_", "airport_0_", "road_bridge_")):
-            continue
-        go = obj.read()
-        parts = {c.component.deref().type.name: c.component.deref() for c in go.m_Component}
-        if "MeshFilter" not in parts or not go.m_IsActive or not parts["MeshRenderer"].read().m_Enabled:
-            continue
-        ptr = parts["MeshFilter"].read().m_Mesh
-        source = level.externals[ptr.m_FileID - 1].path
-        if source not in sources:
-            sources[source] = serialized(archive.extract(source, scratch))
-        mesh = sources[source].objects[ptr.m_PathID].read()
-        stream = mesh.m_StreamData
-        if stream and stream.path:
-            file = scratch / Path(stream.path).name
-            if not file.exists():
-                archive.extract(file.name, scratch)
-            with file.open("rb") as f:
-                f.seek(stream.offset)
-                mesh.m_VertexData.m_DataSize = f.read(stream.size)
-            stream.path = ""
-        handler = MeshHandler(mesh)
-        handler.process()
-        matrix = world_matrix(go)
-        verts = np.asarray(handler.m_Vertices) @ matrix[:3, :3].T + matrix[:3, 3]
-        yield verts[:, [0, 2]][np.concatenate([g for g in handler.get_triangles() if g])]
+from replay_map_meshes import scene_mesh_triangles
 
 
 def supplemental_surfaces(road, folder, size, svg_out):
@@ -88,16 +58,35 @@ def supplemental_surfaces(road, folder, size, svg_out):
     return triangles
 
 
-def pack(triangles, size, segments):
+def terrain_faces(size, segments, detail):
+    def faces(x, y):
+        grid = np.stack([x, y], axis=-1)
+        nw, ne, sw, se = grid[:-1, :-1], grid[:-1, 1:], grid[1:, :-1], grid[1:, 1:]
+        return np.stack([nw, sw, ne, ne, sw, se], axis=2).reshape(-1, 2, 3, 2)
+
+    grid = faces(*np.meshgrid(*(np.linspace(0, span, segments + 1) for span in size)))
+    if detail is None:
+        return grid.reshape(-1, 3, 2)
+    values = np.frombuffer(detail, dtype="<u2")
+    n, sub = map(int, values[:2])
+    if n != segments:
+        raise ValueError("Building ground and road grid dimensions disagree")
+    edited = values[2:].reshape(-1, 1 + (sub + 1) ** 2)[:, 0]
+    keep = np.ones(n * n, dtype=bool)
+    keep[edited] = False
+    local = faces(*np.meshgrid(*(np.linspace(0, span / n, sub + 1) for span in size))).reshape(-1, 3, 2)
+    starts = grid[edited, 0, 0, :]
+    refined = starts[:, None, None, :] + local[None, :, :, :]
+    return np.concatenate([grid[keep].reshape(-1, 3, 2), refined.reshape(-1, 3, 2)])
+
+
+def pack(triangles, size, segments, detail=None):
     # North-up horizontal coordinates. Split at the actual terrain triangles so the overlay
     # follows valleys and ridges, including at grazing camera angles.
     triangles[:, :, 1] = size[1] - triangles[:, :, 1]
     polys = shapely.polygons(triangles)
     polys = polys[shapely.area(polys) > 0.01]
-    x, y = np.meshgrid(np.linspace(0, size[0], segments + 1), np.linspace(0, size[1], segments + 1))
-    grid = np.stack([x, y], axis=-1)
-    nw, ne, sw, se = grid[:-1, :-1], grid[:-1, 1:], grid[1:, :-1], grid[1:, 1:]
-    cells = shapely.polygons(np.stack([nw, sw, ne, ne, sw, se], axis=2).reshape(-1, 3, 2))
+    cells = shapely.polygons(terrain_faces(size,segments,detail))
     i, j = shapely.STRtree(cells).query(polys, predicate="intersects")
     parts = shapely.intersection(polys[i], cells[j])
     rings = shapely.get_exterior_ring(parts[shapely.area(parts) > 0.01])
@@ -143,10 +132,12 @@ def main():
             n = round(tree["accessors"][ground["attributes"]["POSITION"]]["count"] ** 0.5) - 1
         with tempfile.TemporaryDirectory() as temp:
             level = serialized(archive.extract(f"level{scenes.index('Assets/Scenes/' + entry['scene'] + '.unity')}", Path(temp)))
-            road = np.concatenate(list(mesh_triangles(level, archive, Path(temp))))
+            meshes = scene_mesh_triangles(level, archive, Path(temp), ("road_geo_", "airport_0_", "road_bridge_"))
+            road = np.concatenate([triangles[:, :, [0, 2]] for triangles in meshes])
         size = np.asarray(info["size"])
         supplemental = supplemental_surfaces(road, folder, size, args.svg_out)
-        data = pack(np.concatenate([road, *supplemental]), size, n)
+        detail = (folder / info["buildingGround"]).read_bytes() if info.get("buildingGround") else None
+        data = pack(np.concatenate([road, *supplemental]), size, n, detail)
         (folder / "roads.bin.gz").write_bytes(data)
         info["roads"] = "roads.bin.gz"
         (folder / "map.json").write_text(json.dumps(info, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

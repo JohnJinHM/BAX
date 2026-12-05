@@ -115,6 +115,8 @@ $game = 'C:\Program Files (x86)\Steam\steamapps\common\broken_arrow'
 & $python tools/replay-maps/export_airbase.py --game $game --out .local/replay-maps/airbase   # Airbase 的三维地形与建筑
 & $python tools/replay-maps/export_buildings.py --game $game --out .local/replay-maps   # 其余正式地图的建筑和地物
 & $python tools/replay-maps/pack_maps.py                                              # 打包成 public/replay-maps/
+& $python tools/replay-maps/export_building_ground.py --game $game                    # 校正穿过屋顶的地形
+& $python tools/replay-maps/export_roads.py --game $game                              # 沿校正后的地形切分路面
 node scripts/import-replay-tables.mjs <BA-Units 的 output 目录>                       # 单位与弹药表
 ```
 

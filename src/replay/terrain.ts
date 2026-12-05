@@ -24,6 +24,7 @@ import {
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import type { CoverMap } from "./cover";
+import { applyBuildingGround } from "./building-ground";
 import { buildingMaterial, buildingOutlineMaskMaterial, buildingOutlineMaterial, terrainMaterial, type LightUniforms } from "./materials";
 import { roadGeometry } from "./roads";
 import { edgeDirections } from "./models";
@@ -374,7 +375,7 @@ export function heightfieldTerrain(
   light: LightUniforms,
   theme: ReplayTheme,
   opts: { bounds: Bounds; segments: number; heightAt: (x: number, z: number) => number; map: Texture;
-    buildings?: BuildingBox[]; templates?: BuildingTemplate[] },
+    buildings?: BuildingBox[]; templates?: BuildingTemplate[]; buildingGround?: ArrayBuffer },
 ): ReplayTerrain {
   const { bounds, segments: n } = opts;
   const w = bounds.xmax - bounds.xmin, d = bounds.zmax - bounds.zmin;
@@ -388,7 +389,8 @@ export function heightfieldTerrain(
     const gx = Math.round((x - bounds.xmin) / w * n), gz = Math.round((z - bounds.zmin) / d * n);
     samples[gx + gz * (n + 1)] = y;
   }
-  const height = gridHeight(bounds, n, samples);
+  const surface = gridHeight(bounds, n, samples, true);
+  const height = opts.buildingGround ? applyBuildingGround(geo, bounds, n, opts.buildingGround, surface) : gridHeight(bounds, n, samples);
   const ground = terrainMaterial(light, theme, opts.map, bounds);
   const root = new Group();
   root.add(new Mesh(geo, ground.material));
@@ -401,14 +403,14 @@ export function heightfieldTerrain(
     set.add(unit, opts.buildings.map(b => new Matrix4().compose(p.set(b.x, height(b.x, b.z) - 0.5, b.z), q.setFromAxisAngle(up, b.yaw), s.set(b.w, b.h, b.l))));
   }
   for (const t of opts.templates ?? []) set.add(t.geometry, t.matrices, t.enterable);
-  return finishTerrain(root, bounds, height, ground, houses, set, theme, triangles(geo), gridHeight(bounds, n, samples, true), [geo, unit, opts.map]);
+  return finishTerrain(root, bounds, height, ground, houses, set, theme, triangles(geo), opts.buildingGround ? height : surface, [geo, unit, opts.map]);
 }
 
 /**
  * 读取地图导出工具生成的 GLB：唯一一块带 UV 的网格是地形，其余网格按几何模板实例化为建筑。
  * 节点名以 decor_ 开头的是大型地物（导出工具按尺寸挑出），不能驻守。
  */
-export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes: ArrayBuffer): Promise<ReplayTerrain> {
+export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes: ArrayBuffer, buildingGround?: ArrayBuffer): Promise<ReplayTerrain> {
   const gltf = await new GLTFLoader().parseAsync(bytes, "");
   gltf.scene.updateMatrixWorld(true);
   const tiles: Mesh[] = [];
@@ -446,6 +448,8 @@ export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes
   root.add(new Mesh(geo, ground.material));
   const set = new BuildingSet(root, [houses.material, houses.destroyed]);
   for (const [template, { matrices, enterable }] of templates) set.add(template, matrices, enterable);
-  return finishTerrain(root, bounds, gridHeight(bounds, n, samples), ground, houses, set, theme, triangles(geo), gridHeight(bounds, n, samples, true), [geo, map]);
+  const surface = gridHeight(bounds, n, samples, true);
+  const height = buildingGround ? applyBuildingGround(geo, bounds, n, buildingGround, surface) : gridHeight(bounds, n, samples);
+  return finishTerrain(root, bounds, height, ground, houses, set, theme, triangles(geo), buildingGround ? height : surface, [geo, map]);
 }
 

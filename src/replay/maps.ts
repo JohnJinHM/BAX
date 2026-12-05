@@ -34,6 +34,7 @@ export interface MapInfo {
   terrain: string | null;
   /** 高度场地图独立的建筑与地物实例。 */
   buildings?: string;
+  buildingGround?: string;
   roads?: string;
 }
 
@@ -79,19 +80,22 @@ export async function loadReplayMap(base: string, entry: MapEntry, light: LightU
   const dir = url(base, `${entry.slug}/`);
   const info = await (await fetchOk(dir + "map.json")).json() as MapInfo;
   let terrain: ReplayTerrain;
+  const detail = info.buildingGround ? fetchOk(dir + info.buildingGround).then(r => r.arrayBuffer()) : undefined;
   if (info.terrain) {
-    terrain = await glbTerrain(light, theme, await (await fetchOk(dir + info.terrain)).arrayBuffer());
+    const [map, buildingGround] = await Promise.all([fetchOk(dir + info.terrain).then(r => r.arrayBuffer()), detail]);
+    terrain = await glbTerrain(light, theme, map, buildingGround);
   } else {
-    const [heights, map, templates] = await Promise.all([
+    const [heights, map, templates, buildingGround] = await Promise.all([
       fetchOk(dir + "terrain-heights.bin").then(r => r.arrayBuffer()),
       new TextureLoader().loadAsync(dir + "minimap.jpg"),
       info.buildings ? fetchOk(dir + info.buildings).then(r => r.arrayBuffer()).then(loadBuildingTemplates) : [],
+      detail,
     ]);
     const grid = new Int16Array(heights);
     if (grid.length !== info.heights.cols * info.heights.rows) throw new Error("高度网格大小与 map.json 不符");
     map.colorSpace = SRGBColorSpace;
     map.anisotropy = 4;
-    terrain = heightfieldTerrain(light, theme, { bounds: info.bounds, segments: SEGMENTS, heightAt: gridSampler(info, grid), map, templates });
+    terrain = heightfieldTerrain(light, theme, { bounds: info.bounds, segments: SEGMENTS, heightAt: gridSampler(info, grid), map, templates, buildingGround });
   }
   let vectorRoads = false;
   if (info.roads) {
