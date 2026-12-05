@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { clock } from "./playback";
 import type { ClipRange, VideoSize } from "./video-export";
 
@@ -38,7 +39,7 @@ export function mountVideoPreview(host: HTMLFieldSetElement, capture: (size: Vid
     pending = 0;
     session?.end();
     session = null;
-    play.setAttribute("aria-label", "播放预览");
+    play.setAttribute("aria-label", t("播放预览"));
     setPlayIcon(play, false);
   }
   function draw() {
@@ -58,7 +59,7 @@ export function mountVideoPreview(host: HTMLFieldSetElement, capture: (size: Vid
     if (position >= clip.end) position = clip.start;
     session = capture(canvas);
     setPlayIcon(play, true);
-    play.setAttribute("aria-label", "暂停预览");
+    play.setAttribute("aria-label", t("暂停预览"));
     const startTime = performance.now(), from = position;
     const animate = (now: number) => {
       if (!clip) return;

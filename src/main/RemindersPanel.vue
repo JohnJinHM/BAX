@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, ref, watch } from "vue";
 
 import type { ReminderRule } from "../shared/bindings/ReminderRule";
@@ -37,9 +38,9 @@ watch(
 const states = computed(() => {
   const map = new Map<number, string>();
   for (const r of snapshot.value?.reminders ?? []) {
-    if (r.outcome === "fired") map.set(r.id, "本场已提醒");
-    else if (r.outcome === "missed") map.set(r.id, "本场已错过");
-    else if (r.fireAt != null) map.set(r.id, "本场等待中");
+    if (r.outcome === "fired") map.set(r.id, tr("本场已提醒"));
+    else if (r.outcome === "missed") map.set(r.id, tr("本场已错过"));
+    else if (r.fireAt != null) map.set(r.id, tr("本场等待中"));
   }
   return map;
 });
@@ -72,12 +73,12 @@ async function save() {
   for (const d of drafts.value) {
     const ms = parseMmss(d.time);
     if (ms == null || ms < 0) {
-      message.value = { ok: false, text: `“${d.time}”不是有效的时间，格式为 分:秒，例如 10:00` };
+      message.value = { ok: false, text: tr("“{0}”不是有效的时间，格式为 分:秒，例如 10:00", d.time) };
       return;
     }
     const secs = Math.round(ms / 1000);
     // 不填提示文字时用时间本身
-    const label = d.label.trim() || `开局 ${mmss(secs * 1000)}`;
+    const label = d.label.trim() || tr("开局 {0}", mmss(secs * 1000));
     rules.push({ id: d.id, atSecs: secs, label, enabled: d.enabled });
   }
   saving.value = true;
@@ -86,7 +87,7 @@ async function save() {
     if (version !== revision) return;
     dirty.value = false;
     drafts.value = rules.map(toDraft);
-    message.value = { ok: true, text: "已保存" };
+    message.value = { ok: true, text: tr("已保存") };
   } catch (error) {
     message.value = { ok: false, text: errorText(error) };
   } finally {
@@ -114,12 +115,12 @@ const canCalibrate = computed(() => {
 async function calibrate() {
   const ms = parseMmss(calibration.value);
   if (ms == null || ms < 0) {
-    calibrationMessage.value = { ok: false, text: "格式为 分:秒，例如 12:34" };
+    calibrationMessage.value = { ok: false, text: tr("格式为 分:秒，例如 12:34") };
     return;
   }
   try {
     await commands.calibrate(calibrationMode.value === "elapsed" ? ms : -ms);
-    calibrationMessage.value = { ok: true, text: "已校准" };
+    calibrationMessage.value = { ok: true, text: tr("已校准") };
   } catch (error) {
     calibrationMessage.value = { ok: false, text: errorText(error) };
   }
@@ -128,15 +129,15 @@ async function calibrate() {
 
 <template>
   <section class="card">
-    <h2>计时提醒</h2>
-    <p class="hint">默认不设提醒。需要时添加一条：时间从正式开局（准备阶段结束）算起，到点时响铃并在悬浮窗上闪烁；对局中途才打开 BAX 时，已经过去的提醒不会补发。</p>
-    <p v-if="!drafts.length" class="hint">还没有提醒。</p>
+    <h2>{{ tr("计时提醒") }}</h2>
+    <p class="hint">{{ tr("默认不设提醒。需要时添加一条：时间从正式开局（准备阶段结束）算起，到点时响铃并在悬浮窗上闪烁；对局中途才打开 BAX 时，已经过去的提醒不会补发。") }}</p>
+    <p v-if="!drafts.length" class="hint">{{ tr("还没有提醒。") }}</p>
     <table v-else>
       <thead>
         <tr>
-          <th>启用</th>
-          <th>开局后</th>
-          <th>提示文字</th>
+          <th>{{ tr("启用") }}</th>
+          <th>{{ tr("开局后") }}</th>
+          <th>{{ tr("提示文字") }}</th>
           <th></th>
           <th></th>
         </tr>
@@ -145,34 +146,34 @@ async function calibrate() {
         <tr v-for="(d, index) in drafts" :key="d.id">
           <td><input v-model="d.enabled" type="checkbox" @change="edit" /></td>
           <td><input v-model="d.time" type="text" class="time num" placeholder="10:00" @input="edit" /></td>
-          <td><input v-model="d.label" type="text" class="label" placeholder="第 10 分钟" @input="edit" /></td>
+          <td><input v-model="d.label" type="text" class="label" :placeholder="tr('第 10 分钟')" @input="edit" /></td>
           <td class="hint">{{ states.get(d.id) ?? "" }}</td>
-          <td><button @click="remove(index)">删除</button></td>
+          <td><button @click="remove(index)">{{ tr("删除") }}</button></td>
         </tr>
       </tbody>
     </table>
     <div class="row actions">
-      <button @click="add">添加提醒</button>
-      <button class="primary" :disabled="!dirty || saving" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
-      <button :disabled="!dirty || saving" @click="discard">放弃修改</button>
-      <span v-if="dirty" class="hint">未保存</span>
+      <button @click="add">{{ tr("添加提醒") }}</button>
+      <button class="primary" :disabled="!dirty || saving" @click="save">{{ saving ? tr("保存中…") : tr("保存") }}</button>
+      <button :disabled="!dirty || saving" @click="discard">{{ tr("放弃修改") }}</button>
+      <span v-if="dirty" class="hint">{{ tr("未保存") }}</span>
       <span v-if="message" role="status" :class="message.ok ? 'ok' : 'error'">{{ message.text }}</span>
     </div>
   </section>
 
   <section class="card">
-    <h2>计时校准</h2>
+    <h2>{{ tr("计时校准") }}</h2>
     <p class="hint">
-      重连进入的比赛没有计时基准，可以对照游戏画面填写此刻的时间。
+      {{ tr("重连进入的比赛没有计时基准，可以对照游戏画面填写此刻的时间。") }}
     </p>
     <div class="row">
       <select v-model="calibrationMode">
-        <option value="elapsed">游戏里已开局</option>
-        <option value="deployment">准备阶段还剩</option>
+        <option value="elapsed">{{ tr("游戏里已开局") }}</option>
+        <option value="deployment">{{ tr("准备阶段还剩") }}</option>
       </select>
       <input v-model="calibration" type="text" class="time num" placeholder="12:34" @keyup.enter="calibrate" />
-      <button class="primary" :disabled="!canCalibrate" @click="calibrate">校准</button>
-      <span v-if="!canCalibrate" class="hint">比赛进行中才能校准</span>
+      <button class="primary" :disabled="!canCalibrate" @click="calibrate">{{ tr("校准") }}</button>
+      <span v-if="!canCalibrate" class="hint">{{ tr("比赛进行中才能校准") }}</span>
       <span v-if="calibrationMessage" :class="calibrationMessage.ok ? 'ok' : 'error'">{{ calibrationMessage.text }}</span>
     </div>
   </section>

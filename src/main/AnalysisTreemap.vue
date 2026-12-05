@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { onAccent, parseCssColor, toHex } from "../shared/appearance";
 import { count } from "../shared/format";
@@ -112,11 +113,11 @@ function animate(el: Element, entering: boolean, done: () => void) {
 </script>
 <template>
   <div class="treemap" @keydown.esc="escape">
-    <nav :aria-label="label+'层级'">
-      <button ref="backButton" type="button" class="back" :disabled="depth === 0" aria-label="返回上一级" @click="back">
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M16 10H4m6-6-6 6 6 6"/></svg>返回
+    <nav :aria-label="label+tr('层级')">
+      <button ref="backButton" type="button" class="back" :disabled="depth === 0" :aria-label="tr('返回上一级')" @click="back">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M16 10H4m6-6-6 6 6 6"/></svg>{{ tr("返回") }}
       </button>
-      <ol class="path" aria-label="当前位置">
+      <ol class="path" :aria-label="tr('当前位置')">
         <li v-for="(part, index) in path" :key="index">
           <span v-if="index" aria-hidden="true">›</span>
           <a v-if="index < depth" href="#" @click.prevent="navigate(index)">{{ part }}</a>
@@ -130,7 +131,7 @@ function animate(el: Element, entering: boolean, done: () => void) {
         <div :key="viewKey" class="panel" :class="{ 'detail-panel': detail }">
           <slot v-if="detail" name="detail" />
           <template v-else>
-            <p v-if="weighted.every(g => !g.value)" class="empty">{{ unit === "kg" ? "暂无补给消耗记录" : "暂无可绘制的出兵分数" }}</p>
+            <p v-if="weighted.every(g => !g.value)" class="empty">{{ unit === "kg" ? tr("暂无补给消耗记录") : tr("暂无可绘制的出兵分数") }}</p>
             <div v-for="g in layout" :key="g.item.key" class="group" :style="{ ...style(g.rect), '--team':g.item.color }">
               <strong v-if="g.item.label" class="group-name" :style="{height:g.top+'px'}" :title="g.item.label">
                 <span>{{ g.item.label }}</span>
@@ -151,7 +152,7 @@ function animate(el: Element, entering: boolean, done: () => void) {
       </Transition>
     </div>
     <details v-if="!detail && groups.some(g => g.tiles.length)" :key="viewKey">
-      <summary>查看全部数值</summary>
+      <summary>{{ tr("查看全部数值") }}</summary>
       <div v-for="g in groups" :key="g.key" class="values">
         <strong v-if="g.label">{{ g.label }}<template v-if="teamView || g.total != null"> · {{ count(g.total ?? g.tiles.reduce((n,t) => n+t.value,0)) }} {{ unit }}</template></strong>
         <button v-for="t in g.tiles" :key="t.key" type="button" class="value-row" @click="choose(g.key,t.key,$event)">

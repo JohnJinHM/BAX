@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { AppendOnlyStreamTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH } from "mediabunny";
 
 import type { ClipRange } from "./video-export";
@@ -15,10 +16,10 @@ export async function encodeClip(
   canvas.width = clip.size.width;
   canvas.height = clip.size.height;
   const ctx = canvas.getContext("2d", { alpha: false });
-  if (!ctx) throw new Error("无法创建视频画布。");
+  if (!ctx) throw new Error(t("无法创建视频画布。"));
   const codec = await getFirstEncodableVideoCodec(["avc", "vp9"], { width: canvas.width, height: canvas.height, quality: QUALITY_HIGH, frameRate: fps });
   signal.throwIfAborted();
-  if (!codec) throw new DOMException(`当前设备无法编码 ${canvas.width} × ${canvas.height} 的视频。请尝试较低分辨率或更新浏览器 / WebView2。`, "NotSupportedError");
+  if (!codec) throw new DOMException(t("当前设备无法编码 {0} × {1} 的视频。请尝试较低分辨率或更新浏览器 / WebView2。", canvas.width, canvas.height), "NotSupportedError");
 
   onCodec?.(codec);
 

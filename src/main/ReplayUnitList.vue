@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed } from "vue";
 import { mmss } from "../shared/format";
 import type { ReplayUnit } from "../shared/bindings/ReplayUnit";
@@ -16,25 +17,25 @@ function target(netId: number | null) {
 
 <template>
   <div class="replay-units">
-    <p v-if="!units.length" class="hint">回放未记录该玩家的单位。</p>
+    <p v-if="!units.length" class="hint">{{ tr("回放未记录该玩家的单位。") }}</p>
     <section v-for="unit in active" :key="unit.netId ?? 'unknown'" class="instance">
       <header>
         <strong>{{ unit.name }}</strong>
         <small v-if="unit.netId != null" class="num">#{{ unit.netId }}</small>
-        <span class="total">摧毁 {{ unit.kills.length }}</span>
+        <span class="total">{{ tr("摧毁 {0}", unit.kills.length) }}</span>
       </header>
       <ul>
         <li v-for="(kill, i) in unit.kills" :key="i">
-          <span class="num time">{{ kill.seconds == null ? '时间未知' : mmss(kill.seconds * 1000) }}</span>
-          <span>{{ target(kill.victimNetId)?.name ?? '未知目标' }}
+          <span class="num time">{{ kill.seconds == null ? tr("时间未知") : mmss(kill.seconds * 1000) }}</span>
+          <span>{{ target(kill.victimNetId)?.name ?? tr("未知目标") }}
             <small v-if="kill.victimNetId != null" class="num">#{{ kill.victimNetId }}</small>
           </span>
-          <small>{{ target(kill.victimNetId)?.owner ?? '归属未知' }}</small>
+          <small>{{ target(kill.victimNetId)?.owner ?? tr("归属未知") }}</small>
         </li>
       </ul>
     </section>
     <details v-if="idle.length" class="idle">
-      <summary>无摧毁记录的单位（{{ idle.length }}）</summary>
+      <summary>{{ tr("无摧毁记录的单位（{0}）", idle.length) }}</summary>
       <ul><li v-for="unit in idle" :key="unit.netId ?? 'unknown'">{{ unit.name }} <small class="num">#{{ unit.netId }}</small></li></ul>
     </details>
   </div>

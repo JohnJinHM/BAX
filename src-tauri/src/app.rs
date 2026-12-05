@@ -111,6 +111,7 @@ pub fn run() {
             commands::reserve_reminder_id,
             commands::calibrate,
             commands::set_ui_setting,
+            tray::set_native_language,
             commands::set_overlay_locked,
             commands::set_overlay_hotspot,
             commands::fit_overlay,

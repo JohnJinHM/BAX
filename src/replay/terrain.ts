@@ -5,6 +5,7 @@
 // 每栋建筑记下占地矩形，用来判断步兵是否驻守在里面；驻守的建筑染上玩家色并描边。
 // 大型地物（油罐、储气球罐等）和建筑同样画法，但进不去，不记占地。
 
+import { MessageError } from "../i18n";
 import {
   Box3,
   BoxGeometry,
@@ -69,7 +70,7 @@ export async function loadBuildingTemplates(bytes: ArrayBuffer): Promise<Buildin
   const templates: BuildingTemplate[] = [];
   scene.traverse(obj => {
     if (!(obj instanceof Mesh)) return;
-    if (!(obj instanceof InstancedMesh)) throw new Error(`建筑模型缺少实例数据：${obj.name}`);
+    if (!(obj instanceof InstancedMesh)) throw new MessageError("建筑模型缺少实例数据：{0}", [obj.name]);
     const matrices: Matrix4[] = [];
     for (let i = 0; i < obj.count; i++) {
       const matrix = new Matrix4();
@@ -432,11 +433,11 @@ export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes
     entry.matrices.push(obj.matrixWorld.clone());
     templates.set(obj.geometry, entry);
   });
-  if (tiles.length !== 1) throw new Error(`地图 GLB 应有一块地形网格，实际 ${tiles.length} 块`);
+  if (tiles.length !== 1) throw new MessageError("地图 GLB 应有一块地形网格，实际 {0} 块", [tiles.length]);
   const tile = tiles[0];
   const geo = (tile.geometry as BufferGeometry).clone().applyMatrix4(tile.matrixWorld);
   const map = (tile.material as { map?: Texture }).map;
-  if (!map) throw new Error("地图 GLB 的地形没有底图");
+  if (!map) throw new MessageError("地图 GLB 的地形没有底图");
 
   const pos = geo.getAttribute("position");
   let xmin = Infinity, xmax = -Infinity, zmin = Infinity, zmax = -Infinity;

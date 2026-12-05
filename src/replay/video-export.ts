@@ -1,3 +1,5 @@
+import { label, t } from "../i18n";
+import { bindText, localizeTemplate } from "../i18n/dom";
 import { mountVideoPreview, PLAY_ICON_SVG, VIDEO_FPS, type VideoCapture } from "./video-preview";
 
 export interface VideoSize { width: number; height: number }
@@ -72,6 +74,7 @@ export function openVideoExport(options: ExportOptions) {
       <button type="button">关闭</button><button type="submit">生成视频</button><a hidden>保存 MP4</a>
     </div>
   </form>`;
+  localizeTemplate(dialog);
   const form = dialog.querySelector("form")!;
   const fields = form.querySelector("fieldset")!;
   const start = form.elements.namedItem("start") as HTMLInputElement;
@@ -84,7 +87,11 @@ export function openVideoExport(options: ExportOptions) {
   const previewFields = form.querySelector<HTMLFieldSetElement>(".rv-video-preview")!;
   const preview = mountVideoPreview(previewFields, options.capture);
   const sizes = resolutionOptions(options.canvasSize);
-  for (const [index, size] of sizes.entries()) resolution.add(new Option(size.label, index === 0 ? "auto" : String(size.height)));
+  for (const [index, size] of sizes.entries()) {
+    const option = new Option("", index === 0 ? "auto" : String(size.height));
+    bindText(option, () => label(size.label));
+    resolution.add(option);
+  }
   const status = form.querySelector<HTMLElement>('[role="status"]')!;
   const progress = form.querySelector("progress")!;
   const closeButton = form.querySelector<HTMLButtonElement>('.rv-export-actions [type="button"]')!;
@@ -116,8 +123,8 @@ export function openVideoExport(options: ExportOptions) {
     const size = sizes[resolution.selectedIndex], rate = Number(speed.value);
     range = valid ? { start: a, end: b, speed: rate, fps: fps.value === "60" ? 60 : VIDEO_FPS, size, captions: captions.checked } : null;
     preview.update(range);
-    status.textContent = valid ? `成片 ${clipTime((b - a) / rate)} · ${size.width} × ${size.height} · ${fps.value} fps · MP4`
-      : `请在 0:00 至 ${clipTime(limit)} 之间选择时间，结束须晚于开始。`;
+    bindText(status, () => valid ? t("成片 {0} · {1} × {2} · {3} fps · MP4", clipTime((b - a) / rate), size.width, size.height, fps.value)
+      : t("请在 0:00 至 {0} 之间选择时间，结束须晚于开始。", clipTime(limit)));
   }
   function close() {
     if (!dialog.isConnected) return;
@@ -136,10 +143,10 @@ export function openVideoExport(options: ExportOptions) {
     preview.pause();
     const controller = job = new AbortController();
     previewFields.disabled = fields.disabled = generate.disabled = true;
-    closeButton.textContent = "取消导出";
+    bindText(closeButton, () => t("取消导出"));
     progress.value = 0;
     progress.hidden = false;
-    status.textContent = "正在准备视频编码…";
+    bindText(status, () => t("正在准备视频编码…"));
     try {
       const { encodeClip } = await import("./video-encoder");
       controller.signal.throwIfAborted();
@@ -150,7 +157,7 @@ export function openVideoExport(options: ExportOptions) {
         blob = await encodeClip(clip, controller.signal, (ctx, time) => capture.draw(ctx, time, clip.captions, (time - clip.start) / clip.speed), fraction => {
           if (controller.signal.aborted) return;
           progress.value = fraction;
-          status.textContent = `正在导出 ${Math.floor(fraction * 100)}%`;
+          bindText(status, () => t("正在导出 {0}%", Math.floor(fraction * 100)));
         });
       } finally {
         controller.signal.removeEventListener("abort", capture.end);
@@ -162,15 +169,15 @@ export function openVideoExport(options: ExportOptions) {
       save.download = `replay-${options.match}_${clip.start}-${clip.end}_${clip.speed}x_${size.width}x${size.height}.mp4`;
       save.hidden = false;
       generate.hidden = true;
-      status.textContent = `视频已就绪 · ${size.width} × ${size.height} · ${clipTime((clip.end - clip.start) / clip.speed)}`;
+      bindText(status, () => t("视频已就绪 · {0} × {1} · {2}", size.width, size.height, clipTime((clip.end - clip.start) / clip.speed)));
       save.focus();
     } catch (err) {
-      if (!controller.signal.aborted) status.textContent = `导出失败：${err instanceof Error ? err.message : String(err)}`;
+      if (!controller.signal.aborted) bindText(status, () => t("导出失败：{0}", err instanceof Error ? err.message : String(err)));
     } finally {
       job = null;
       previewFields.disabled = fields.disabled = generate.disabled = false;
       progress.hidden = true;
-      closeButton.textContent = "关闭";
+      bindText(closeButton, () => t("关闭"));
     }
   };
   closeButton.onclick = close;

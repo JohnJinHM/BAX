@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { overlayTooltipKey } from "../shared/overlay-tooltip";
 import ReplayRoster from "./ReplayRoster.vue";
 import PlayerNameHover from "./PlayerNameHover.vue";
@@ -92,9 +93,9 @@ const elapsed = computed(() => {
 const timer = computed(() => {
   const m = current.value;
   if (!m) return "";
-  if (m.phase === "ended") return "已结束";
-  if (elapsed.value == null) return m.rejoined ? "未校准" : "";
-  return elapsed.value < 0 ? `准备 ${mmss(-elapsed.value)}` : mmss(elapsed.value);
+  if (m.phase === "ended") return tr("已结束");
+  if (elapsed.value == null) return m.rejoined ? tr("未校准") : "";
+  return elapsed.value < 0 ? tr("准备 {0}", mmss(-elapsed.value)) : mmss(elapsed.value);
 });
 
 /** 下一条还没到点的提醒。 */
@@ -146,7 +147,7 @@ function statsReady(p: RosterRow) {
   return p.encounters.total > 0 || p.profile != null || p.fetch.state === "failed" || (!!current.value?.rosterKnown && p.fetch.state === "idle");
 }
 const pendingLabels: Record<NameStatus, string> = {
-  searching: "查询中", missing: "未找到", unavailable: "查询失败",
+  get searching() { return tr("查询中"); }, get missing() { return tr("未找到"); }, get unavailable() { return tr("查询失败"); },
 };
 
 /**
@@ -208,9 +209,9 @@ const meter = computed(() => {
   const share = 1 / (1 + 10 ** ((b - a) / 400));
   const diff = Math.round(a - b);
   const title = [
-    `${left.title}胜率 ${percent(share)}，${right.title}胜率 ${percent(1 - share)}（按 ELO 均分差估算）`,
-    `均分差 ${diff > 0 ? "+" : ""}${diff}`,
-    `有 ELO 的玩家：${left.title} ${left.rated}/${left.count}，${right.title} ${right.rated}/${right.count}`,
+    tr("{0}胜率 {1}，{2}胜率 {3}（按 ELO 均分差估算）", left.title, percent(share), right.title, percent(1 - share)),
+    tr("均分差 {0}{1}", diff > 0 ? "+" : "", diff),
+    tr("有 ELO 的玩家：{0} {1}/{2}，{3} {4}/{5}", left.title, left.rated, left.count, right.title, right.rated, right.count),
   ].join("\n");
   return { left, right, share, known: true, title };
 });
@@ -312,8 +313,8 @@ function habitTitle(id: number): string {
   const habit = airHabits.value[id];
   if (!habit) return "";
   const lines: string[] = [];
-  if (habit.nuke) lines.push(`可能带核弹：${habit.nuke.planes.join(" / ")}（近 ${habit.nuke.totalGames} 场战报里 ${habit.nuke.seenGames} 场带了）`);
-  if (habit.planes.length) lines.push(`常带的固定翼（近 ${habit.games} 场 1.3 战报里出现的场数）：${habit.planes.map(p => `${p.name} ${p.seenGames} 场`).join("，")}`);
+  if (habit.nuke) lines.push(tr("可能带核弹：{0}（近 {1} 场战报里 {2} 场带了）", habit.nuke.planes.join(" / "), habit.nuke.totalGames, habit.nuke.seenGames));
+  if (habit.planes.length) lines.push(tr("常带的固定翼（近 {0} 场 1.3 战报里出现的场数）：{1}", habit.games, habit.planes.map(p => tr("{0} {1} 场", p.name, p.seenGames)).join("，")));
   return lines.join("\n");
 }
 
@@ -338,7 +339,7 @@ function shortNukePlane(name: string) {
   return name
     .replace(/^B-1B\s.+$/, "B-1B")
     .replace(/^B-2\s.+$/, "B-2")
-    .replace(/^MiG-31K\s*\(S\)$/, "MiG-31K核");
+    .replace(/^MiG-31K\s*\(S\)$/, tr("MiG-31K核"));
 }
 
 const nukeOpeningAlert = computed(() => {
@@ -351,32 +352,32 @@ const nukeOpeningAlert = computed(() => {
     const carrier = s.planes.map(shortNukePlane).join("/");
     return carrier ? `${who}(${carrier})` : who;
   });
-  return `可能带核弹：${items.join(" · ")}`;
+  return tr("可能带核弹：{0}", items.join(" · "));
 });
 
 // 己方战机冷却结束：就绪的那几秒在面板下方浮一行字（同时外壳按提醒设置响一声）。
 const readyNotes = computed(() => airShown.value
-  ? justReady(air.value?.own ?? [], now.value).map(card => ({ key: card.key, text: `${shortPlane(card.name)} 就绪` }))
+  ? justReady(air.value?.own ?? [], now.value).map(card => ({ key: card.key, text: tr("{0} 就绪", shortPlane(card.name)) }))
   : []);
 
 const emptyText = computed(() => {
   const log = snapshot.value?.log;
   const state = logStatus(log);
-  if (state.needsDirectory) return `${state.text} 可在主窗口选择目录。`;
-  return log?.ready ? "等待进入对局" : state.text;
+  if (state.needsDirectory) return tr("{0} 可在主窗口选择目录。", state.text);
+  return log?.ready ? tr("等待进入对局") : state.text;
 });
 
 function playerTitle(p: RosterRow): string {
   const parts: string[] = [];
-  if (p.note) parts.push(`备注：${p.note}`);
-  if (p.logName && p.logName !== p.name) parts.push(`日志名 ${p.logName}`);
+  if (p.note) parts.push(tr("备注：{0}", p.note));
+  if (p.logName && p.logName !== p.name) parts.push(tr("日志名 {0}", p.logName));
   const e = p.encounters;
-  if (e.total > 0) parts.push(`以前同场 ${e.total} 次（队友 ${e.asTeammate}，对手 ${e.asOpponent}）`);
-  if (p.profile && !p.profileCurrent) parts.push("资料不是这场比赛取得的");
+  if (e.total > 0) parts.push(tr("以前同场 {0} 次（队友 {1}，对手 {2}）", e.total, e.asTeammate, e.asOpponent));
+  if (p.profile && !p.profileCurrent) parts.push(tr("资料不是这场比赛取得的"));
   const state = fetchText(p.fetch);
   if (state) parts.push(state);
   const result = p.id != null ? ratingResults.value.get(p.id) : null;
-  if (result?.oldRating != null && result.newRating != null) parts.push(`赛前 ELO ${rating(result.oldRating)} → 赛后 ${rating(result.newRating)}`);
+  if (result?.oldRating != null && result.newRating != null) parts.push(tr("赛前 ELO {0} → 赛后 {1}", rating(result.oldRating), rating(result.newRating)));
   return parts.join("\n");
 }
 
@@ -578,22 +579,22 @@ watch(appearance, () => requestAnimationFrame(relayout));
     }"
   >
     <div v-if="hudCover" class="cover-tools">
-      <button v-if="airShown" class="cover-air" :class="{ open: !appearance.airMinimized }" :title="appearance.airMinimized ? '展开空军面板' : '收起空军面板'" :aria-expanded="!appearance.airMinimized" @click="toggleAir">空</button>
-      <button class="cover-expand" :title="expanded ? '收起名单' : '展开名单'" :aria-expanded="expanded" @click="toggleExpanded">
+      <button v-if="airShown" class="cover-air" :class="{ open: !appearance.airMinimized }" :title="appearance.airMinimized ? tr('展开空军面板') : tr('收起空军面板')" :aria-expanded="!appearance.airMinimized" @click="toggleAir">{{ tr("空") }}</button>
+      <button class="cover-expand" :title="expanded ? tr('收起名单') : tr('展开名单')" :aria-expanded="expanded" @click="toggleExpanded">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path class="expand-chevron" :class="{ expanded }" d="M3.5 6L8 10.5L12.5 6" />
         </svg>
       </button>
-      <button v-if="!locked" :title="appearance.coverTopHud ? '对局中的布局：顶部计分栏。点击改为侧栏' : '对局中的布局：侧栏。点击改为顶部计分栏'" :aria-pressed="appearance.coverTopHud" @click="toggleLayout">
+      <button v-if="!locked" :title="appearance.coverTopHud ? tr('对局中的布局：顶部计分栏。点击改为侧栏') : tr('对局中的布局：侧栏。点击改为顶部计分栏')" :aria-pressed="appearance.coverTopHud" @click="toggleLayout">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path :d="appearance.coverTopHud ? 'M2.5 6.5h11' : 'M9.5 3v10'" /></svg>
       </button>
-      <button v-if="!locked" title="打开主窗口" @click="run(commands.openMainWindow)">
+      <button v-if="!locked" :title="tr('打开主窗口')" @click="run(commands.openMainWindow)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10" /></svg>
       </button>
       <button
         ref="lockButton"
         :class="{ hot: lockHot }"
-        :title="locked ? '解锁：可以拖动、点击' : '锁定：鼠标穿透到游戏'"
+        :title="locked ? tr('解锁：可以拖动、点击') : tr('锁定：鼠标穿透到游戏')"
         @click="run(() => commands.setOverlayLocked(!locked))"
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -601,35 +602,35 @@ watch(appearance, () => requestAnimationFrame(relayout));
           <path :d="locked ? 'M5.5 7.25V5.5a2.5 2.5 0 0 1 5 0v1.75' : 'M5.5 7.25V5.5a2.5 2.5 0 0 1 4.85-.85'" />
         </svg>
       </button>
-      <button v-if="!locked" title="隐藏" @click="run(() => commands.setOverlayVisible(false))">
+      <button v-if="!locked" :title="tr('隐藏')" @click="run(() => commands.setOverlayVisible(false))">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
       </button>
     </div>
 
     <header v-if="!hudCover" :data-tauri-drag-region="locked ? undefined : ''">
       <span class="phase" :class="current?.phase" :data-tauri-drag-region="locked ? undefined : ''">
-        {{ replay ? "回放" : current ? phaseNames[current.phase] : "BAX" }}
+        {{ replay ? tr("回放") : current ? phaseNames[current.phase] : "BAX" }}
       </span>
       <span class="map" :title="displayMap ?? undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap }}</span>
       <span class="timer num" :class="{ countdown: (elapsed ?? 0) < 0, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
       <span class="tools">
         <template v-if="!locked">
-          <button :title="expanded ? '收起' : '展开'" :aria-expanded="expanded" @click="toggleExpanded">
+          <button :title="expanded ? tr('收起') : tr('展开')" :aria-expanded="expanded" @click="toggleExpanded">
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path class="expand-chevron" :class="{ expanded }" d="M3.5 6L8 10.5L12.5 6" />
             </svg>
           </button>
-          <button :title="appearance.coverTopHud ? '对局中的布局：顶部计分栏。点击改为侧栏' : '对局中的布局：侧栏。点击改为顶部计分栏'" :aria-pressed="appearance.coverTopHud" @click="toggleLayout">
+          <button :title="appearance.coverTopHud ? tr('对局中的布局：顶部计分栏。点击改为侧栏') : tr('对局中的布局：侧栏。点击改为顶部计分栏')" :aria-pressed="appearance.coverTopHud" @click="toggleLayout">
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path :d="appearance.coverTopHud ? 'M2.5 6.5h11' : 'M9.5 3v10'" /></svg>
           </button>
-          <button title="打开主窗口" @click="run(commands.openMainWindow)">
+          <button :title="tr('打开主窗口')" @click="run(commands.openMainWindow)">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10" /></svg>
           </button>
         </template>
         <button
           ref="lockButton"
           :class="{ hot: lockHot }"
-          :title="locked ? '解锁：可以拖动、点击' : '锁定：鼠标穿透到游戏'"
+          :title="locked ? tr('解锁：可以拖动、点击') : tr('锁定：鼠标穿透到游戏')"
           @click="run(() => commands.setOverlayLocked(!locked))"
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -637,7 +638,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <path :d="locked ? 'M5.5 7.25V5.5a2.5 2.5 0 0 1 5 0v1.75' : 'M5.5 7.25V5.5a2.5 2.5 0 0 1 4.85-.85'" />
           </svg>
         </button>
-        <button v-if="!locked" title="隐藏" @click="run(() => commands.setOverlayVisible(false))">
+        <button v-if="!locked" :title="tr('隐藏')" @click="run(() => commands.setOverlayVisible(false))">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
         </button>
       </span>
@@ -653,7 +654,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
 
     <div v-if="activeAlert" class="alert">⏰ {{ activeAlert.label }}</div>
     <div v-else-if="!hudCover && nextReminder && current?.phase !== 'ended'" class="next">
-      {{ nextReminder.label }} · 还有 <span class="num">{{ mmss(nextReminder.inMs) }}</span>
+      {{ tr("{0} · 还有", nextReminder.label) }} <span class="num">{{ mmss(nextReminder.inMs) }}</span>
     </div>
 
     <ReplayRoster v-if="replay" :replay="replay" :report="result" :self-id="snapshot?.selfId ?? null" :expanded="expanded"
@@ -661,8 +662,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
     <template v-else-if="current">
       <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded"><div class="reveal-content">
       <div v-if="current.phase === 'ended'" class="result-summary" role="status">
-        <template v-if="selfDelta != null"><span>本场 ELO</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
-        <span v-else class="next">{{ result ? '本场没有 ELO 变化数据' : '比赛已结束 · 等待加分数据' }}</span>
+        <template v-if="selfDelta != null"><span>{{ tr("本场 ELO") }}</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
+        <span v-else class="next">{{ result ? tr("本场没有 ELO 变化数据") : tr("比赛已结束 · 等待加分数据") }}</span>
       </div>
       <TransitionGroup ref="roster" tag="ul" name="row" class="roster" :style="{ '--n': items.length }">
         <li
@@ -676,8 +677,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
         ><div class="row-clip">
           <div v-if="item.kind === 'head'" class="row-body team-head">
             <span class="team-title">{{ item.group.title }}</span>
-            <span v-if="current.rosterKnown && item.group.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? '赛前均分' : '均分' }} <AnimatedNumber :value="item.group.averageValue" :enabled="appearance.animations" /></span>
-            <span class="team-count num">{{ item.count }} 人</span>
+            <span v-if="current.rosterKnown && item.group.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? tr("赛前均分") : tr("均分") }} <AnimatedNumber :value="item.group.averageValue" :enabled="appearance.animations" /></span>
+            <span class="team-count num">{{ tr("{0} 人", item.count) }}</span>
           </div>
           <div v-else class="row-body player">
             <span class="stats">
@@ -711,8 +712,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
               <template v-if="item.player">
                 <span v-if="item.player.note" class="note" :title="item.player.note">{{ item.player.note }}</span>
                 <span v-if="airHabits[item.player.id]" class="air-habit" :title="habitTitle(item.player.id)">
-                  <span v-if="airHabits[item.player.id].nuke" class="habit-nuke">☢ 可能带核 {{ airHabits[item.player.id].nuke!.planes.map(shortPlane).join("/") }}<small class="num">{{ airHabits[item.player.id].nuke!.seenGames }}/{{ airHabits[item.player.id].nuke!.totalGames }}</small></span>
-                  <span v-if="airHabits[item.player.id].planes.length" class="habit-planes"><span class="habit-k">常带</span><template v-for="plane in airHabits[item.player.id].planes" :key="plane.name"><span class="habit-plane">{{ shortPlane(plane.name) }}<small class="num">{{ plane.seenGames }}/{{ airHabits[item.player.id].games }}</small></span></template></span>
+                  <span v-if="airHabits[item.player.id].nuke" class="habit-nuke">{{ tr("☢ 可能带核 {0}", airHabits[item.player.id].nuke!.planes.map(shortPlane).join("/")) }}<small class="num">{{ airHabits[item.player.id].nuke!.seenGames }}/{{ airHabits[item.player.id].nuke!.totalGames }}</small></span>
+                  <span v-if="airHabits[item.player.id].planes.length" class="habit-planes"><span class="habit-k">{{ tr("常带") }}</span><template v-for="plane in airHabits[item.player.id].planes" :key="plane.name"><span class="habit-plane">{{ shortPlane(plane.name) }}<small class="num">{{ plane.seenGames }}/{{ airHabits[item.player.id].games }}</small></span></template></span>
                 </span>
               </template>
             </span>
@@ -737,10 +738,10 @@ watch(appearance, () => requestAnimationFrame(relayout));
           </span>
           <span v-if="meter.known" class="odds num">
             <span :class="meter.left.tone"><AnimatedNumber :key="`l${oddsShown}`" :value="meter.share * 100" :enabled="appearance.animations" />%</span>
-            <span class="odds-label">胜率</span>
+            <span class="odds-label">{{ tr("胜率") }}</span>
             <span :class="meter.right.tone"><AnimatedNumber :key="`r${oddsShown}`" :value="100 - Math.round(meter.share * 100)" :enabled="appearance.animations" />%</span>
           </span>
-          <span v-else class="odds odds-label">等待资料</span>
+          <span v-else class="odds odds-label">{{ tr("等待资料") }}</span>
           <span class="side" :class="meter.right.tone">
             <AnimatedNumber class="side-avg" :value="meter.right.averageValue" :enabled="appearance.animations" />
             <span class="side-title">{{ meter.right.title }}</span>

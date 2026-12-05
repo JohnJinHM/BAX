@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, onActivated, onDeactivated, onMounted, onBeforeUnmount, ref, watch } from "vue";
 
 import type { PlayerHit } from "../shared/bindings/PlayerHit";
@@ -113,27 +114,27 @@ function title(hit: PlayerHit): string {
 <template>
   <div class="layout">
     <section class="card list">
-      <div class="sources" role="group" aria-label="玩家搜索范围">
-        <button :aria-pressed="playerSource === 'local'" @click="setPlayerSource('local')">本地档案</button>
-        <button :aria-pressed="playerSource === 'batrace'" @click="setPlayerSource('batrace')">BATrace 搜索</button>
+      <div class="sources" role="group" :aria-label="tr('玩家搜索范围')">
+        <button :aria-pressed="playerSource === 'local'" @click="setPlayerSource('local')">{{ tr("本地档案") }}</button>
+        <button :aria-pressed="playerSource === 'batrace'" @click="setPlayerSource('batrace')">{{ tr("BATrace 搜索") }}</button>
       </div>
       <KeepAlive><BatracePlayerSearch v-if="playerSource === 'batrace'" :initial-query="query" :selected="selectedPlayer" :profile-revision="profileRevision" @select="selectOnline" /></KeepAlive>
       <template v-if="playerSource === 'local'">
-        <input v-model="query" type="text" class="search" aria-label="按名字或 ID 查找" placeholder="按名字或 ID 查找" />
+        <input v-model="query" type="text" class="search" :aria-label="tr('按名字或 ID 查找')" :placeholder="tr('按名字或 ID 查找')" />
         <div class="list-controls">
-          <label>筛选<select v-model="filter">
-            <option value="all">全部玩家</option>
-            <option value="abnormal">异常玩家</option>
-            <option value="favorite">已收藏</option>
-            <option value="noted">有备注</option>
-            <option value="encountered">有同场记录</option>
-            <option value="rated">有 ELO</option>
+          <label>{{ tr("筛选") }}<select v-model="filter">
+            <option value="all">{{ tr("全部玩家") }}</option>
+            <option value="abnormal">{{ tr("异常玩家") }}</option>
+            <option value="favorite">{{ tr("已收藏") }}</option>
+            <option value="noted">{{ tr("有备注") }}</option>
+            <option value="encountered">{{ tr("有同场记录") }}</option>
+            <option value="rated">{{ tr("有 ELO") }}</option>
           </select></label>
-          <label>排序<select v-model="sort"><option value="recent">最近见过</option><option value="encounters">同场最多</option><option value="ratingDesc">ELO 从高到低</option><option value="ratingAsc">ELO 从低到高</option><option value="name">名字</option></select></label>
+          <label>{{ tr("排序") }}<select v-model="sort"><option value="recent">{{ tr("最近见过") }}</option><option value="encounters">{{ tr("同场最多") }}</option><option value="ratingDesc">{{ tr("ELO 从高到低") }}</option><option value="ratingAsc">{{ tr("ELO 从低到高") }}</option><option value="name">{{ tr("名字") }}</option></select></label>
         </div>
-        <p v-if="filter === 'abnormal'" class="hint">含历史异常标签（挂、疑、远、效、空）、社区标记及疑似小号。</p>
+        <p v-if="filter === 'abnormal'" class="hint">{{ tr("含历史异常标签（挂、疑、远、效、空）、社区标记及疑似小号。") }}</p>
         <p v-if="failure" class="error">{{ failure }}</p>
-        <p class="hint" role="status">{{ busy ? '正在查询…' : `已显示 ${hits.length} 人` }}</p>
+        <p class="hint" role="status">{{ busy ? tr("正在查询…") : tr("已显示 {0} 人", hits.length) }}</p>
         <ul>
           <li
             v-for="hit in hits"
@@ -153,18 +154,18 @@ function title(hit: PlayerHit): string {
             </div>
             <div class="row-sub hint">
               <span>ID {{ hit.id }}</span>
-              <span v-if="filter === 'abnormal' && hit.observedWarnings" class="note-mark">曾标记 {{ hit.observedWarnings }}</span>
-              <span v-if="hit.id === snapshot?.selfId" class="self-mark">本机</span>
-              <span v-if="relations.has(hit.id)" class="relation">本局{{ relations.get(hit.id) }}</span>
-              <span v-if="hit.hasNote" class="note-mark" title="有备注">✎</span>
-              <span v-if="hit.encounters > 0">同场 {{ hit.encounters }} 次</span>
+              <span v-if="filter === 'abnormal' && hit.observedWarnings" class="note-mark">{{ tr("曾标记 {0}", hit.observedWarnings) }}</span>
+              <span v-if="hit.id === snapshot?.selfId" class="self-mark">{{ tr("本机") }}</span>
+              <span v-if="relations.has(hit.id)" class="relation">{{ tr("本局{0}", tr(relations.get(hit.id)!)) }}</span>
+              <span v-if="hit.hasNote" class="note-mark" :title="tr('有备注')">✎</span>
+              <span v-if="hit.encounters > 0">{{ tr("同场 {0} 次", hit.encounters) }}</span>
               <span>{{ ago(hit.lastSeenAt, now) }}</span>
             </div>
           </li>
         </ul>
-        <button v-if="more" class="more" :disabled="busy" @click="search(true)">加载更多</button>
+        <button v-if="more" class="more" :disabled="busy" @click="search(true)">{{ tr("加载更多") }}</button>
         <p v-if="!busy && !hits.length && !failure && !emptyArchive" class="hint">
-          {{ filter === 'favorite' && !query.trim() ? '暂无收藏。点击玩家档案昵称旁的星标即可收藏。' : '没有符合条件的本地玩家。' }}
+          {{ filter === 'favorite' && !query.trim() ? tr("暂无收藏。点击玩家档案昵称旁的星标即可收藏。") : tr("没有符合条件的本地玩家。") }}
         </p>
       </template>
     </section>
@@ -173,13 +174,13 @@ function title(hit: PlayerHit): string {
       :player-rating="profileRatings[selectedPlayer]"
       :search-hit="selectedHit?.id === selectedPlayer ? selectedHit : null" @profile-saved="reloadList" />
     <section v-else-if="playerSource === 'local' && emptyArchive" class="card">
-      <h2>还没有玩家档案</h2>
-      <p>可以先搜索玩家，或启动《断箭》并进入对局，BAX 会自动记录同场玩家。</p>
-      <button @click="setPlayerSource('batrace')">搜索 BATrace 玩家</button>
+      <h2>{{ tr("还没有玩家档案") }}</h2>
+      <p>{{ tr("可以先搜索玩家，或启动《断箭》并进入对局，BAX 会自动记录同场玩家。") }}</p>
+      <button @click="setPlayerSource('batrace')">{{ tr("搜索 BATrace 玩家") }}</button>
     </section>
     <section v-else-if="playerSource === 'batrace' || hits.length" class="card">
-      <h2>玩家档案</h2>
-      <p class="hint">{{ playerSource === 'batrace' ? '选择搜索结果即可查看玩家资料和比赛记录。' : '从列表中选择一名玩家，或者在“当前对局”里点玩家的名字。' }}</p>
+      <h2>{{ tr("玩家档案") }}</h2>
+      <p class="hint">{{ playerSource === 'batrace' ? tr("选择搜索结果即可查看玩家资料和比赛记录。") : tr("从列表中选择一名玩家，或者在“当前对局”里点玩家的名字。") }}</p>
     </section>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed, ref } from "vue";
 import type { AxisDistribution } from "../shared/engine";
 import type { RadarAxis, RadarField } from "../shared/player-analysis";
@@ -8,7 +9,7 @@ const emit = defineEmits<{ adjust: [field: RadarField, value: number] }>();
 const svg = ref<SVGSVGElement>();
 const drag = ref<{ field: RadarField; max: number; pointer: number } | null>(null);
 const left = 48, right = 610, top = 21, bottom = 160;
-const format = (n: number) => n.toLocaleString("zh-CN", {maximumFractionDigits: 2});
+const format = (n: number) => n.toLocaleString(locale.value, {maximumFractionDigits: 2});
 const sorted = computed(() => props.sample.values);
 function quantile(fraction: number) {
   const values = sorted.value;
@@ -83,10 +84,10 @@ function end(event: PointerEvent) {
 
 <template>
   <div class="distribution">
-    <div class="curve-head"><strong>{{ axis.label }} · 本机累计分布</strong>
-      <span>{{ sample.values.length.toLocaleString() }} 名玩家 · {{ sample.matches.toLocaleString() }} 场比赛</span>
+    <div class="curve-head"><strong>{{ tr("{0} · 本机累计分布", axis.label) }}</strong>
+      <span>{{ tr("{0} 名玩家 · {1} 场比赛", sample.values.length.toLocaleString(locale), sample.matches.toLocaleString(locale)) }}</span>
     </div>
-    <svg ref="svg" viewBox="0 0 620 193" role="img" :aria-label="axis.label+'玩家累计分布，横轴单位为'+axis.unit"
+    <svg ref="svg" viewBox="0 0 620 193" role="img" :aria-label="axis.label+tr('玩家累计分布，横轴单位为')+axis.unit"
       @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end">
       <g v-for="fraction in [0,.5,1]" :key="fraction">
         <line class="grid" :x1="left" :x2="right" :y1="y(fraction)" :y2="y(fraction)" />
@@ -103,15 +104,15 @@ function end(event: PointerEvent) {
       <text v-for="i in [0,1,2,3,4]" :key="i" :x="x(max*(i/4))" :y="bottom+21"
         :text-anchor="i===4 ? 'end' : 'middle'">{{ format(max*(i/4)) }}</text>
     </svg>
-    <div class="curve-legend"><span class="low">低值</span><span class="median">参考线</span><span class="base">高值门槛</span><small>横轴 · {{ axis.unit }}</small></div>
+    <div class="curve-legend"><span class="low">{{ tr("低值") }}</span><span class="median">{{ tr("参考线") }}</span><span class="base">{{ tr("高值门槛") }}</span><small>{{ tr("横轴 · {0}", axis.unit) }}</small></div>
     <div class="summary">
-      <div v-for="stat in [{ label: '低值及以下', count: below }, { label: '超过高值门槛', count: above }]" :key="stat.label">
+      <div v-for="stat in [{ label: tr('低值及以下'), count: below }, { label: tr('超过高值门槛'), count: above }]" :key="stat.label">
         <span>{{ stat.label }}</span>
         <strong>{{ stat.count == null ? '—' : (stat.count*100/sorted.length).toFixed(1)+'%' }}</strong>
-        <span v-if="stat.count != null">{{ stat.count.toLocaleString() }} 人</span>
+        <span v-if="stat.count != null">{{ tr("{0} 人", stat.count.toLocaleString(locale)) }}</span>
       </div>
     </div>
-    <div class="quantiles">本机分位数　P10 {{ format(quantile(.1)) }}　·　P50 {{ format(quantile(.5)) }}　·　P90 {{ format(quantile(.9)) }}</div>
+    <div class="quantiles">{{ tr("本机分位数 P10 {0} · P50 {1} · P90 {2}", format(quantile(.1)), format(quantile(.5)), format(quantile(.9))) }}</div>
   </div>
 </template>
 

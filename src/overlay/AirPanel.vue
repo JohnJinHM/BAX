@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 // 空军计时：只显示需要注意的——己方在等冷却的战机（就绪时闪几秒再消失），对方正在走的计时。
 // 在场的、随时能出动的都不显示；对手常带什么、谁可能带核弹在开局名单里（见 OverlayApp.vue）。
 // - 己方未校准的存活返场标为 `≤上限`，被战机页饼图校准后显示精确秒数；
@@ -65,16 +66,16 @@ function enemyProgress(t: EnemyTimer): number {
 }
 
 function enemyTimerTitle(t: EnemyTimer): string {
-  const lines = [`敌方 ${t.name}${t.confidence === "likely" ? "（推断）" : ""} · ${t.cost} 分`];
+  const lines = [tr("敌方 {0}{1} · {2} 分", t.name, t.confidence === "likely" ? tr("（推断）") : "", t.cost)];
   if (t.options.length) lines.push(t.options.join(" + "));
   if (t.readyAtMax - t.readyAtMin >= 15_000) {
-    lines.push(`阵亡冷却区间 ${clock(Math.round((t.readyAtMin - t.startedAt) / 1000))}~${clock(Math.round((t.readyAtMax - t.startedAt) / 1000))}（同价位存在多种挂载）`);
+    lines.push(tr("阵亡冷却区间 {0}~{1}（同价位存在多种挂载）", clock(Math.round((t.readyAtMin - t.startedAt) / 1000)), clock(Math.round((t.readyAtMax - t.startedAt) / 1000))));
   } else {
-    lines.push(`阵亡冷却 ${clock(Math.round((t.readyAt - t.startedAt) / 1000))}`);
+    lines.push(tr("阵亡冷却 {0}", clock(Math.round((t.readyAt - t.startedAt) / 1000))));
   }
   lines.push(t.confidence === "confirmed"
-    ? (t.visualHit ? "多信号确认（空中标记 + 击杀跳变 + 敌方战报）" : "高置信度锁定（击杀跳变 + 敌方战报）")
-    : "推断匹配（存在偏差可能，点 × 可删除误报并降低该造价权重）");
+    ? (t.visualHit ? tr("多信号确认（空中标记 + 击杀跳变 + 敌方战报）") : tr("高置信度锁定（击杀跳变 + 敌方战报）"))
+    : tr("推断匹配（存在偏差可能，点 × 可删除误报并降低该造价权重）"));
   return lines.join("\n");
 }
 
@@ -82,9 +83,9 @@ function ownCardTitle(card: AirCard): string {
   const base = delayTitle(card.name, card, { cost: card.cost, options: card.options });
   const t = waitingTimer(card);
   if (t?.reason === "returned" && !t.calibrated) {
-    return `${base}\n未校准上限（≤）：打开一次左侧战机页后由 +1 饼图自动校准真实剩余时间`;
+    return tr("{0}\n未校准上限（≤）：打开一次左侧战机页后由 +1 饼图自动校准真实剩余时间", base);
   }
-  return t?.calibrated ? `${base}\n✓ 已通过战机页冷却饼图校准真实剩余时间` : base;
+  return t?.calibrated ? tr("{0}\n✓ 已通过战机页冷却饼图校准真实剩余时间", base) : base;
 }
 
 </script>
@@ -92,15 +93,15 @@ function ownCardTitle(card: AirCard): string {
 <template>
   <section v-if="hasAnything && (!compact || !minimized)" class="air" :class="{ minimized, compact }" :data-tauri-drag-region="drag">
     <div v-if="!compact" class="air-head" :data-tauri-drag-region="drag">
-      <button type="button" class="air-toggle" :title="minimized ? '展开空军计时' : '收起空军计时'" :aria-expanded="!minimized" @click="emit('toggle')">
-        <span class="air-caret" :class="{ open: !minimized }">▸</span>空军
+      <button type="button" class="air-toggle" :title="minimized ? tr('展开空军计时') : tr('收起空军计时')" :aria-expanded="!minimized" @click="emit('toggle')">
+        <span class="air-caret" :class="{ open: !minimized }">▸</span>{{ tr("空军") }}
       </button>
-      <span v-if="!minimized && needsNames" class="air-hint" title="首次使用新卡组时打开一次左侧战机页，之后永久缓存">开一次战机页以缓存字形</span>
+      <span v-if="!minimized && needsNames" class="air-hint" :title="tr('首次使用新卡组时打开一次左侧战机页，之后永久缓存')">{{ tr("开一次战机页以缓存字形") }}</span>
     </div>
 
     <div class="reveal body-reveal" :class="{ visible: !minimized }" :inert="minimized"><div class="reveal-content body" :data-tauri-drag-region="drag">
       <div v-if="ownCards.length || (compact && needsNames)" class="air-line" :data-tauri-drag-region="drag">
-        <span class="line-tag mine">己</span>
+        <span class="line-tag mine">{{ tr("己") }}</span>
         <div class="chips" :data-tauri-drag-region="drag">
           <span
             v-for="card in ownCards" :key="card.key" class="chip own"
@@ -109,18 +110,18 @@ function ownCardTitle(card: AirCard): string {
           >
             <span class="chip-name">{{ short(card.name) }}</span>
             <span v-if="ownTimeLabel(card) != null" class="chip-time num">{{ ownTimeLabel(card) }}</span>
-            <span v-else-if="state(card).justReady" class="chip-ready">就绪</span>
-            <span v-if="waitingTimer(card)?.lostHp" class="chip-note num">伤{{ waitingTimer(card)!.lostHp }}%</span>
-            <span v-if="card.airborne" class="chip-flying">空{{ card.airborne > 1 ? card.airborne : "" }}</span>
+            <span v-else-if="state(card).justReady" class="chip-ready">{{ tr("就绪") }}</span>
+            <span v-if="waitingTimer(card)?.lostHp" class="chip-note num">{{ tr("伤{0}%", waitingTimer(card)!.lostHp) }}</span>
+            <span v-if="card.airborne" class="chip-flying">{{ tr("空{0}", card.airborne > 1 ? card.airborne : "") }}</span>
             <span v-if="card.copies > 1" class="chip-note num">{{ state(card).available }}/{{ card.copies }}</span>
             <span class="chip-bar" :style="{ transform: `scaleX(${state(card).progress})` }" />
           </span>
-          <span v-if="compact && needsNames" class="air-hint-inline" title="首次使用该卡组时打开一次左侧战机页，之后永久缓存">开战机页缓存</span>
+          <span v-if="compact && needsNames" class="air-hint-inline" :title="tr('首次使用该卡组时打开一次左侧战机页，之后永久缓存')">{{ tr("开战机页缓存") }}</span>
         </div>
       </div>
 
       <div v-if="enemyTimers.length" class="air-line enemy-line" :data-tauri-drag-region="drag">
-        <span class="line-tag enemy" title="敌方固定翼：按击杀值跳变和对手以往的战报推断出的阵亡冷却">敌</span>
+        <span class="line-tag enemy" :title="tr('敌方固定翼：按击杀值跳变和对手以往的战报推断出的阵亡冷却')">{{ tr("敌") }}</span>
         <div class="chips" :data-tauri-drag-region="drag">
           <span
             v-for="t in enemyTimers" :key="t.key" class="chip enemy-cd"
@@ -129,12 +130,12 @@ function ownCardTitle(card: AirCard): string {
           >
             <span class="chip-name">{{ short(t.name) }}{{ t.confidence === "likely" ? "?" : "" }}</span>
             <span v-if="enemyTimeLabel(t) != null" class="chip-time num">{{ enemyTimeLabel(t) }}</span>
-            <span v-else class="chip-ready enemy-ready">就绪</span>
+            <span v-else class="chip-ready enemy-ready">{{ tr("就绪") }}</span>
             <button
               type="button"
               class="chip-dismiss"
-              title="误报：删除此条并降低该造价本局权重"
-              aria-label="删除误报"
+              :title="tr('误报：删除此条并降低该造价本局权重')"
+              :aria-label="tr('删除误报')"
               @click.stop="emit('dismiss', t.key)"
             >×</button>
             <span class="chip-bar enemy-bar" :style="{ transform: `scaleX(${enemyProgress(t)})` }" />

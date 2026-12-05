@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { loadTs } from './load-ts.mjs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -9,10 +10,8 @@ import { createRenderer, h, nextTick, ref, shallowRef } from 'vue';
 
 const require = createRequire(import.meta.url);
 const vue = require('vue');
-const format = {};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/shared/format.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-}).outputText, { exports: format, require: createRequire(new URL('../src/shared/format.ts', import.meta.url)) });
+const i18n = loadTs('../src/i18n/vue.ts');
+const format = loadTs('../src/shared/format.ts');
 const renderer = createRenderer({
   createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {},
 });
@@ -22,13 +21,13 @@ function component(file, engine, extra = {}) {
   const script = compileScript(parse(source).descriptor, { id: file }).content;
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
-  const modules = { ...extra };
+  const modules = { '../i18n/vue': i18n, ...extra };
   const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus', PlayerDetailView: 'player-fight-sync' }[file];
   if (composable) {
     const replay = {};
     const source = readFileSync(new URL(`../src/main/${composable}.ts`, import.meta.url), 'utf8');
     vm.runInNewContext(ts.transpileModule(source, {compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }}).outputText,
-      { exports: replay, require: id => id === 'vue' ? vue : engine });
+      { exports: replay, require: id => id === 'vue' ? vue : id.endsWith('/i18n/vue') ? i18n : engine });
     modules[`./${composable}`] = replay;
   }
   vm.runInNewContext(compiled, { exports, require: id => id === 'vue' ? vue : id.endsWith('/engine') ? engine : id.endsWith('/format') ? format : (modules[id] ?? {}),

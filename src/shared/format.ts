@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/vue";
 import classPalette from "./bindings/UnitClassPalette.json";
 import type { ErrorKind } from "./bindings/ErrorKind";
 import type { FetchState } from "./bindings/FetchState";
@@ -22,28 +23,28 @@ export function parseMmss(text: string): number | null {
 }
 
 export const phaseNames: Record<Phase, string> = {
-  waitingRoom: "等待室",
-  loading: "加载中",
-  deployment: "准备阶段",
-  inBattle: "对局中",
-  ended: "已结束",
+  get waitingRoom() { return tr("等待室"); },
+  get loading() { return tr("加载中"); },
+  get deployment() { return tr("准备阶段"); },
+  get inBattle() { return tr("对局中"); },
+  get ended() { return tr("已结束"); },
 };
 
 export const teamNames: Record<Team, string> = {
   alpha: "Alpha",
   bravo: "Bravo",
-  spectators: "观战",
+  get spectators() { return tr("观战"); },
 };
 
 export const errorNames: Record<ErrorKind, string> = {
-  timeout: "超时",
-  network: "网络错误",
-  rateLimited: "被限流",
-  rejected: "被拒绝",
-  notFound: "未收录",
-  server: "站点出错",
-  decode: "解析失败",
-  config: "配置错误",
+  get timeout() { return tr("超时"); },
+  get network() { return tr("网络错误"); },
+  get rateLimited() { return tr("被限流"); },
+  get rejected() { return tr("被拒绝"); },
+  get notFound() { return tr("未收录"); },
+  get server() { return tr("站点出错"); },
+  get decode() { return tr("解析失败"); },
+  get config() { return tr("配置错误"); },
 };
 
 export function fetchText(state: FetchState): string {
@@ -51,9 +52,9 @@ export function fetchText(state: FetchState): string {
     case "idle":
       return "";
     case "queued":
-      return "排队";
+      return tr("排队");
     case "fetching":
-      return "查询中";
+      return tr("查询中");
     case "failed":
       return errorNames[state.kind];
   }
@@ -69,7 +70,7 @@ export function percent(value: number | null | undefined): string {
 
 export function overlayEncounters(total: number): string {
   if (total <= 0) return "";
-  return `遇${total > 99 ? "99+" : total}`;
+  return tr("遇{0}", total > 99 ? "99+" : total);
 }
 
 export function ratio(value: number | null | undefined): string {
@@ -77,38 +78,38 @@ export function ratio(value: number | null | undefined): string {
 }
 
 export function minutes(value: number | null | undefined): string {
-  return value == null ? "–" : `${Math.round(value)} 分`;
+  return value == null ? "–" : tr("{0} 分钟", Math.round(value));
 }
 
 /** 距今多久，粗略到分钟、小时、天。 */
 export function ago(at: number | null | undefined, now: number): string {
-  if (at == null) return "从未";
+  if (at == null) return tr("从未");
   const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 60) return "刚刚";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时前`;
-  return `${Math.floor(seconds / 86400)} 天前`;
+  if (seconds < 60) return tr("刚刚");
+  if (seconds < 3600) return tr("{0} 分钟前", Math.floor(seconds / 60));
+  if (seconds < 86400) return tr("{0} 小时前", Math.floor(seconds / 3600));
+  return tr("{0} 天前", Math.floor(seconds / 86400));
 }
 
 export const unitClassNames: Record<UnitClass, string> = {
-  recon: "侦察",
-  infantry: "步兵",
-  tank: "坦克",
-  ifv: "步战与反坦克车",
-  transport: "运输车",
-  supply: "补给",
-  airDefense: "防空",
-  artillery: "火炮",
-  helicopter: "直升机",
-  jet: "固定翼",
-  other: "其他",
+  get recon() { return tr("侦察"); },
+  get infantry() { return tr("步兵"); },
+  get tank() { return tr("坦克"); },
+  get ifv() { return tr("步战与反坦克车"); },
+  get transport() { return tr("运输车"); },
+  get supply() { return tr("补给"); },
+  get airDefense() { return tr("防空"); },
+  get artillery() { return tr("火炮"); },
+  get helicopter() { return tr("直升机"); },
+  get jet() { return tr("固定翼"); },
+  get other() { return tr("其他"); },
 };
 
 /**
  * 兵种构成图与筛选、区间统计共用类别顺序；每类颜色固定，不按各玩家的价值重新排序。
  */
 export const compositionGroups = (Object.keys(unitClassNames) as UnitClass[]).map(key => ({
-  key, name: unitClassNames[key], classes: [key],
+  key, get name() { return unitClassNames[key]; }, classes: [key],
   color: classPalette[key].composition, deploymentColor: classPalette[key].deployment,
 }));
 
@@ -117,13 +118,13 @@ export const compositionGroups = (Object.keys(unitClassNames) as UnitClass[]).ma
  * 所以只分三组加灰色，并用形状作第二种编码。
  */
 export const sortieGroups: { key: string; name: string; color: string; symbol: string; classes: UnitClass[] }[] = [
-  { key: "ground", name: "地面作战", color: "#3987e5", symbol: "circle", classes: ["tank", "ifv", "infantry", "recon"] },
-  { key: "support", name: "火炮与防空", color: "#d95926", symbol: "triangle", classes: ["artillery", "airDefense"] },
-  { key: "air", name: "空中", color: "#199e70", symbol: "diamond", classes: ["helicopter", "jet"] },
-  { key: "logistics", name: "运输、补给与其他", color: "#8b949e", symbol: "rect", classes: ["transport", "supply", "other"] },
+  { key: "ground", get name() { return tr("地面作战"); }, color: "#3987e5", symbol: "circle", classes: ["tank", "ifv", "infantry", "recon"] },
+  { key: "support", get name() { return tr("火炮与防空"); }, color: "#d95926", symbol: "triangle", classes: ["artillery", "airDefense"] },
+  { key: "air", get name() { return tr("空中"); }, color: "#199e70", symbol: "diamond", classes: ["helicopter", "jet"] },
+  { key: "logistics", get name() { return tr("运输、补给与其他"); }, color: "#8b949e", symbol: "rect", classes: ["transport", "supply", "other"] },
 ];
 
 /** 整数加千位分隔；缺失为 –。 */
 export function count(value: number | null | undefined): string {
-  return value == null ? "–" : Math.round(value).toLocaleString("en-US");
+  return value == null ? "–" : Math.round(value).toLocaleString(locale.value);
 }

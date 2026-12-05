@@ -4,6 +4,7 @@
 // 场景文件由回放压缩包生成：BAX 里是 Rust 一侧的 bax-engine（replay_scene.rs），BA-Replay 里是浏览器里的 src/import（同一套规则）。
 // 目标区的轮廓不在回放里，由查看器按地图资源补上（maps.ts 的 matchZones）。
 
+import { t } from "../i18n";
 import type { UnitClass } from "../shared/bindings/UnitClass";
 import radarHardware from "./radar-hardware.json";
 import { latestSample, type UnitStatusTrack, type ValueSample } from "./unit-status";
@@ -73,7 +74,7 @@ export interface SceneSupply {
 export function supplyLabelAt(supply: SceneSupply, time: number) {
   if (time < supply.born || time >= (supply.end ?? Infinity)) return null;
   const weight = supply.weightKg && latestSample(supply.weightKg, time)?.[1];
-  return `Supply ${weight ?? "—"} kg`;
+  return t("补给 {0} kg", weight ?? "—");
 }
 
 export interface SceneUnit {
@@ -143,7 +144,7 @@ export const WRECK_SECONDS = 30;
 const MISSILE_TAIL = 0.3;
 
 export function prepareScene(file: SceneFile): ReplayScene {
-  if (file.format !== 1) throw new Error(`不支持的回放场景格式 ${file.format}`);
+  if (file.format !== 1) throw new Error(t("不支持的回放场景格式 {0}", file.format));
   const units = file.units.map(u => {
     // 旧文件没有 Type：徒步标记、直升机、固定翼之外都当车辆
     const type = u.type ?? (u.foot ? UnitType.Foot : u.kind === "helicopter" ? UnitType.Rotary : u.kind === "jet" ? UnitType.FixedWing : UnitType.Vehicle);
@@ -151,7 +152,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
     const { track, breaks } = smoothTrack(u.track, maxSpeedOf(type));
     const role = u.role ?? -1;
     return {
-      id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, cost: u.cost ?? null, thumbnail: u.thumbnail ?? null, foot: !!u.foot,
+      id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name === `型号 #${u.unit}` ? `#${u.unit}` : u.name, cost: u.cost ?? null, thumbnail: u.thumbnail ?? null, foot: !!u.foot,
       type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role, u.unit),
       born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks, status: u.status, options: u.options,
       ...(u.radar?.length ? { radar: u.radar } : {}),
@@ -201,11 +202,12 @@ export function isRadarActiveAt(unit: SceneUnit, t: number): boolean | undefined
   return state === "on" ? true : state === "off" ? false : undefined;
 }
 
-const radarLabels = { on: "雷达开启", off: "雷达关闭", unknown: "雷达未知", none: null };
+const radarLabels = { on: "雷达开启", off: "雷达关闭", unknown: "雷达未知", none: null } as const;
 
-export function radarLabelAt(unit: SceneUnit, t: number) {
-  if (t < unit.born || t >= (unit.death ?? Infinity) || t >= (unit.end ?? Infinity)) return null;
-  return radarLabels[radarStatusAt(unit, t)];
+export function radarLabelAt(unit: SceneUnit, time: number) {
+  if (time < unit.born || time >= (unit.death ?? Infinity) || time >= (unit.end ?? Infinity)) return null;
+  const label = radarLabels[radarStatusAt(unit, time)];
+  return label && t(label);
 }
 
 // ---------------------------------------------------------------- 轨迹

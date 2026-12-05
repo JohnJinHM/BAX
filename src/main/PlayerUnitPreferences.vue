@@ -1,19 +1,20 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import type { unitPreferenceSections } from "../shared/player-analysis";
 import UnitIcon from "./UnitIcon.vue";
 defineProps<{ sections: ReturnType<typeof unitPreferenceSections>; compact?: boolean }>();
 </script>
 <template>
   <section v-for="s in sections" :key="s.title" class="preferences" :class="{ compact }">
-    <h3>{{ s.title }}</h3><p v-if="!compact" class="hint">{{ s.scope }} · 最近 20 场多人对战中 {{ s.samples }} 场有效记录 · {{ s.opening ? "按出场率排序" : "按累计出兵价值排序" }}</p>
+    <h3>{{ s.title }}</h3><p v-if="!compact" class="hint">{{ tr("{0} · 最近 20 场多人对战中 {1} 场有效记录 · {2}", s.scope, s.samples, s.opening ? tr("按出场率排序") : tr("按累计出兵价值排序")) }}</p>
     <ol v-if="s.top.length">
       <li v-for="{unit,games,score} in s.top" :key="unit.id">
         <UnitIcon :id="unit.id" :name="unit.name" :kind="unit.class" />
-        <span>{{ unit.name }}</span><b>{{ s.opening ? Math.round(games/s.samples*100)+"%" : score.toLocaleString()+" 分" }}</b>
-        <small v-if="!compact">{{ s.opening ? games+"/"+s.samples+" 场" : "占总出兵价值 "+(score/s.totalScore*100).toFixed(1)+"%" }}</small>
+        <span>{{ unit.name }}</span><b>{{ s.opening ? Math.round(games/s.samples*100)+"%" : score.toLocaleString(locale)+tr(" 分") }}</b>
+        <small v-if="!compact">{{ s.opening ? games+"/"+s.samples+tr(" 场") : tr("占总出兵价值 ")+(score/s.totalScore*100).toFixed(1)+"%" }}</small>
       </li>
-    </ol><p v-else-if="compact" class="hint">暂无数据</p>
-    <p v-else class="hint">{{ s.opening ? "暂无可统计的单位。" : s.samples ? "有效对局的出兵价值为零。" : "暂无可核对的出兵价值明细。" }}</p>
+    </ol><p v-else-if="compact" class="hint">{{ tr("暂无数据") }}</p>
+    <p v-else class="hint">{{ s.opening ? tr("暂无可统计的单位。") : s.samples ? tr("有效对局的出兵价值为零。") : tr("暂无可核对的出兵价值明细。") }}</p>
   </section>
 </template>
 <style scoped>

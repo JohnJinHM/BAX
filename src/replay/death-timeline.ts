@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { clock } from "./playback";
 import type { ReplayScene } from "./scene";
 import type { PlayerStyle } from "./theme";
@@ -25,7 +26,7 @@ export function addDeathBars(pins: HTMLElement, scene: ReplayScene, styles: Map<
   const name = (id: number) => {
     const unit = scene.byId.get(id);
     const label = document.createElement("span");
-    label.textContent = unit?.name || (id ? `单位 #${id}` : "击毁者未知");
+    label.textContent = unit?.name || (id ? t("单位 #{0}", id) : t("击毁者未知"));
     label.title = unit ? `${unit.name} · #${id}` : label.textContent;
     const color = unit && styles.get(unit.player)?.color;
     if (color) label.style.color = color;
@@ -42,8 +43,8 @@ export function addDeathBars(pins: HTMLElement, scene: ReplayScene, styles: Map<
     bar.type = "button";
     bar.className = "rv-death";
     bar.style.setProperty("--bar-height", `${Math.max(9, events.length / peak * 100)}%`);
-    const summary = `${clock(i * duration / count)}–${clock((i + 1) * duration / count)} · ${events.length} 次摧毁`;
-    bar.setAttribute("aria-label", summary + "，跳至首个事件");
+    const summary = t("{0}–{1} · {2} 次摧毁", clock(i * duration / count), clock((i + 1) * duration / count), events.length);
+    bar.setAttribute("aria-label", summary + t("，跳至首个事件"));
     bar.setAttribute("aria-expanded", "false");
     bar.tabIndex = bars.length ? -1 : 0;
     bars.push(bar);
@@ -67,7 +68,7 @@ export function addDeathBars(pins: HTMLElement, scene: ReplayScene, styles: Map<
         time.textContent = clock(at);
         const arrow = document.createElement("span");
         arrow.textContent = "›";
-        arrow.setAttribute("aria-label", "击毁");
+        arrow.setAttribute("aria-label", t("击毁"));
         row.append(time, name(killer), arrow, name(victim));
         row.onclick = () => seek(at);
         list.append(row);

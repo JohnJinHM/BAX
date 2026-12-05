@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed } from "vue";
 import HoverTip from "./HoverTip.vue";
 
@@ -24,38 +25,39 @@ const grid = (r:number) => ring(props.axes.map(() => r));
 const points = computed(() => ratios.value.map((n,i) => n == null ? null : position(i,68*(n/max.value))));
 const complete = computed(() => points.value.every(p => p != null));
 const shape = computed(() => points.value.flatMap(p => p ? [p.x+","+p.y] : []).join(" "));
-const format = (v:number) => v.toLocaleString("zh-CN",{maximumFractionDigits:1});
+const format = (v:number) => v.toLocaleString(locale.value,{maximumFractionDigits:1});
 function displayValue(i:number, compact = false) {
   const value = props.values[i];
   if (!props.games || value == null) return "–";
   const { key, unit } = axes.value[i];
-  if (compact && key === "efficiency") return format(value)+"/分钟";
+  if (compact && key === "efficiency") return format(value)+tr("/分钟");
   return format(value)+(unit === "%" ? "" : " ")+unit;
 }
 const benchmark = computed(() => ring(axes.value.map(axis => 68 * axisRatio(axis, referenceValue(axis)) / max.value)));
 const combatHints: Record<string,string> = {
-  kills:"平均每场击毁的敌方单位数量，取自战报的官方击毁统计。",
-  objectives:"每场战报记录的占点次数。",
-  survival:"每场用 1 减去损失数占原出兵次数的比例，最低记为 0，再取场均。",
-  efficiency:"每场的官方累计出兵分（含回收架次）除以整场分钟数，再对有效对局取平均。",
+  get kills() { return tr("平均每场击毁的敌方单位数量，取自战报的官方击毁统计。"); },
+  get objectives() { return tr("每场战报记录的占点次数。"); },
+  get survival() { return tr("每场用 1 减去损失数占原出兵次数的比例，最低记为 0，再取场均。"); },
+  get efficiency() { return tr("每场的官方累计出兵分（含回收架次）除以整场分钟数，再对有效对局取平均。"); },
 };
 const tips = computed(() => [
   ...axes.value.map((axis,i) => {
-    const rule = combatHints[axis.key] ?? ("每场用"+axis.label+"的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再对有效排位取平均。");
-    const reference = "参考基准 "+referenceValue(axis).toLocaleString("zh-CN",{maximumFractionDigits:3})+" "+axis.unit;
-    const range = reference+"（低值 "+format(axis.low)+" "+axis.unit+" · 高值 "+format(axis.base)+" "+axis.unit+"）";
-    const sample = axis.key === "efficiency" ? "有效对局 "+(props.efficiencyGames ?? 0)+" 场。" : "";
-    return {key:axis.key,title:axis.label,detail:rule+sample+"\n\n玩家场均 "+displayValue(i)+"  ·  "+range};
+    const rule = combatHints[axis.key] ?? tr("每场用{0}的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再对有效排位取平均。", axis.label);
+    const reference = referenceValue(axis).toLocaleString(locale.value, { maximumFractionDigits: 3 });
+    const withUnit = (n: string) => n + " " + axis.unit;
+    const range = tr("参考基准 {0}（低值 {1} · 高值 {2}）", withUnit(reference), withUnit(format(axis.low)), withUnit(format(axis.base)));
+    const sample = axis.key === "efficiency" ? tr("有效对局 {0} 场。", props.efficiencyGames ?? 0) : "";
+    return {key:axis.key,title:axis.label,detail:rule+sample+tr("\n\n玩家场均 ")+displayValue(i)+"  ·  "+range};
   }),
-  {key:"average",title:"玩家场均",detail:"实线表示玩家在有效归档对局中的场均值。轴旁标注实际数值。"},
-  {key:"baseline",title:"参考基准",detail:"虚线连接各轴参考值，默认取玩家场均的 P50。参考值对应一半半径，两侧分别按低值与高值缩放。超过高值时全图等比扩展。"},
+  {key:"average",title:tr("玩家场均"),detail:tr("实线表示玩家在有效归档对局中的场均值。轴旁标注实际数值。")},
+  {key:"baseline",title:tr("参考基准"),detail:tr("虚线连接各轴参考值，默认取玩家场均的 P50。参考值对应一半半径，两侧分别按低值与高值缩放。超过高值时全图等比扩展。")},
 ]);
 </script>
 <template>
   <section class="radar" :class="{compact, passive}" :aria-label="title">
-    <header v-if="!compact"><h4>{{ title }}</h4><small>多人对战 · {{ games }} 场</small></header>
+    <header v-if="!compact"><h4>{{ title }}</h4><small>{{ tr("多人对战 · {0} 场", games) }}</small></header>
     <HoverTip v-slot="{ trigger }" :items="tips">
-    <svg :viewBox="compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + '，实线为玩家场均，虚线为参考基准'">
+    <svg :viewBox="compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + tr('，实线为玩家场均，虚线为参考基准')">
       <polygon v-for="fraction in [0.5,1]" :key="fraction" :points="grid(68*fraction)" class="grid" />
       <line v-for="(axis,i) in axes" :key="axis.label" x1="150" y1="106" :x2="position(i,68).x" :y2="position(i,68).y" class="grid" />
       <polygon :points="benchmark" class="benchmark" />
@@ -68,7 +70,7 @@ const tips = computed(() => [
         </text>
       </g>
     </svg>
-    <span class="legend"><span v-bind="passive ? {} : trigger('average')"><i />玩家场均</span><span v-bind="passive ? {} : trigger('baseline')"><i class="base" />参考基准</span></span>
+    <span class="legend"><span v-bind="passive ? {} : trigger('average')"><i />{{ tr("玩家场均") }}</span><span v-bind="passive ? {} : trigger('baseline')"><i class="base" />{{ tr("参考基准") }}</span></span>
     </HoverTip>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { defineAsyncComponent, onMounted, ref } from "vue";
 const ReportView = defineAsyncComponent(() => import("./ReportView.vue"));
 defineProps<{matchId:number; playerId:number; playerName:string; map:string | null}>();
@@ -7,8 +8,8 @@ const dialog = ref<HTMLDialogElement>();
 onMounted(() => dialog.value?.showModal());
 </script>
 <template>
-  <dialog ref="dialog" aria-label="玩家战报预览" @close="emit('close')" @click.self="dialog?.close()">
-    <header><strong>{{ playerName }} 的战报</strong><button autofocus @click="dialog?.close()">返回玩家档案</button></header>
+  <dialog ref="dialog" :aria-label="tr('玩家战报预览')" @close="emit('close')" @click.self="dialog?.close()">
+    <header><strong>{{ tr("{0} 的战报", playerName) }}</strong><button autofocus @click="dialog?.close()">{{ tr("返回玩家档案") }}</button></header>
     <div class="shell">
       <ReportView :id="matchId" :perspective-id="playerId" :preview-map="map" />
     </div>

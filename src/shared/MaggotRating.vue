@@ -1,9 +1,15 @@
 <script setup lang="ts">
-defineProps<{ rating?: string; numeric?: boolean }>();
+import { computed } from "vue";
+import { displayLabel, tr } from "../i18n/vue";
+const props = defineProps<{ rating?: string; numeric?: boolean }>();
+const caption = computed(() => {
+  const [score, tier] = (props.rating ?? "").split(" ");
+  return tier ? score + " " + displayLabel(tier) : score;
+});
 </script>
 
 <template>
-  <span v-if="rating" class="maggot-rating" :class="{ numeric }" :data-rating="rating" :aria-label="`蛆指数评级 ${rating}`" title="蛆指数评级">{{ numeric ? rating.split(" ")[0] : rating }}</span>
+  <span v-if="rating" class="maggot-rating" :class="{ numeric }" :data-rating="rating" :aria-label="tr('蛆指数评级 {0}', caption)" :title="tr('蛆指数评级')">{{ numeric ? rating.split(" ")[0] : caption }}</span>
 </template>
 
 <style scoped>

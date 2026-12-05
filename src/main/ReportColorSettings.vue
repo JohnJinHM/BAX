@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, ref } from "vue";
 import { commands, errorText, useSnapshot } from "../shared/engine";
 import { allySlots, enemySlots, type PlayerColorSlot } from "../shared/report-player-colors";
@@ -8,11 +9,11 @@ const { settings, customEnabled, palette } = useReportPalette();
 const snapshot = useSnapshot();
 const hasOverrides = computed(() => Object.keys(palette.value).some(slot => slot in settings.value));
 const groups = [
-  { name: "本方", slots: ["self", ...allySlots] as const },
-  { name: "敌方", slots: enemySlots },
+  { get name() { return tr("本方"); }, slots: ["self", ...allySlots] as const },
+  { get name() { return tr("敌方"); }, slots: enemySlots },
 ];
 function label(slot: PlayerColorSlot) {
-  return slot === "self" ? "本机玩家" : (slot.startsWith("ally") ? "队友 " : "敌方 ") + slot.slice(-1);
+  return slot === "self" ? tr("本机玩家") : (slot.startsWith("ally") ? tr("队友 ") : tr("敌方 ")) + slot.slice(-1);
 }
 const saving = ref(false);
 const failure = ref("");
@@ -38,20 +39,20 @@ function changeColor(slot: PlayerColorSlot, event: Event) {
 </script>
 <template>
   <section aria-labelledby="report-player-colors">
-    <h3 id="report-player-colors">比赛记录玩家配色</h3>
-    <label class="toggle"><input type="checkbox" :checked="customEnabled" :disabled="saving || !snapshot" @change="toggleCustom" />自定义配色</label>
-    <p v-if="!customEnabled" class="hint">使用当前皮肤的 Alpha 和 Bravo 队伍颜色。</p>
+    <h3 id="report-player-colors">{{ tr("比赛记录玩家配色") }}</h3>
+    <label class="toggle"><input type="checkbox" :checked="customEnabled" :disabled="saving || !snapshot" @change="toggleCustom" />{{ tr("自定义配色") }}</label>
+    <p v-if="!customEnabled" class="hint">{{ tr("使用当前皮肤的 Alpha 和 Bravo 队伍颜色。") }}</p>
     <template v-else>
-      <p class="hint">每队按玩家 ID 顺序分配颜色。本机未参战时，以当前查看的玩家所在队为本方，无玩家视角时以 Alpha 为本方。</p>
+      <p class="hint">{{ tr("每队按玩家 ID 顺序分配颜色。本机未参战时，以当前查看的玩家所在队为本方，无玩家视角时以 Alpha 为本方。") }}</p>
       <div class="palette">
         <fieldset v-for="group in groups" :key="group.name" :disabled="saving">
           <legend>{{ group.name }}</legend>
           <label v-for="slot in group.slots" :key="slot">{{ label(slot) }}
-            <input type="color" :aria-label="label(slot)+'颜色'" :value="palette[slot]" @change="changeColor(slot, $event)" />
+            <input type="color" :aria-label="label(slot)+tr('颜色')" :value="palette[slot]" @change="changeColor(slot, $event)" />
           </label>
         </fieldset>
       </div>
-      <button type="button" :disabled="saving || !hasOverrides" @click="save({ enabled: true })">恢复默认配色</button>
+      <button type="button" :disabled="saving || !hasOverrides" @click="save({ enabled: true })">{{ tr("恢复默认配色") }}</button>
     </template>
     <p v-if="failure" class="error" role="alert">{{ failure }}</p>
   </section>

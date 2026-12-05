@@ -117,12 +117,25 @@ pub(crate) struct Hit {
     pub earliest: i64,
 }
 impl Hit {
-    pub(crate) fn detail(&self) -> String {
-        let name = CATALOG
-            .units
-            .get(&self.unit)
-            .map_or("未知单位", |u| &u.name);
+    pub(crate) fn detail(&self, english: bool) -> String {
+        let name = CATALOG.units.get(&self.unit).map_or(
+            if english {
+                "Unknown unit"
+            } else {
+                "未知单位"
+            },
+            |u| &u.name,
+        );
         let clock = |s: i64| format!("{}:{:02}", s / 60, s % 60);
+        if english {
+            return format!(
+                "{name} · Up to {} copies · Deployed at {}, earliest available {} · At least {} seconds early",
+                self.capacity,
+                clock(self.spawn),
+                clock(self.earliest),
+                self.earliest - self.spawn
+            );
+        }
         format!(
             "{name} · 最多 {} 份 · {} 出动，最早 {} 可用 · 至少提前 {} 秒",
             self.capacity,

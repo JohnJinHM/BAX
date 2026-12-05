@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub struct PlayerLabel {
     pub symbol: String,
     pub detail: String,
+    #[serde(rename = "detailEn", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub detail_en: Option<String>,
 }
 pub(crate) type Labels = BTreeMap<PlayerId, Vec<PlayerLabel>>;
 #[derive(Default)]
@@ -112,25 +115,28 @@ impl Facts {
         }
     }
 
-    fn score_caveat(&self, id: PlayerId, s: &Stats) -> Option<&'static str> {
+    fn score_caveat(&self, id: PlayerId, s: &Stats) -> Option<(&'static str, &'static str)> {
         if self
             .players
             .iter()
             .any(|(mate, p)| *mate != id && p.team == s.team && p.disconnected)
         {
-            Some("队友离场或断线")
+            Some(("队友离场或断线", "A teammate left or disconnected"))
         } else if self
             .players
             .values()
             .any(|p| p.team == s.team && p.transferred)
         {
-            Some("同队有单位移交，可能短暂掉线")
+            Some((
+                "同队有单位移交，可能短暂掉线",
+                "Units transferred within the team, possibly after a brief disconnect",
+            ))
         } else {
             None
         }
     }
 
-    fn excess(&self, s: &Stats) -> Option<String> {
+    fn excess(&self, s: &Stats) -> Option<Description> {
         let cap = 1000.0 + 5.0 * self.duration as f64;
         let real = s.score?;
         if self.duration <= 0
@@ -145,18 +151,24 @@ impl Facts {
         {
             return None;
         }
-        Some(format!("净出兵 {real:.1} / 上限 {cap:.0}"))
+        Some(Description::new(
+            format!("净出兵 {real:.1} / 上限 {cap:.0}"),
+            format!("Net deployment {real:.1} / limit {cap:.0}"),
+        ))
     }
-    fn remote(&self, id: PlayerId, s: &Stats) -> Option<String> {
+    fn remote(&self, id: PlayerId, s: &Stats) -> Option<Description> {
         if self.duration < 1500 || !s.class_known || s.kills == 0 {
             return None;
         }
         let weighted = s.art as f64 + 0.7 * s.wing as f64;
         let share = weighted / s.kills as f64;
         if weighted >= 30. && share >= 0.45 {
-            return Some(format!(
-                "远程折算击杀 {weighted:.1}，占 {:.0}%",
-                share * 100.
+            return Some(Description::new(
+                format!("远程折算击杀 {weighted:.1}，占 {:.0}%", share * 100.),
+                format!(
+                    "Weighted ranged kills: {weighted:.1} ({:.0}%)",
+                    share * 100.
+                ),
             ));
         }
         let ratio = s.art as f64 / s.kills as f64;
@@ -175,10 +187,17 @@ impl Facts {
             best = best.max(mate.art as f64 / mate.kills as f64);
         }
         (best <= 0.2 || ratio > 2. * best).then(|| {
-            format!(
-                "炮兵击杀占 {:.0}%，队友最高 {:.0}%",
-                ratio * 100.,
-                best * 100.
+            Description::new(
+                format!(
+                    "炮兵击杀占 {:.0}%，队友最高 {:.0}%",
+                    ratio * 100.,
+                    best * 100.
+                ),
+                format!(
+                    "Artillery kill share: {:.0}% (highest ally: {:.0}%)",
+                    ratio * 100.,
+                    best * 100.
+                ),
             )
         })
     }
@@ -221,35 +240,81 @@ pub(crate) struct History {
     pub matches: Vec<MatchId>,
     pub first_three_known: bool,
 }
-fn add(labels: &mut Labels, id: PlayerId, symbol: &str, detail: String) {
+/// Keep player names and match data separate from the two authored descriptions.
+struct Description {
+    zh: String,
+    en: String,
+}
+impl Description {
+    fn new(zh: impl Into<String>, en: impl Into<String>) -> Self {
+        Self {
+            zh: zh.into(),
+            en: en.into(),
+        }
+    }
+
+    fn join(parts: &[Self], separator: &str) -> Self {
+        Self::new(
+            parts
+                .iter()
+                .map(|p| p.zh.as_str())
+                .collect::<Vec<_>>()
+                .join(separator),
+            parts
+                .iter()
+                .map(|p| p.en.as_str())
+                .collect::<Vec<_>>()
+                .join(separator),
+        )
+    }
+}
+
+fn add(labels: &mut Labels, id: PlayerId, symbol: &str, detail: Description) {
     labels.entry(id).or_default().push(PlayerLabel {
         symbol: symbol.into(),
-        detail: format!("仅统计多人对战（5v5）。\n{detail}"),
+        detail: format!("仅统计多人对战（5v5）。\n{}", detail.zh),
+        detail_en: Some(format!(
+            "Based on 5v5 multiplayer matches only.\n{}",
+            detail.en
+        )),
     })
 }
 
-fn with_games(rule: &str, mut games: Vec<(MatchId, &Facts, String)>) -> String {
+fn with_games(
+    mut rule: Description,
+    mut games: Vec<(MatchId, &Facts, Description)>,
+) -> Description {
+    use std::fmt::Write;
     games.sort_by_key(|(id, game, _)| Reverse((game.start, *id)));
-    let mut detail = rule.to_owned();
     if !games.is_empty() {
-        detail.push('\n');
+        rule.zh.push('\n');
+        rule.en.push('\n');
     }
     for (id, game, value) in games {
         let date = game
             .start
             .and_then(|secs| DateTime::from_timestamp(secs, 0))
-            .map(|t| t.with_timezone(&Local).format("%m/%d %H:%M").to_string())
-            .unwrap_or_else(|| "日期未知".to_owned());
-        detail.push_str(&format!(
-            "\n{date}  {}  ·  对局 ID {id}",
-            game.map.as_deref().unwrap_or("地图未知")
-        ));
-        if !value.is_empty() {
-            detail.push_str("  ·  ");
-            detail.push_str(&value);
+            .map(|t| t.with_timezone(&Local).format("%m/%d %H:%M").to_string());
+        for (detail, date_fallback, map_fallback, match_label, score) in [
+            (&mut rule.zh, "日期未知", "地图未知", "对局 ID", value.zh),
+            (
+                &mut rule.en,
+                "Unknown date",
+                "Unknown map",
+                "Match ID",
+                value.en,
+            ),
+        ] {
+            let date = date.as_deref().unwrap_or(date_fallback);
+            let map = game.map.as_deref().unwrap_or(map_fallback);
+            let _ = write!(detail, "\n{date}  {map}  ·  {match_label} {id}");
+            if !score.is_empty() {
+                detail.push_str("  ·  ");
+                detail.push_str(&score);
+            }
         }
     }
-    detail
+    rule
 }
 
 pub(crate) fn evaluate_roster(
@@ -281,14 +346,22 @@ pub(crate) fn evaluate_roster(
             if let Some(v) = f.excess(s) {
                 let note = f.score_caveat(id, s);
                 clean_score |= note.is_none();
+                let (zh, en) = note.unwrap_or((
+                    "未见队友掉线或同队移交记录",
+                    "No teammate disconnect or transfer recorded",
+                ));
                 scores.push((
                     *mid,
                     f,
-                    format!("{v} · {}", note.unwrap_or("未见队友掉线或同队移交记录")),
+                    Description::new(format!("{} · {zh}", v.zh), format!("{} · {en}", v.en)),
                 ));
             }
             if let Some(hit) = &s.cooldown {
-                cooldowns.push((*mid, f, hit.detail()));
+                cooldowns.push((
+                    *mid,
+                    f,
+                    Description::new(hit.detail(false), hit.detail(true)),
+                ));
             }
             if let Some(v) = f.remote(id, s) {
                 remote.push((*mid, f, v))
@@ -297,13 +370,21 @@ pub(crate) fn evaluate_roster(
                 && mine >= 0.8
                 && mine >= 1.6 * base
             {
-                eff.push((*mid, f, format!("本人 {mine:.2} / 其余九人 {base:.2}")))
+                eff.push((
+                    *mid,
+                    f,
+                    Description::new(
+                        format!("本人 {mine:.2} / 其余九人 {base:.2}"),
+                        format!("Player {mine:.2} / other nine {base:.2}"),
+                    ),
+                ))
             }
             if i < 3
                 && let Some(r) = f.air(s)
                 && r > 0.4
             {
-                jets.push((*mid, f, format!("{:.1}%", 100. * r)))
+                let value = format!("{:.1}%", 100. * r);
+                jets.push((*mid, f, Description::new(&value, &value)))
             }
             let mates: Vec<_> = members
                 .iter()
@@ -330,25 +411,28 @@ pub(crate) fn evaluate_roster(
             let red = clean_score || !cooldowns.is_empty();
             let mut reasons = Vec::new();
             if !scores.is_empty() {
-                let mut rule =
-                    String::from("出兵分超限：出兵分 − 退款分 × 80% 超过 1000 + 5 × 对局秒数。");
+                let mut rule = Description::new(
+                    "出兵分超限：出兵分 − 退款分 × 80% 超过 1000 + 5 × 对局秒数。",
+                    "Deployment points minus 80% of refunds exceeded 1,000 plus five times match duration in seconds.",
+                );
                 if !clean_score {
-                    rule.push_str("\n每场超限都伴随队友离场或同队移交。掉线可能提高队友收入，判定可能不准确。");
+                    rule.en.push_str("\nEach instance involved an allied disconnect or transfer. Disconnects may raise teammates’ income and affect this flag.");
+                    rule.zh.push_str("\n每场超限都伴随队友离场或同队移交。掉线可能提高队友收入，判定可能不准确。");
                 }
-                reasons.push(with_games(&rule, scores));
+                reasons.push(with_games(rule, scores));
             }
             if !cooldowns.is_empty() {
                 let rule = format!(
                     "最近最多 15 场有效排位中，当前版本有 {} 场单位冷却超限。单场超限即标「挂」。每场列出提前最多的一次出动。",
                     cooldowns.len()
                 );
-                reasons.push(with_games(&rule, cooldowns));
+                reasons.push(with_games(Description::new(rule, format!("Units deployed before their cooldown expired in {} of the last 15 eligible ranked matches, using this game version. A single match triggers the flag. Each entry shows the earliest deployment relative to its cooldown.", cooldowns.len())), cooldowns));
             }
             add(
                 &mut out,
                 id,
                 if red { "挂" } else { "疑" },
-                reasons.join("\n\n"),
+                Description::join(&reasons, "\n\n"),
             );
         }
         if remote.len() >= 3 {
@@ -357,14 +441,17 @@ pub(crate) fn evaluate_roster(
                 id,
                 "远",
                 with_games(
-                    concat!(
-                        "疑似透视挂。至少 3 场排位，每场至少 25 分钟。\n",
-                        "每场满足以下任一项：\n",
-                        "① 折算击杀至少 30，占本人击杀至少 45%。\n",
-                        "　 折算击杀 = 炮兵击杀 ＋ 固定翼击杀 × 0.7\n",
-                        "② 本人至少 10 杀，炮兵击杀占比超过 40%。\n",
-                        "　 同时满足：队友最高炮兵占比不超过 20%，\n",
-                        "　 或本人占比超过队友最高值的两倍。",
+                    Description::new(
+                        concat!(
+                            "疑似透视挂。至少 3 场排位，每场至少 25 分钟。\n",
+                            "每场满足以下任一项：\n",
+                            "① 折算击杀至少 30，占本人击杀至少 45%。\n",
+                            "　 折算击杀 = 炮兵击杀 ＋ 固定翼击杀 × 0.7\n",
+                            "② 本人至少 10 杀，炮兵击杀占比超过 40%。\n",
+                            "　 同时满足：队友最高炮兵占比不超过 20%，\n",
+                            "　 或本人占比超过队友最高值的两倍。",
+                        ),
+                        "Possible use of map vision cheats. In at least three ranked matches lasting 25 minutes or more, either of these conditions held:\n① At least 30 weighted kills and at least 45% of personal kills, weighting artillery at 1 and fixed-wing at 0.7.\n② At least 10 personal kills, with artillery above 40% of kills and either no ally above 20% artillery kills or more than twice the highest allied share.",
                     ),
                     remote,
                 ),
@@ -376,11 +463,14 @@ pub(crate) fn evaluate_roster(
                 id,
                 "效",
                 with_games(
-                    concat!(
-                        "至少 5 场排位，每场同时满足：\n",
-                        "① 派出至少 5 个单位。\n",
-                        "② 每单位平均击杀至少 0.8 个敌人，\n",
-                        "　 且达到同场其余九人平均值的 1.6 倍。",
+                    Description::new(
+                        concat!(
+                            "至少 5 场排位，每场同时满足：\n",
+                            "① 派出至少 5 个单位。\n",
+                            "② 每单位平均击杀至少 0.8 个敌人，\n",
+                            "　 且达到同场其余九人平均值的 1.6 倍。",
+                        ),
+                        "In at least five ranked matches, the player deployed at least five units and averaged at least 0.8 kills per unit and at least 1.6 times the average of the other nine players.",
                     ),
                     eff,
                 ),
@@ -422,17 +512,24 @@ pub(crate) fn evaluate_roster(
                 .join("\n• ");
             let games = ms
                 .iter()
-                .filter_map(|id| Some((*id, facts.get(id)?.as_ref()?, String::new())))
+                .filter_map(|id| Some((*id, facts.get(id)?.as_ref()?, Description::new("", ""))))
                 .collect();
             add(
                 &mut out,
                 member.id,
                 "车",
                 with_games(
-                    &format!(
-                        "本局同队，且曾整组同队：\n2–4 人：至少 3 场\n5 人：至少 2 场\n\n疑似 {} 人车队 · 整组同队 {} 场\n• {names}",
-                        g.len(),
-                        ms.len()
+                    Description::new(
+                        format!(
+                            "本局同队，且曾整组同队：\n2–4 人：至少 3 场\n5 人：至少 2 场\n\n疑似 {} 人车队 · 整组同队 {} 场\n• {names}",
+                            g.len(),
+                            ms.len()
+                        ),
+                        format!(
+                            "On the same team now and in past matches. A group of 2–4 must have played together at least three times, or twice for five players.\n\nPossible party of {} · {} matches together\n• {names}",
+                            g.len(),
+                            ms.len()
+                        ),
                     ),
                     games,
                 ),
@@ -451,9 +548,15 @@ pub(crate) fn evaluate_roster(
                 member.id,
                 "空",
                 with_games(
-                    &format!(
-                        "最近连续 3 场，本人固定翼飞机每场消耗全队超过 40% 的补给。\n本局敌方有疑似 {} 人车队（至少 3 人）。",
-                        g.len()
+                    Description::new(
+                        format!(
+                            "最近连续 3 场，本人固定翼飞机每场消耗全队超过 40% 的补给。\n本局敌方有疑似 {} 人车队（至少 3 人）。",
+                            g.len()
+                        ),
+                        format!(
+                            "In each of the last three matches, this player’s fixed-wing aircraft consumed more than 40% of team supplies. The opposing team has a possible party of {} (at least three).",
+                            g.len()
+                        ),
                     ),
                     jets,
                 ),
@@ -548,9 +651,19 @@ mod tests {
             }
         }
         let game = game();
+        let description = with_games(
+            Description::new("规则", "Rule"),
+            vec![(ids[0], &game, Description::new("", ""))],
+        );
         assert!(
-            with_games("规则", vec![(ids[0], &game, String::new())])
+            description
+                .zh
                 .contains("日期未知  地图未知  ·  对局 ID 810001")
+        );
+        assert!(
+            description
+                .en
+                .contains("Unknown date  Unknown map  ·  Match ID 810001")
         );
     }
 

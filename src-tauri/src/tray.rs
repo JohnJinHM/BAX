@@ -61,6 +61,36 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
+    app.manage(menu);
     builder.build(app)?;
+    Ok(())
+}
+
+/// The WebView resolves the persisted preference and the OS language list.
+#[tauri::command]
+pub fn set_native_language(app: AppHandle, english: bool) -> Result<(), String> {
+    let menu = app.state::<Menu<tauri::Wry>>();
+    for (id, chinese, translation) in [
+        ("main", "打开主窗口", "Open main window"),
+        ("toggle", "显示 / 隐藏悬浮窗", "Show / hide overlay"),
+        ("lock", "锁定 / 解锁悬浮窗", "Lock / unlock overlay"),
+        ("refresh", "刷新玩家资料", "Refresh player profiles"),
+        ("diag", "打开诊断日志目录", "Open diagnostic log folder"),
+        ("quit", "退出 BAX", "Quit BAX"),
+    ] {
+        if let Some(item) = menu.get(id).and_then(|item| item.as_menuitem().cloned()) {
+            item.set_text(if english { translation } else { chinese })
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(window) = app.get_webview_window("overlay") {
+        window
+            .set_title(if english {
+                "BAX Overlay"
+            } else {
+                "BAX 悬浮窗"
+            })
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }

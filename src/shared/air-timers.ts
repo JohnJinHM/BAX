@@ -1,3 +1,4 @@
+import { tr } from "../i18n/vue";
 // 空军计时的显示换算：一张卡的计时列表 → 芯片上显示什么。
 // 计时本身由外壳维护（src-tauri/src/air/tracker.rs），这里只做数据处理，便于单独测试。
 
@@ -56,7 +57,7 @@ export function shortPlane(name: string): string {
   if (name.startsWith("AV-8B")) return name.includes("Plus") ? "AV-8B+" : "AV-8B NA";
   return name
     .replace(/^(F\/A-18[CD]|F-1[56][A-Z]*|F-22|F-35[AB]|F-117|A-10C|B-1B|B-2|B-52H|EA-6B|L-39|C-17|C-27J|C-130J-30|KC-130J)\s.+$/, "$1")
-    .replace(/^MiG-31K\s*\(S\)$/, "MiG-31K核");
+    .replace(/^MiG-31K\s*\(S\)$/, tr("MiG-31K核"));
 }
 
 /** 刚就绪、还在提示期内的计时属于哪些卡：就绪浮字用。 */
@@ -66,9 +67,9 @@ export function justReady<T extends { timers: AirTimer[] }>(cards: T[], now: num
 
 /** 芯片上的提示文字：造价、挂载和三个等待时间。 */
 export function delayTitle(name: string, delays: AirDelays, extra: { cost?: number; options?: string[] } = {}): string {
-  const lines = [extra.cost != null ? `${name} · ${extra.cost} 分` : name];
+  const lines = [extra.cost != null ? tr("{0} · {1} 分", name, extra.cost) : name];
   if (extra.options?.length) lines.push(extra.options.join(" + "));
-  lines.push(`无损返场 ${clock(delays.unscathed)} · 弹药耗尽 ${clock(delays.outOfAmmo)} · 阵亡 ${clock(delays.destroyed)}`);
-  lines.push("自动记录：返场按离场时的血量和打空弹药算（上限），被击落按阵亡算");
+  lines.push(tr("无损返场 {0} · 弹药耗尽 {1} · 阵亡 {2}", clock(delays.unscathed), clock(delays.outOfAmmo), clock(delays.destroyed)));
+  lines.push(tr("自动记录：返场按离场时的血量和打空弹药算（上限），被击落按阵亡算"));
   return lines.join("\n");
 }

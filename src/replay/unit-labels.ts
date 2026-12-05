@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Vector3 } from "three";
 import type { ReplayStage } from "./stage";
 import { radarStatusAt, supplyLabelAt, type ReplayScene, type SceneSupply, type SceneUnit } from "./scene";
@@ -286,8 +287,8 @@ export class UnitLabels {
     }
     title(unit.name, -44, "#fff");
     if (selected) {
-      const hp = state.health == null ? "血量未知" : `${Math.round(state.health * 10) / 10}/${state.maxHealth ?? "?"} HP`;
-      const stress = level !== null ? ` · ${stressNames[level]}` : state.stressImmune ? " · 不受压制" : "";
+      const hp = state.health == null ? t("血量未知") : `${Math.round(state.health * 10) / 10}/${state.maxHealth ?? "?"} HP`;
+      const stress = level !== null ? ` · ${t(stressNames[level])}` : state.stressImmune ? " · " + t("不受压制") : "";
       title(hp + stress, -58, level ? stressColors[level] : "#dce8ec");
     }
     ctx.restore();

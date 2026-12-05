@@ -1,3 +1,4 @@
+import { tr } from "../i18n/vue";
 // 个人外观调整：在所选皮肤之上叠加颜色、字号与间距变量（ADR-0014）。
 // 设置存在 ui.skin 里，只接受这里列出的变量，不接受任意 CSS。这个文件只引用 skins.ts，
 // tests/appearance.test.mjs 直接读取它。
@@ -10,11 +11,11 @@ import { defaultSkin, normalizeSkin, skins, type SkinId } from "./skins";
  * 第一个变量是设置页显示的颜色；作文字时检查对比度的颜色是 text，没有时同第一个变量。
  */
 export const colorSlots = [
-  { key: "accent", name: "强调色", vars: ["--bax-accent", "--bax-accent-text"], text: "--bax-accent-text", usage: "选中项、主按钮、链接与滑块" },
-  { key: "friend", name: "本方 / Alpha", vars: ["--bax-friend", "--bax-alpha", "--bax-replay-friend", "--bax-replay-alpha"], usage: "名单、战报与图表里的本方" },
-  { key: "foe", name: "对方 / Bravo", vars: ["--bax-foe", "--bax-bravo", "--bax-replay-foe", "--bax-replay-bravo"], usage: "名单、战报与图表里的对方" },
-  { key: "good", name: "胜利", vars: ["--bax-good"], usage: "胜利标签、加分与成功提示" },
-  { key: "bad", name: "失败", vars: ["--bax-bad"], usage: "失败标签、减分与错误提示" },
+  { key: "accent", get name() { return tr("强调色"); }, vars: ["--bax-accent", "--bax-accent-text"], text: "--bax-accent-text", get usage() { return tr("选中项、主按钮、链接与滑块"); } },
+  { key: "friend", get name() { return tr("本方 / Alpha"); }, vars: ["--bax-friend", "--bax-alpha", "--bax-replay-friend", "--bax-replay-alpha"], get usage() { return tr("名单、战报与图表里的本方"); } },
+  { key: "foe", get name() { return tr("对方 / Bravo"); }, vars: ["--bax-foe", "--bax-bravo", "--bax-replay-foe", "--bax-replay-bravo"], get usage() { return tr("名单、战报与图表里的对方"); } },
+  { key: "good", get name() { return tr("胜利"); }, vars: ["--bax-good"], get usage() { return tr("胜利标签、加分与成功提示"); } },
+  { key: "bad", get name() { return tr("失败"); }, vars: ["--bax-bad"], get usage() { return tr("失败标签、减分与错误提示"); } },
 ] as const;
 
 export type ColorKey = (typeof colorSlots)[number]["key"];
@@ -22,9 +23,9 @@ export type ColorOverrides = Partial<Record<ColorKey, string>>;
 
 /** 间距档位：主窗口的面板内边距、面板之间与列表行的空白按系数缩放，控件本身大小不变。 */
 export const densities = [
-  { id: "compact", name: "紧凑", factor: 0.75 },
-  { id: "standard", name: "标准", factor: 1 },
-  { id: "comfortable", name: "宽松", factor: 1.25 },
+  { id: "compact", get name() { return tr("紧凑"); }, factor: 0.75 },
+  { id: "standard", get name() { return tr("标准"); }, factor: 1 },
+  { id: "comfortable", get name() { return tr("宽松"); }, factor: 1.25 },
 ] as const;
 
 export type Density = (typeof densities)[number]["id"];

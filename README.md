@@ -4,6 +4,8 @@
 
 **当前版本 0.5.3。** 包含对局悬浮窗、主窗口、托盘、计时提醒、玩家档案和战后分析。从 [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest) 下载 Windows x64 安装包或便携版。
 
+在「设置」的「语言」中可切换简体中文和 English。首次使用跟随系统语言，之后记住本机选择。主窗口、悬浮窗和回放一起切换。
+
 ## 功能
 
 已经实现：

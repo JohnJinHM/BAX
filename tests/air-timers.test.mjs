@@ -1,11 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-const source = await readFile(new URL('../src/shared/air-timers.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+import { loadTs } from './load-ts.mjs';
 const { READY_LINGER_MS, chipState, clock, delayTitle, justReady, shortPlane } =
-  await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  loadTs('../src/shared/air-timers.ts');
 
 // F-15E 默认挂载：无损 1:00，打空 9:28，阵亡 23:41。
 const delays = { unscathed: 60, outOfAmmo: 568, destroyed: 1421 };

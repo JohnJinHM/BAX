@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import type { MatchAnalysis } from "../shared/bindings/MatchAnalysis";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
@@ -39,7 +40,7 @@ const team = ref("");
 const selectedPlayers = ref<(string | number)[]>([]);
 const selectedKinds = ref<(string | number)[]>(Object.keys(unitClassNames));
 const playerOptions = computed(() => props.players.filter(p => !team.value || p.team === team.value)
-  .map(p => ({ value: p.id, label: playerName(p.id), color:props.playerColor(p.id), group: p.team ? props.teamLabel(p.team) : "队伍未知" })));
+  .map(p => ({ value: p.id, label: playerName(p.id), color:props.playerColor(p.id), group: p.team ? props.teamLabel(p.team) : tr("队伍未知") })));
 const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ value, label }));
 const query = ref("");
 const includeRefunded = ref(true);
@@ -242,20 +243,20 @@ function escapeSelection(event: KeyboardEvent) {
   event.stopPropagation();
 }
 function endLabel(s: Entry) {
-  if (s.refunded) return "回收";
-  if (s.deathSecs != null) return "阵亡";
-  return props.analysis.durationSecs != null ? "比赛结束" : "记录结束";
+  if (s.refunded) return tr("回收");
+  if (s.deathSecs != null) return tr("阵亡");
+  return props.analysis.durationSecs != null ? tr("比赛结束") : tr("记录结束");
 }
 
 function displayName(s: Entry) {
-  return s.unitName === `单位 #${s.unitId}` ? "未知单位" : s.unitName;
+  return s.unitName === `单位 #${s.unitId}` ? tr("未知单位") : s.unitName;
 }
 
 function title(units: Entry[]) {
   return units.map(s => {
-    const points = `${s.cost}分`;
+    const points = tr("{0}分", s.cost);
     const at = unitEnd(s);
-    const range = at == null ? `${time(s.spawnSecs)} 出兵 · 回收时间未知` : `${time(s.spawnSecs)}–${time(at)} ${endLabel(s)}`;
+    const range = at == null ? tr("{0} 出兵 · 回收时间未知", time(s.spawnSecs)) : `${time(s.spawnSecs)}–${time(at)} ${endLabel(s)}`;
     return `${displayName(s)} · ${range} · ${points}`;
   }).join("\n");
 }
@@ -305,33 +306,33 @@ watch(mode, async next => {
 </script>
 
 <template>
-  <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" aria-label="单位分析">
+  <section ref="explorer" class="explorer" :class="{ compact:mode === 'players' }" :aria-label="tr('单位分析')">
     <div ref="controls" class="explorer-controls">
-    <div class="heading"><h3>单位分析</h3><span v-if="mode === 'scatter'" class="muted">全场 · {{ count(scatter.eligible) }} 次出兵</span><span v-else-if="mode !== 'field'" class="muted">{{ count(scoped.length) }} 次 · {{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></div>
-    <div class="modes" role="group" aria-label="分析视图">
+    <div class="heading"><h3>{{ tr("单位分析") }}</h3><span v-if="mode === 'scatter'" class="muted">{{ tr("全场 · {0} 次出兵", count(scatter.eligible)) }}</span><span v-else-if="mode !== 'field'" class="muted">{{ tr("{0} 次 · {1}–{2}", count(scoped.length), time(scopeStart), time(scopeEnd)) }}</span></div>
+    <div class="modes" role="group" :aria-label="tr('分析视图')">
       <button v-for="item in ([['scatter', '价值与摧毁'], ['field', '在场单位'], ['life', '存续时间'], ['players', '出兵批次'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
     </div>
     <div class="filters">
-      <label>队伍<select v-model="team" class="dropdown-trigger"><option value="">双方队伍</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
-      <CheckFilter v-model="selectedPlayers" label="玩家" :options="playerOptions" allow-solo />
-      <CheckFilter v-model="selectedKinds" label="兵种" :options="kindOptions" />
-      <label class="search">单位<input v-model="query" type="search" placeholder="搜索单位名称" /></label>
-      <label class="check"><input v-model="includeRefunded" type="checkbox" />包含回收</label>
-      <button @click="resetFilters">重置筛选</button>
+      <label>{{ tr("队伍") }}<select v-model="team" class="dropdown-trigger"><option value="">{{ tr("双方队伍") }}</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
+      <CheckFilter v-model="selectedPlayers" :label="tr('玩家')" :options="playerOptions" allow-solo />
+      <CheckFilter v-model="selectedKinds" :label="tr('兵种')" :options="kindOptions" />
+      <label class="search">{{ tr("单位") }}<input v-model="query" type="search" :placeholder="tr('搜索单位名称')" /></label>
+      <label class="check"><input v-model="includeRefunded" type="checkbox" />{{ tr("包含回收") }}</label>
+      <button @click="resetFilters">{{ tr("重置筛选") }}</button>
     </div>
 
       <div v-if="mode !== 'scatter'" class="toolbar">
-        <span v-if="mode === 'field'" class="muted">统计时刻</span>
+        <span v-if="mode === 'field'" class="muted">{{ tr("统计时刻") }}</span>
         <button v-if="mode === 'life' || mode === 'players'" type="button" :disabled="!rows.length"
-          @click="toggleVisiblePlayers">{{ allExpanded ? "收起全部" : "展开全部" }}</button>
-        <button v-if="mode !== 'field' && !fullRange" type="button" @click="setRange(0, fullEnd)">全局</button>
-        <div v-if="mode === 'tree'" class="grouping" role="group" aria-label="出兵分布归类">
-          <span>归类</span>
-          <button type="button" :aria-pressed="grouping === 'team'" @click="grouping = 'team'">按队伍</button>
-          <button type="button" :aria-pressed="grouping === 'class'" @click="grouping = 'class'">按单位类型</button>
+          @click="toggleVisiblePlayers">{{ allExpanded ? tr("收起全部") : tr("展开全部") }}</button>
+        <button v-if="mode !== 'field' && !fullRange" type="button" @click="setRange(0, fullEnd)">{{ tr("全局") }}</button>
+        <div v-if="mode === 'tree'" class="grouping" role="group" :aria-label="tr('出兵分布归类')">
+          <span>{{ tr("归类") }}</span>
+          <button type="button" :aria-pressed="grouping === 'team'" @click="grouping = 'team'">{{ tr("按队伍") }}</button>
+          <button type="button" :aria-pressed="grouping === 'class'" @click="grouping = 'class'">{{ tr("按单位类型") }}</button>
         </div>
-        <label v-if="mode === 'players'">批次<select v-model.number="batch"><option :value="0">自动密度</option><option :value="5">5 秒</option><option :value="15">15 秒</option><option :value="30">30 秒</option></select></label>
-        <label v-if="mode === 'life'" class="life-scale">纵向缩放 <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
+        <label v-if="mode === 'players'">{{ tr("批次") }}<select v-model.number="batch"><option :value="0">{{ tr("自动密度") }}</option><option :value="5">{{ tr("5 秒") }}</option><option :value="15">{{ tr("15 秒") }}</option><option :value="30">{{ tr("30 秒") }}</option></select></label>
+        <label v-if="mode === 'life'" class="life-scale">{{ tr("纵向缩放") }} <input v-model.number="lifeScale" type="range" min="10" max="100" step="10" />
           <output>{{ lifeScale }}%</output></label>
       </div>
       <div v-if="mode !== 'scatter'" class="time-strip">
@@ -346,21 +347,21 @@ watch(mode, async next => {
       <DeploymentTreemap v-if="mode === 'tree'" :grouping="grouping" :players="scopedPlayers" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" />
     </KeepAlive>
     <template v-if="mode === 'field'">
-      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" metric="在场价值" label="各玩家在场单位" />
-      <p class="muted">按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。</p>
+      <PlayerClassBars :rows="fieldRows" :teams="teams" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" :metric="tr('在场价值')" :label="tr('各玩家在场单位')" />
+      <p class="muted">{{ tr("按原出兵玩家归属，已知阵亡或回收的单位在离场时刻移出。") }}</p>
     </template>
     <template v-if="mode === 'life' || mode === 'players'">
     <div ref="plot" class="plot" :style="{ maxHeight: `${plotHeight}px` }" @scroll="moveSelection()">
       <SortieTimeRuler v-if="!fullRange" class="plot-ruler" :start="start" :end="end" />
-        <div :key="mode" ref="selectionSurface" class="plot-content" :class="{ selecting: box }" :tabindex="mode === 'life' ? 0 : undefined" :aria-label="mode === 'life' ? '存续时间单位选择' : undefined" @pointerdown="beginSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="closeSelection(true)" @lostpointercapture="closeSelection(true)" @keydown="escapeSelection">
+        <div :key="mode" ref="selectionSurface" class="plot-content" :class="{ selecting: box }" :tabindex="mode === 'life' ? 0 : undefined" :aria-label="mode === 'life' ? tr('存续时间单位选择') : undefined" @pointerdown="beginSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="closeSelection(true)" @lostpointercapture="closeSelection(true)" @keydown="escapeSelection">
         <div v-for="row in rows" :key="row.player.id" class="timeline-row">
           <div class="player-heading">
             <button type="button" class="player-toggle" :aria-expanded="row.expanded" :aria-controls="`${laneId}-${row.player.id}`" @click="togglePlayer(row.player.id)">
               <span class="chevron" aria-hidden="true"></span>
               <span class="player-name" :style="{ borderInlineStartColor: playerColor(row.player.id) }">{{ playerName(row.player.id) }}</span>
-              <small>{{ count(row.count) }} {{ mode === 'life' ? '条记录' : '次出兵' }}</small>
+              <small>{{ count(row.count) }} {{ mode === 'life' ? tr("条记录") : tr("次出兵") }}</small>
             </button>
-            <button v-if="row.expanded" class="only-player text-button" @click="selectedPlayers = [row.player.id]">只看此玩家</button>
+            <button v-if="row.expanded" class="only-player text-button" @click="selectedPlayers = [row.player.id]">{{ tr("只看此玩家") }}</button>
           </div>
           <div v-show="row.expanded" :id="`${laneId}-${row.player.id}`" class="lane" :style="{ height: `${row.height}px` }">
             <i v-for="n in 5" :key="n" class="gridline" :style="{ left: `${(n - 1) * 25}%` }" />
@@ -383,27 +384,27 @@ watch(mode, async next => {
             </button>
           </div>
         </div>
-      <p v-if="!filtered.length" class="empty">没有符合筛选的出兵记录。<button @click="resetFilters">清除筛选</button></p>
-      <p v-else-if="!scoped.length && mode !== 'life'" class="empty">所选时间范围内没有出兵。</p>
+      <p v-if="!filtered.length" class="empty">{{ tr("没有符合筛选的出兵记录。") }}<button @click="resetFilters">{{ tr("清除筛选") }}</button></p>
+      <p v-else-if="!scoped.length && mode !== 'life'" class="empty">{{ tr("所选时间范围内没有出兵。") }}</p>
         <div v-if="box" class="selection-box" :style="{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` }" aria-hidden="true" />
         </div>
     </div>
-    <div class="resize-handle" role="separator" tabindex="0" aria-label="调整出兵时间线最大高度" aria-orientation="horizontal" :aria-valuenow="plotHeight" :aria-valuemin="240" :aria-valuemax="2400" @pointerdown="resizeBegin" @pointermove="resizeMove" @pointerup="resizeEnd" @pointercancel="resizeEnd" @lostpointercapture="resizeEnd" @keydown="resizeKey"><span /></div>
-    <p v-if="resizeError" class="error">高度保存失败：{{ resizeError }}</p>
-    <div class="symbol-legend" aria-label="图标说明">
-      <span><ReturnBadge />已回收</span>
+    <div class="resize-handle" role="separator" tabindex="0" :aria-label="tr('调整出兵时间线最大高度')" aria-orientation="horizontal" :aria-valuenow="plotHeight" :aria-valuemin="240" :aria-valuemax="2400" @pointerdown="resizeBegin" @pointermove="resizeMove" @pointerup="resizeEnd" @pointercancel="resizeEnd" @lostpointercapture="resizeEnd" @keydown="resizeKey"><span /></div>
+    <p v-if="resizeError" class="error">{{ tr("高度保存失败：{0}", resizeError) }}</p>
+    <div class="symbol-legend" :aria-label="tr('图标说明')">
+      <span><ReturnBadge />{{ tr("已回收") }}</span>
     </div>
 
     <div class="analysis-bottom">
-      <section class="interval" aria-label="区间投入统计">
-        <h4>区间投入 <span class="muted">{{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></h4>
-        <p class="muted">按当前筛选和出兵时间统计，回收计次数、净价值记 0。</p>
-        <div class="comparison"><div v-for="s in summaries" :key="s.team"><strong :style="{ color: teamColor(s.team) }">{{ teamLabel(s.team) }}</strong><p><b>{{ count(s.entries.length) }}</b> 次 <span class="muted">/</span> <b>{{ count(s.value) }} 分</b> 净投入价值</p><div v-for="c in s.classes" :key="c.label" class="stat-line"><span>{{ c.label }}</span><span>{{ c.count }} 次 · {{ s.value ? Math.round(c.value / s.value * 100) : 0 }}%</span></div></div></div>
-        <details><summary>各玩家投入</summary><div v-for="p in visiblePlayers" :key="p.id" class="stat-line"><button class="text-button" @click="selectedPlayers = [p.id]">{{ playerName(p.id) }}</button><span>{{ scoped.filter((s) => s.player === p.id).length }} 次 · {{ count(netValue(scoped.filter((s) => s.player === p.id))) }} 分</span></div></details>
+      <section class="interval" :aria-label="tr('区间投入统计')">
+        <h4>{{ tr("区间投入") }} <span class="muted">{{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></h4>
+        <p class="muted">{{ tr("按当前筛选和出兵时间统计，回收计次数、净价值记 0。") }}</p>
+        <div class="comparison"><div v-for="s in summaries" :key="s.team"><strong :style="{ color: teamColor(s.team) }">{{ teamLabel(s.team) }}</strong><p><b>{{ count(s.entries.length) }}</b> {{ tr("次") }} <span class="muted">/</span> <b>{{ tr("{0} 分", count(s.value)) }}</b> {{ tr("净投入价值") }}</p><div v-for="c in s.classes" :key="c.label" class="stat-line"><span>{{ c.label }}</span><span>{{ tr("{0} 次 · {1}%", c.count, s.value ? Math.round(c.value / s.value * 100) : 0) }}</span></div></div></div>
+        <details><summary>{{ tr("各玩家投入") }}</summary><div v-for="p in visiblePlayers" :key="p.id" class="stat-line"><button class="text-button" @click="selectedPlayers = [p.id]">{{ playerName(p.id) }}</button><span>{{ tr("{0} 次 · {1} 分", scoped.filter((s) => s.player === p.id).length, count(netValue(scoped.filter((s) => s.player === p.id)))) }}</span></div></details>
       </section>
-      <section class="detail" aria-label="选中单位详情" aria-live="polite">
-        <div class="heading"><h4>单位详情 <span v-if="detail.length" class="muted">{{ detail.length }} 次出兵</span></h4><button v-if="detail.length" @click="selected = []">取消选择</button></div>
-        <p v-if="!detail.length" class="muted">点击时间线上的单位，详情固定在这里。</p>
+      <section class="detail" :aria-label="tr('选中单位详情')" aria-live="polite">
+        <div class="heading"><h4>{{ tr("单位详情") }} <span v-if="detail.length" class="muted">{{ tr("{0} 次出兵", detail.length) }}</span></h4><button v-if="detail.length" @click="selected = []">{{ tr("取消选择") }}</button></div>
+        <p v-if="!detail.length" class="muted">{{ tr("点击时间线上的单位，详情固定在这里。") }}</p>
         <div v-else class="detail-list">
           <article v-for="s in detail" :key="s.key">
             <div class="unit-title">
@@ -413,9 +414,9 @@ watch(mode, async next => {
               <span class="muted">{{ unitClassNames[s.class] }}</span>
               <ReturnBadge v-if="s.refunded" />
             </div>
-            <p><span v-if="owners.get(s.player)?.name">{{ owners.get(s.player)?.name }} · </span>{{ s.cost }}分 · 阵亡 CD {{ s.loadout?.deathCooldownSecs != null ? time(s.loadout.deathCooldownSecs) : '未知' }}</p>
-            <p class="sortie-times">出兵 {{ time(s.spawnSecs) }} · <template v-if="s.endsAt != null">{{ endLabel(s) }} {{ time(s.endsAt) }} · 存续 {{ time(s.endsAt - s.spawnSecs) }}</template><template v-else>回收时间未知</template></p>
-            <p>击毁 {{ s.kills }}<span v-if="s.airdropped"> · 空投</span><span v-if="s.transferredTo != null"> · 转交给 {{ owners.get(s.transferredTo)?.name ?? '队友' }}</span></p>
+            <p><span v-if="owners.get(s.player)?.name">{{ owners.get(s.player)?.name }} · </span>{{ tr("{0}分 · 阵亡 CD {1}", s.cost, s.loadout?.deathCooldownSecs != null ? time(s.loadout.deathCooldownSecs) : tr("未知")) }}</p>
+            <p class="sortie-times">{{ tr("出兵 {0} ·", time(s.spawnSecs)) }} <template v-if="s.endsAt != null">{{ tr("{0} {1} · 存续 {2}", endLabel(s), time(s.endsAt), time(s.endsAt - s.spawnSecs)) }}</template><template v-else>{{ tr("回收时间未知") }}</template></p>
+            <p>{{ tr("击毁 {0}", s.kills) }}<span v-if="s.airdropped"> {{ tr("· 空投") }}</span><span v-if="s.transferredTo != null"> {{ tr("· 转交给 {0}", owners.get(s.transferredTo)?.name ?? tr("队友")) }}</span></p>
           </article>
         </div>
       </section>

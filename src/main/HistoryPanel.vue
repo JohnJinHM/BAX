@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
@@ -71,7 +72,7 @@ const selectedRow = computed(() => rows.value.find((r) => r.matchId === selected
 const pending = computed(() => snapshot.value?.archive.pending ?? 0);
 
 function date(at: number): string {
-  return new Date(at).toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return new Date(at).toLocaleString(locale.value, { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 // 列表行右侧的状态只放四个字以内，保持每行等高；需要更完整的说明时放进 title
@@ -80,38 +81,38 @@ function hasReplay(row: HistoryRow): boolean {
 }
 
 function reportText(row: HistoryRow): string {
-  if (hasReplay(row)) return "有回放";
+  if (hasReplay(row)) return tr("有回放");
   switch (row.report.state) {
     case "cancelled":
-      return "取消";
+      return tr("取消");
     case "ready":
-      return "有战报";
+      return tr("有战报");
     case "pending":
-      return "等战报";
+      return tr("等战报");
     case "gaveUp":
-      return "没有战报";
+      return tr("没有战报");
     case "none":
       return row.phase === "ended" ? "" : phaseNames[row.phase];
   }
 }
 
 function reportTitle(row: HistoryRow): string | undefined {
-  return row.report.state === "cancelled" ? "准备阶段取消，不获取战报" : undefined;
+  return row.report.state === "cancelled" ? tr("准备阶段取消，不获取战报") : undefined;
 }
 </script>
 
 <template>
   <div class="layout">
     <section class="card list">
-      <label class="history-search">查询过往对局
-        <input v-model="query" type="search" placeholder="地图、玩家名、玩家或对局 ID" />
+      <label class="history-search">{{ tr("查询过往对局") }}
+        <input v-model="query" type="search" :placeholder="tr('地图、玩家名、玩家或对局 ID')" />
       </label>
-      <button v-if="historyPlayer" class="scope" :aria-label="`取消玩家筛选：${historyPlayer.name}`" @click="clearHistoryPlayer">{{ historyPlayer.name }} ×</button>
+      <button v-if="historyPlayer" class="scope" :aria-label="tr('取消玩家筛选：{0}', historyPlayer.name)" @click="clearHistoryPlayer">{{ historyPlayer.name }} ×</button>
       <div class="row">
-        <span v-if="pending" class="hint">{{ pending }} 场在等战报</span>
+        <span v-if="pending" class="hint">{{ tr("{0} 场在等战报", pending) }}</span>
       </div>
       <p v-if="failure" class="error">{{ failure }}</p>
-      <ul aria-label="比赛记录">
+      <ul :aria-label="tr('比赛记录')">
         <li v-for="row in rows" :key="row.matchId">
           <button type="button" class="match-entry" :aria-current="row.matchId === selectedMatch ? 'true' : undefined"
             @click="selectMatch(row.matchId)">
@@ -120,13 +121,13 @@ function reportTitle(row: HistoryRow): string | undefined {
               <MatchTag v-else-if="row.report.state === 'cancelled'" kind="cancelled" />
               <MatchTag v-else-if="row.won != null" :kind="row.won ? 'win' : 'loss'" />
               <MatchTag v-if="row.isDraw && row.report.state === 'ready'" kind="draw" />
-              <span class="map">{{ row.map ?? "地图未知" }}</span>
+              <span class="map">{{ row.map ?? tr("地图未知") }}</span>
               <span class="when num">{{ date(row.at) }}</span>
             </span>
             <span class="row-sub hint">
               <span class="num">ID {{ row.matchId }}</span>
               <span v-if="row.durationMs != null" class="num">{{ mmss(row.durationMs) }}</span>
-              <span>{{ row.players }} 人</span>
+              <span>{{ tr("{0} 人", row.players) }}</span>
               <span v-replay-status="row.report.state === 'cancelled' ? null : row.matchId"
                 class="state" :class="hasReplay(row) ? 'ready' : row.report.state"
                 :title="reportTitle(row)">{{ reportText(row) }}</span>
@@ -134,15 +135,15 @@ function reportTitle(row: HistoryRow): string | undefined {
           </button>
         </li>
       </ul>
-      <button v-if="rows.length && !exhausted" class="more" :disabled="loading" @click="load(true)">更多</button>
-      <p v-if="loading" class="hint" role="status">正在查询…</p>
-      <p v-else-if="!rows.length && !failure && (query.trim() || historyPlayer)" class="hint" role="status">没有找到符合条件的对局。</p>
-      <p v-else-if="!rows.length && !failure" class="hint">还没有比赛记录。展开「日志」可导入历史比赛。</p>
+      <button v-if="rows.length && !exhausted" class="more" :disabled="loading" @click="load(true)">{{ tr("更多") }}</button>
+      <p v-if="loading" class="hint" role="status">{{ tr("正在查询…") }}</p>
+      <p v-else-if="!rows.length && !failure && (query.trim() || historyPlayer)" class="hint" role="status">{{ tr("没有找到符合条件的对局。") }}</p>
+      <p v-else-if="!rows.length && !failure" class="hint">{{ tr("还没有比赛记录。展开「日志」可导入历史比赛。") }}</p>
     </section>
     <ReportView v-if="selectedMatch != null" :id="selectedMatch" :row="selectedRow" @requested="load()" />
     <section v-else class="card empty">
-      <div class="row"><h2>战报</h2><HistoryLogToolbar :match-id="null" /></div>
-      <p class="hint">从左边选一场比赛。</p>
+      <div class="row"><h2>{{ tr("战报") }}</h2><HistoryLogToolbar :match-id="null" /></div>
+      <p class="hint">{{ tr("从左边选一场比赛。") }}</p>
     </section>
   </div>
 </template>

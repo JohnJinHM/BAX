@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-const source = await readFile(new URL('../src/shared/match-presentation.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-const { logStatus, matchSpecs, showOverlaySpecs, rosterSummary, waitingSummary } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+import { loadTs } from './load-ts.mjs';
+const { logStatus, matchSpecs, showOverlaySpecs, rosterSummary, waitingSummary } = loadTs('../src/shared/match-presentation.ts');
 
 test('log discovery distinguishes retrying, reading an empty folder and waiting for a match', () => {
   const log = { searching: false, dir: null, ready: false, error: null, file: null };

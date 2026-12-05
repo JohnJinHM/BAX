@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed, ref } from "vue";
 import type { SupplyPlayer } from "../shared/bindings/SupplyPlayer";
 import type { UnitClass } from "../shared/bindings/UnitClass";
@@ -20,7 +21,7 @@ const sides = computed(() => props.teams.map(team => {
   const players = props.players.filter(p => p.team === team);
   return {team, players, label:props.teamLabel(team), color:props.teamColor(team), total:players.reduce((n,p) => n+p.consumed,0)};
 }));
-const percentage = (v: number, total: number) => total ? (v / total * 100).toLocaleString("zh-CN", {maximumFractionDigits:1}) + "%" : "0%";
+const percentage = (v: number, total: number) => total ? (v / total * 100).toLocaleString(locale.value, {maximumFractionDigits:1}) + "%" : "0%";
 const groups = computed<TreeGroup[]>(() => {
   const focus = selectedClass.value;
   const visible = sides.value.filter(s => !selectedTeam.value || s.team === selectedTeam.value);
@@ -46,7 +47,7 @@ const consumptionRows = computed<ClassBarRow[]>(() => sides.value.flatMap(side =
     const models = p.models.map(m => ({ id:m.id, name:m.name, kind:m.class, value:m.points }));
     const attributed = models.reduce((sum, m) => sum + m.value, 0);
     return { id:p.id, name:p.name, team:p.team, models,
-      note: attributed > p.consumed ? "单位明细合计 " + count(attributed) + " kg，战报总量 " + count(p.consumed) + " kg" : undefined };
+      note: attributed > p.consumed ? tr("单位明细合计 ") + count(attributed) + tr(" kg，战报总量 ") + count(p.consumed) + " kg" : undefined };
   })));
 const maxExchange = computed(() => Math.max(0,...props.players.flatMap(p => [p.fromAllies,p.byAllies])));
 const discrepancy = computed(() => props.players.some(p => p.models.reduce((n,m) => n+m.points,0) > p.consumed));
@@ -54,7 +55,7 @@ const owner = computed(() => props.players.find(p => p.team === selectedTeam.val
 const model = computed(() => owner.value?.models.find(m => m.class === selectedClass.value && modelKey(m.id,m.name) === unitKey.value));
 const side = computed(() => sides.value.find(s => s.team === selectedTeam.value));
 const path = computed(() => {
-  const parts = ["全场"];
+  const parts = [tr("全场")];
   if (side.value) parts.push(side.value.label);
   if (selectedClass.value) parts.push(unitClassNames[selectedClass.value]);
   if (owner.value) parts.push(owner.value.name);
@@ -65,9 +66,9 @@ const extra = computed(() => {
   if (!model.value || !owner.value || !side.value) return [];
   const m = model.value;
   return [
-    ...(!m.activity ? [{label:"补给消耗",value:count(m.points)+" kg"}] : []),
-    {label:"占本队消耗",value:percentage(m.points,side.value.total)},
-    {label:"占该玩家消耗",value:percentage(m.points,owner.value.consumed)},
+    ...(!m.activity ? [{label:tr("补给消耗"),value:count(m.points)+" kg"}] : []),
+    {label:tr("占本队消耗"),value:percentage(m.points,side.value.total)},
+    {label:tr("占该玩家消耗"),value:percentage(m.points,owner.value.consumed)},
   ];
 });
 function drill(group:string, key:string) {
@@ -87,32 +88,32 @@ function navigate(depth:number) {
 }
 </script>
 <template>
-  <section class="supply" aria-label="补给分析">
-    <h3>补给分析</h3>
-    <div class="tabs" role="group" aria-label="补给视图">
-      <button :aria-pressed="mode === 'tree'" @click="mode = 'tree'">补给消耗</button>
-      <button :aria-pressed="mode === 'players'" @click="mode = 'players'">玩家对比</button>
-      <button :aria-pressed="mode === 'exchange'" @click="mode = 'exchange'">队友补给往来</button>
+  <section class="supply" :aria-label="tr('补给分析')">
+    <h3>{{ tr("补给分析") }}</h3>
+    <div class="tabs" role="group" :aria-label="tr('补给视图')">
+      <button :aria-pressed="mode === 'tree'" @click="mode = 'tree'">{{ tr("补给消耗") }}</button>
+      <button :aria-pressed="mode === 'players'" @click="mode = 'players'">{{ tr("玩家对比") }}</button>
+      <button :aria-pressed="mode === 'exchange'" @click="mode = 'exchange'">{{ tr("队友补给往来") }}</button>
     </div>
     <div v-show="mode === 'tree'">
-      <div class="totals"><div><span>全场消耗</span><b>{{ count(total) }} <small>kg</small></b></div>
+      <div class="totals"><div><span>{{ tr("全场消耗") }}</span><b>{{ count(total) }} <small>kg</small></b></div>
         <div v-for="s in sides" :key="s.team"><span>{{ s.label }}</span><b>{{ count(s.total) }} <small>kg</small></b></div>
       </div>
-      <AnalysisTreemap :groups="groups" unit="kg" label="补给消耗矩形树图" :path="path" :team-view="!selectedClass"
+      <AnalysisTreemap :groups="groups" unit="kg" :label="tr('补给消耗矩形树图')" :path="path" :team-view="!selectedClass"
         :view-key="JSON.stringify([selectedTeam,selectedClass,ownerId,unitKey])" :detail="!!model" @choose="drill" @navigate="navigate">
         <template #total><template v-if="model">{{ count(model.points) }} kg</template></template>
         <template #detail><TreemapUnitDetail v-if="owner && model && side" :name="model.name" :color="playerColor(owner.id)"
           :icon="model.id == null ? undefined : {id:model.id,name:model.name,kind:model.class,thumbnail:model.thumbnail}"
           :activity="model.activity" :extra="extra"
-          :scope="owner.name+' · '+(model.activity ? '仅统计消耗过补给的实例，归于最终持有者' : '战报总量与已归类单位消耗的差额')" /></template>
+          :scope="owner.name+' · '+(model.activity ? tr('仅统计消耗过补给的实例，归于最终持有者') : tr('战报总量与已归类单位消耗的差额'))" /></template>
       </AnalysisTreemap>
-      <p v-if="discrepancy">部分单位明细超过战报的玩家总量，顶部总量取自玩家记录。</p>
-      <p v-if="!model">{{ selectedClass ? "按消耗补给的玩家和型号分组。选择型号查看消耗明细。" : "百分比为本队占比。选择兵种查看各玩家和型号的消耗。" }}</p>
+      <p v-if="discrepancy">{{ tr("部分单位明细超过战报的玩家总量，顶部总量取自玩家记录。") }}</p>
+      <p v-if="!model">{{ selectedClass ? tr("按消耗补给的玩家和型号分组。选择型号查看消耗明细。") : tr("百分比为本队占比。选择兵种查看各玩家和型号的消耗。") }}</p>
     </div>
     <PlayerClassBars v-if="mode === 'players'" :rows="consumptionRows" :teams="teams"
-      :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" unit="kg" metric="补给消耗" label="玩家全场补给消耗对比" />
+      :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" unit="kg" :metric="tr('补给消耗')" :label="tr('玩家全场补给消耗对比')" />
     <template v-if="mode === 'exchange'">
-      <div class="bar-head"><span>玩家</span><span>← 使用队友补给</span><span>队友使用其补给 →</span></div>
+      <div class="bar-head"><span>{{ tr("玩家") }}</span><span>{{ tr("← 使用队友补给") }}</span><span>{{ tr("队友使用其补给 →") }}</span></div>
       <div v-for="s in sides" :key="s.team" class="exchange"><h4>{{ s.label }}</h4>
         <div v-for="p in s.players" :key="p.id" class="bar-row" :style="{'--team':playerColor(p.id)}">
           <span class="player">{{ p.name }}</span>
@@ -120,7 +121,7 @@ function navigate(depth:number) {
           <span class="half right"><i :style="{width:(p.byAllies/(maxExchange || 1)*100)+'%'}" /><b>{{ count(p.byAllies) }} kg</b></span>
         </div>
       </div>
-      <p>每侧刻度为 0–{{ count(maxExchange) }} kg，两侧共用中央零线。</p>
+      <p>{{ tr("每侧刻度为 0–{0} kg，两侧共用中央零线。", count(maxExchange)) }}</p>
     </template>
   </section>
 </template>

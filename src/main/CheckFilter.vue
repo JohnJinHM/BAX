@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 const props = defineProps<{ label: string; allowSolo?: boolean; options: { value: string | number; label: string; group?: string; color?: string }[] }>();
 const selected = defineModel<(string | number)[]>({ required: true });
@@ -6,8 +7,8 @@ const root = ref<HTMLDetailsElement | null>(null);
 const checkedOptions = computed(() => props.options.filter(option => selected.value.includes(option.value)));
 const summary = computed(() => {
   const count = checkedOptions.value.length;
-  if (!count) return "未选择";
-  if (count === props.options.length) return "全部";
+  if (!count) return tr("未选择");
+  if (count === props.options.length) return tr("全部");
   if (props.allowSolo && count <= 2) return checkedOptions.value.map(option => option.label).join("、");
   return count + "/" + props.options.length;
 });
@@ -29,15 +30,15 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", close));
   <details ref="root" class="check-filter" @keydown="escape">
     <summary class="dropdown-trigger">{{ label }} <span :title="summary">{{ summary }}</span></summary>
     <div class="check-options" :aria-label="label">
-      <div class="actions"><button type="button" @click="setAll(true)">全选</button><button type="button" @click="setAll(false)">清空</button></div>
+      <div class="actions"><button type="button" @click="setAll(true)">{{ tr("全选") }}</button><button type="button" @click="setAll(false)">{{ tr("清空") }}</button></div>
       <template v-for="(option, index) in options" :key="option.value">
         <strong v-if="option.group && option.group !== options[index - 1]?.group" class="group-name">{{ option.group }}</strong>
         <div class="option">
           <label><input v-model="selected" type="checkbox" :value="option.value" /><i v-if="option.color" class="swatch" :style="{background:option.color}" aria-hidden="true" />{{ option.label }}</label>
-          <button v-if="allowSolo" type="button" :aria-label="'只选 '+option.label" @click="selected = [option.value]">只选</button>
+          <button v-if="allowSolo" type="button" :aria-label="tr('只选 ')+option.label" @click="selected = [option.value]">{{ tr("只选") }}</button>
         </div>
       </template>
-      <p v-if="!options.length">没有可选{{ label }}</p>
+      <p v-if="!options.length">{{ tr("没有可选{0}", label) }}</p>
     </div>
   </details>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
 import type { EChartsCoreOption } from "echarts/core";
 import { computed, defineAsyncComponent, ref, shallowRef, useId, watch } from "vue";
@@ -139,8 +140,8 @@ const teamOrder = computed<Team[]>(() => (selfTeam.value === "bravo" ? ["bravo",
 
 function teamLabel(team: Team): string {
   const mine = selfTeam.value;
-  if (props.perspectiveId != null && (mine === "alpha" || mine === "bravo")) return team === mine ? `玩家所在队（${teamNames[team]}）` : `对手（${teamNames[team]}）`;
-  if (mine === "alpha" || mine === "bravo") return team === mine ? `本方（${teamNames[team]}）` : `对方（${teamNames[team]}）`;
+  if (props.perspectiveId != null && (mine === "alpha" || mine === "bravo")) return team === mine ? tr("玩家所在队（{0}）", teamNames[team]) : tr("对手（{0}）", teamNames[team]);
+  if (mine === "alpha" || mine === "bravo") return team === mine ? tr("本方（{0}）", teamNames[team]) : tr("对方（{0}）", teamNames[team]);
   return teamNames[team];
 }
 
@@ -187,12 +188,12 @@ const result = computed(() => {
   const v = view.value;
   const mine = selfTeam.value;
   if (!v?.analysis?.winner || (mine !== "alpha" && mine !== "bravo")) return null;
-  return v.analysis.winner === mine ? "胜" : "负";
+  return v.analysis.winner === mine ? tr("胜") : tr("负");
 });
 
 function date(at: number | null | undefined): string {
   if (at == null) return "–";
-  return new Date(at).toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return new Date(at).toLocaleString(locale.value, { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 function eloDelta(p: PlayerReport): string {
@@ -214,7 +215,7 @@ function cumulativeValues(values: number[]): [number, number][] {
 }
 
 const curveKeys = computed(() => teamOrder.value.flatMap(team =>
-  (["净出兵", "损失"] as const).map(metric => ({name:`${teamNames[team]} ${metric}`, team, loss:metric === "损失"}))));
+  ([tr("净出兵"), tr("损失")] as const).map(metric => ({name:`${teamNames[team]} ${metric}`, team, loss:metric === tr("损失")}))));
 const hiddenCurves = ref<string[]>([]);
 function toggleCurve(key: string) {
   hiddenCurves.value = hiddenCurves.value.includes(key)
@@ -236,8 +237,8 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
     }
     const line = { type:"line", showSymbol:false, color:teamColor(team), emphasis:{focus:"series"} };
     return [
-      { ...line, name:`${teamNames[team]} 净出兵`, data:cumulativeValues(deployed), lineStyle:{width:2} },
-      { ...line, name:`${teamNames[team]} 损失`, data:cumulativeValues(lost), lineStyle:{width:2,type:"dashed"} },
+      { ...line, name:tr("{0} 净出兵", teamNames[team]), data:cumulativeValues(deployed), lineStyle:{width:2} },
+      { ...line, name:tr("{0} 损失", teamNames[team]), data:cumulativeValues(lost), lineStyle:{width:2,type:"dashed"} },
     ];
   });
   return {
@@ -249,12 +250,12 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
       axisPointer: { type: "line", lineStyle: { color: colors.value.faint } },
       formatter: (items: { seriesName: string; value: [number, number]; color: string }[]) => {
         if (!items.length) return "";
-        const head = `开局后第 ${items[0].value[0]} 分钟末`;
+        const head = tr("开局后第 {0} 分钟末", items[0].value[0]);
         const rows = items.map((i) => `<span style="color:${i.color}">■</span> ${escapeChartText(i.seriesName)}　${count(i.value[1])}`);
         return [head, ...rows].join("<br>");
       },
     },
-    xAxis: { type: "value", min: 0, max: v.analysis.minutes, minInterval: 1, ...axisCommon.value, splitLine: { show: false }, axisLabel: { ...axisCommon.value.axisLabel, formatter: "{value} 分" } },
+    xAxis: { type: "value", min: 0, max: v.analysis.minutes, minInterval: 1, ...axisCommon.value, splitLine: { show: false }, axisLabel: { ...axisCommon.value.axisLabel, formatter: tr("{value} 分") } },
     yAxis: { type: "value", ...axisCommon.value },
     series: series.filter(line => !hiddenCurves.value.includes(line.name)).map((line, index) => {
       const range = selectedRange.value;
@@ -269,15 +270,15 @@ const curveOption = computed<EChartsCoreOption | null>(() => {
 
 /** 每人的兵种构成。 */
 const compositionMetrics = {
-  value: { name: "出兵价值", hint: "累计每次出兵的单位价格，包含后来回收的单位。" },
-  lossValue: { name: "损失价值", hint: "累计已阵亡且未回收单位的价格，按原出兵玩家归属。" },
-  destructionScore: { name: "摧毁", hint: "按出兵者和兵种累计战报 meta 中击毁敌方单位的价值。" },
-  count: { name: "出兵次数", hint: "每次出兵分别计数，重复返场单独计次。" },
+  value: { get name() { return tr("出兵价值"); }, get hint() { return tr("累计每次出兵的单位价格，包含后来回收的单位。"); } },
+  lossValue: { get name() { return tr("损失价值"); }, get hint() { return tr("累计已阵亡且未回收单位的价格，按原出兵玩家归属。"); } },
+  destructionScore: { get name() { return tr("摧毁"); }, get hint() { return tr("按出兵者和兵种累计战报 meta 中击毁敌方单位的价值。"); } },
+  count: { get name() { return tr("出兵次数"); }, get hint() { return tr("每次出兵分别计数，重复返场单独计次。"); } },
 };
 const compositionMetric = ref<keyof typeof compositionMetrics>("value");
 const priceHint = computed(() => {
   const estimated = view.value?.analysis?.estimatedUnitCount ?? 0;
-  return estimated ? `有 ${count(estimated)} 次出兵缺少实际价格，按目录基础价估算。` : "使用回放或战报记录的逐次出兵价格。";
+  return estimated ? tr("有 {0} 次出兵缺少实际价格，按目录基础价估算。", count(estimated)) : tr("使用回放或战报记录的逐次出兵价格。");
 });
 const compositionOptions = Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name }));
 const compositionRows = computed<ClassBarRow[]>(() => {
@@ -287,7 +288,7 @@ const compositionRows = computed<ClassBarRow[]>(() => {
       const known = p.units.reduce((n, u) => n + u.scoredDeployments.length, 0);
       if (!known) return [];
       return [{ id: p.id, name: name(p), team: p.team,
-        note: known < p.sorties ? `已核对 ${known} / ${p.sorties} 次出兵。` : undefined,
+        note: known < p.sorties ? tr("已核对 {0} / {1} 次出兵。", known, p.sorties) : undefined,
         models: p.units.filter(u => u.scoredDeployments.length).map(u => ({
           id: u.unitId, name: u.unitName, kind: u.class,
           value: u.scoredDeployments.reduce((sum, s) => sum + s.destructionScore, 0),
@@ -302,16 +303,16 @@ const compositionRows = computed<ClassBarRow[]>(() => {
 
 function pendingText(row: HistoryRow | null | undefined): string {
   const r = row?.report;
-  if (!r) return "还没有这场比赛的战报。";
+  if (!r) return tr("还没有这场比赛的战报。");
   switch (r.state) {
     case "cancelled":
-      return "这场比赛在准备阶段取消，不获取战报。";
+      return tr("这场比赛在准备阶段取消，不获取战报。");
     case "pending":
-      return `正在等数据源收录战报：已经试了 ${r.attempts} 次，${date(r.nextAt)} 再试。`;
+      return tr("正在等数据源收录战报：已经试了 {0} 次，{1} 再试。", r.attempts, date(r.nextAt));
     case "gaveUp":
-      return `试了 ${r.attempts} 次都没有取到战报${r.lastError ? `（${r.lastError}）` : ""}，不再自动尝试。`;
+      return tr("试了 {0} 次都没有取到战报{1}，不再自动尝试。", r.attempts, r.lastError ? `（${r.lastError}）` : "");
     default:
-      return "还没有这场比赛的战报。";
+      return tr("还没有这场比赛的战报。");
   }
 }
 </script>
@@ -319,52 +320,51 @@ function pendingText(row: HistoryRow | null | undefined): string {
 <template>
   <section class="card report">
     <div class="row head">
-      <h2>{{ previewMap ?? view?.map ?? row?.map ?? (view?.analysis?.mapId != null ? `地图 #${view.analysis.mapId}` : "战报") }}</h2>
-      <span class="hint num">对局 ID {{ id }}</span>
+      <h2>{{ previewMap ?? view?.map ?? row?.map ?? (view?.analysis?.mapId != null ? tr("地图 #{0}", view.analysis.mapId) : tr("战报")) }}</h2>
+      <span class="hint num">{{ tr("对局 ID {0}", id) }}</span>
       <HistoryLogToolbar :match-id="id" :player-preview="perspectiveId != null" :cancelled="row?.report.state === 'cancelled'" />
     </div>
     <p v-if="failure" class="error">{{ failure }}</p>
     <template v-if="view && !view.analysis">
-      <p class="hint">{{ view.mode === "unknown" ? "模式未确认" : matchModeNames[view.mode] }} · 已归档。专精识别和战报统计仅适用于多人对战。</p>
+      <p class="hint">{{ tr("{0} · 已归档。专精识别和战报统计仅适用于多人对战。", view.mode === "unknown" ? tr("模式未确认") : matchModeNames[view.mode]) }}</p>
     </template>
     <template v-else-if="view?.analysis">
       <div class="row head">
-        <span class="hint">{{ matchModeNames[view.mode] }} · {{ view.analysis.teams[0]?.players ?? 0 }} v {{ view.analysis.teams[1]?.players ?? 0 }}<template v-if="view.mode === 'custom'"> · 不计入玩家统计</template></span>
+        <span class="hint">{{ matchModeNames[view.mode] }} · {{ view.analysis.teams[0]?.players ?? 0 }} v {{ view.analysis.teams[1]?.players ?? 0 }}<template v-if="view.mode === 'custom'"> {{ tr("· 不计入玩家统计") }}</template></span>
         <MatchTag v-if="view.isDraw" kind="draw" />
-        <span v-else-if="result" class="result" :class="result === '胜' ? 'win' : 'loss'">{{ result }}</span>
+        <span v-else-if="result" class="result" :class="result === tr('胜') ? 'win' : 'loss'">{{ result }}</span>
         <span class="hint">
-          {{ date(view.analysis.startTime) }} ·
-          时长 {{ view.analysis.durationSecs != null ? mmss(view.analysis.durationSecs * 1000) : "–" }}
+          {{ tr("{0} · 时长 {1}", date(view.analysis.startTime), view.analysis.durationSecs != null ? mmss(view.analysis.durationSecs * 1000) : "–") }}
         </span>
       </div>
-      <p v-if="view.spectators.length" class="hint">旁观者 {{ view.spectators.length }} 人：<template v-for="(p, i) in view.spectators" :key="p.id"><span v-if="i">、</span><a class="name" href="#" @click.prevent="openPlayer(p.id)">{{ p.name ?? `ID ${p.id}` }}</a></template></p>
-      <p v-if="view.aiPlayers.some(n => n > 0)" class="hint">AI：Alpha {{ view.aiPlayers[0] }} · Bravo {{ view.aiPlayers[1] }}；下方统计为真人玩家。</p>
+      <p v-if="view.spectators.length" class="hint">{{ tr("旁观者 {0} 人：", view.spectators.length) }}<template v-for="(p, i) in view.spectators" :key="p.id"><span v-if="i">、</span><a class="name" href="#" @click.prevent="openPlayer(p.id)">{{ p.name ?? `ID ${p.id}` }}</a></template></p>
+      <p v-if="view.aiPlayers.some(n => n > 0)" class="hint">{{ tr("AI：Alpha {0} · Bravo {1}；下方统计为真人玩家。", view.aiPlayers[0], view.aiPlayers[1]) }}</p>
 
       <div class="teams">
         <div v-for="team in teamOrder" :key="team" class="team" :style="{ borderTopColor: teamColor(team) }">
           <template v-for="t in view.analysis.teams.filter((x) => x.team === team)" :key="t.team">
             <div class="row">
               <strong>{{ teamLabel(team) }}</strong>
-              <span v-if="t.won != null" :class="t.won ? 'ok' : 'hint'">{{ t.won ? "获胜" : "失败" }}</span>
-              <span class="hint">{{ t.players }} 人 · 均分 {{ rating(t.avgRating) }}</span>
-              <span class="points num">{{ t.points == null ? "–" : count(t.points) + " 分" }}</span>
+              <span v-if="t.won != null" :class="t.won ? 'ok' : 'hint'">{{ t.won ? tr("获胜") : tr("失败") }}</span>
+              <span class="hint">{{ tr("{0} 人 · 均分 {1}", t.players, rating(t.avgRating)) }}</span>
+              <span class="points num">{{ t.points == null ? "–" : count(t.points) + tr(" 分") }}</span>
             </div>
             <dl class="figures">
-              <div><dt>出兵价值</dt><dd class="num">{{ count(t.deployedValue) }} 分</dd></div>
-              <div><dt>击毁价值</dt><dd class="num">{{ count(t.destructionScore) }} 分</dd></div>
-              <div><dt>损失价值</dt><dd class="num">{{ count(t.lossesScore) }} 分</dd></div>
-              <div><dt>击毁 / 损失</dt><dd class="num">{{ count(t.destruction) }} / {{ count(t.losses) }}</dd></div>
-              <div><dt>占点</dt><dd class="num">{{ count(t.objectives) }}</dd></div>
-              <div><dt>补给消耗</dt><dd class="num">{{ count(t.supplyConsumed) }} kg</dd></div>
+              <div><dt>{{ tr("出兵价值") }}</dt><dd class="num">{{ tr("{0} 分", count(t.deployedValue)) }}</dd></div>
+              <div><dt>{{ tr("击毁价值") }}</dt><dd class="num">{{ tr("{0} 分", count(t.destructionScore)) }}</dd></div>
+              <div><dt>{{ tr("损失价值") }}</dt><dd class="num">{{ tr("{0} 分", count(t.lossesScore)) }}</dd></div>
+              <div><dt>{{ tr("击毁 / 损失") }}</dt><dd class="num">{{ count(t.destruction) }} / {{ count(t.losses) }}</dd></div>
+              <div><dt>{{ tr("占点") }}</dt><dd class="num">{{ count(t.objectives) }}</dd></div>
+              <div><dt>{{ tr("补给消耗") }}</dt><dd class="num">{{ count(t.supplyConsumed) }} kg</dd></div>
             </dl>
-            <table v-if="t.players" class="team-stats" :aria-label="`${teamLabel(team)}玩家战绩`">
+            <table v-if="t.players" class="team-stats" :aria-label="tr('{0}玩家战绩', teamLabel(team))">
               <thead>
                 <tr>
-                  <th scope="col" class="left">{{ view.mode === 'ranked' ? '玩家 / ELO' : '玩家' }}</th>
-                  <th scope="col">摧毁分</th>
-                  <th scope="col">损失分</th>
-                  <th scope="col" title="摧毁分 ÷ 损失分">K/D</th>
-                  <th scope="col">占点</th>
+                  <th scope="col" class="left">{{ view.mode === 'ranked' ? tr("玩家 / ELO") : tr("玩家") }}</th>
+                  <th scope="col">{{ tr("摧毁分") }}</th>
+                  <th scope="col">{{ tr("损失分") }}</th>
+                  <th scope="col" :title="tr('摧毁分 ÷ 损失分')">K/D</th>
+                  <th scope="col">{{ tr("占点") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -372,14 +372,14 @@ function pendingText(row: HistoryRow | null | undefined): string {
                   <tr :class="{ self: p.id === (perspectiveId ?? view.selfId), 'replay-player': destructions }" @click="toggleReplayPlayer(p.id)">
                     <th scope="row" class="left">
                       <div class="score-player">
-                        <button v-if="destructions" type="button" class="disclose" :aria-label="`${name(p)}的单位摧毁明细`"
+                        <button v-if="destructions" type="button" class="disclose" :aria-label="tr('{0}的单位摧毁明细', name(p))"
                           :aria-expanded="replayExpanded.has(p.id)" :aria-controls="`${replayPrefix}-${p.id}`" @click.stop="toggleReplayPlayer(p.id)">
                           <span aria-hidden="true">{{ replayExpanded.has(p.id) ? '▾' : '▸' }}</span>
                         </button>
                         <span class="swatch" :style="{background:playerColor(p.id)}" aria-hidden="true" />
                         <a class="name" href="#" :title="name(p)" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                         <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
-                          :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="`ELO 变化 ${p.delta}`">{{ p.delta }}</span>
+                          :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="tr('ELO 变化 {0}', p.delta)">{{ p.delta }}</span>
                       </div>
                     </th>
                     <td class="num">{{ count(p.destructionScore) }}</td>
@@ -397,74 +397,74 @@ function pendingText(row: HistoryRow | null | undefined): string {
         </div>
       </div>
     </template>
-    <section v-if="!isCancelled()" class="replay-panel" aria-label="对局回放">
+    <section v-if="!isCancelled()" class="replay-panel" :aria-label="tr('对局回放')">
       <div class="row">
-        <h3>对局回放</h3>
-        <span v-if="destructions" class="hint">{{ destructions.deathCount }} 条摧毁记录</span>
-        <span v-else-if="listLoading" class="hint" role="status">正在读取摧毁列表…</span>
-        <span v-else-if="listError" class="hint" :title="listError">摧毁列表读取失败 <button @click="loadDestructions">重试</button></span>
-        <span v-else class="hint">暂无摧毁列表</span>
+        <h3>{{ tr("对局回放") }}</h3>
+        <span v-if="destructions" class="hint">{{ tr("{0} 条摧毁记录", destructions.deathCount) }}</span>
+        <span v-else-if="listLoading" class="hint" role="status">{{ tr("正在读取摧毁列表…") }}</span>
+        <span v-else-if="listError" class="hint" :title="listError">{{ tr("摧毁列表读取失败") }} <button @click="loadDestructions">{{ tr("重试") }}</button></span>
+        <span v-else class="hint">{{ tr("暂无摧毁列表") }}</span>
         <div class="replay-actions">
-          <button type="button" :disabled="!!replayBusy" @click="readReplay('import')">选择本机回放…</button>
-          <button type="button" :title="replay?.path" :disabled="!!replayBusy" @click="revealReplay">打开文件位置</button>
+          <button type="button" :disabled="!!replayBusy" @click="readReplay('import')">{{ tr("选择本机回放…") }}</button>
+          <button type="button" :title="replay?.path" :disabled="!!replayBusy" @click="revealReplay">{{ tr("打开文件位置") }}</button>
           <button type="button" class="replay-toggle" :aria-expanded="replayOpen" :aria-controls="`${replayPrefix}-panel`" @click="toggleReplay">
-            {{ replayOpen ? '收起回放' : '展开回放' }}
+            {{ replayOpen ? tr("收起回放") : tr("展开回放") }}
           </button>
         </div>
       </div>
       <p v-if="replayBusy" class="hint" role="status">{{ replayBusy }}</p>
       <p v-else-if="replayError" class="error" role="alert">{{ replayError }}</p>
       <div :id="`${replayPrefix}-panel`" :hidden="!replayOpen">
-        <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">下载本场回放</button>
-        <p v-if="!replayBusy && !replayError && !replay" class="hint">本机未找到本场回放，单位回收时间可能不准确。</p>
+        <button v-if="!replay" type="button" :disabled="!!replayBusy" @click="readReplay('download')">{{ tr("下载本场回放") }}</button>
+        <p v-if="!replayBusy && !replayError && !replay" class="hint">{{ tr("本机未找到本场回放，单位回收时间可能不准确。") }}</p>
         <MatchReplayView v-if="replayOpen && replay" :key="replay.path" :match-id="replay.matchId" :palette="replayPalette"
           :observer="perspectiveId ?? localId" @roster="replayRoster = $event" />
       </div>
       <details v-for="p in extraReplayPlayers" :key="p.id ?? 'unknown'" class="replay-extra">
-        <summary>{{ replayPlayerName(p) }} · 单位摧毁明细</summary>
+        <summary>{{ tr("{0} · 单位摧毁明细", replayPlayerName(p)) }}</summary>
         <ReplayUnitList :units="p.units" :targets="targets" />
       </details>
     </section>
 
     <template v-if="view?.analysis">
-      <h3>累计净出兵与损失价值</h3>
-      <p class="hint">实线为净出兵价值，虚线为阵亡单位的累计价值，均按原出兵者归队。</p>
-      <div class="curve-switches" role="group" aria-label="价值曲线">
+      <h3>{{ tr("累计净出兵与损失价值") }}</h3>
+      <p class="hint">{{ tr("实线为净出兵价值，虚线为阵亡单位的累计价值，均按原出兵者归队。") }}</p>
+      <div class="curve-switches" role="group" :aria-label="tr('价值曲线')">
         <button v-for="key in curveKeys" :key="key.name" type="button" :aria-pressed="!hiddenCurves.includes(key.name)" @click="toggleCurve(key.name)">
           <i aria-hidden="true" :class="{ dashed:key.loss }" :style="{borderColor:teamColor(key.team)}" />{{ key.name }}
         </button>
       </div>
-      <EChart v-if="curveOption" :option="curveOption" :height="220" label="双方累计净出兵价值（实线）与损失价值（虚线）" />
+      <EChart v-if="curveOption" :option="curveOption" :height="220" :label="tr('双方累计净出兵价值（实线）与损失价值（虚线）')" />
 
       <SortieExplorer :key="view.analysis.matchId" :analysis="view.analysis" :players="players" :teams="teamOrder" :player-color="playerColor" :custom-colors="customEnabled"
         :team-label="teamLabel" :team-color="teamColor" :loading-scores="listLoading" @range="(start, end) => selectedRange = [start, end]" />
       <PlayerClassBars :rows="compositionRows" :teams="teamOrder" :team-color="teamColor" :player-color="playerColor"
-        :metric="compositionMetrics[compositionMetric].name" label="兵种构成">
+        :metric="compositionMetrics[compositionMetric].name" :label="tr('兵种构成')">
         <template #controls>
-          <h3>兵种构成</h3>
-          <label>统计 <select v-model="compositionMetric" class="composition-metric">
+          <h3>{{ tr("兵种构成") }}</h3>
+          <label>{{ tr("统计") }} <select v-model="compositionMetric" class="composition-metric">
             <option v-for="metric in compositionOptions" :key="metric.value" :value="metric.value">{{ metric.label }}</option>
           </select></label>
         </template>
-        <template #hint>全场统计。{{ compositionMetrics[compositionMetric].hint }}<template v-if="compositionMetric === 'destructionScore'">已核对 {{ compositionRows.length }} / {{ players.length }} 名玩家的单位明细。</template><template v-else-if="compositionMetric === 'value' || compositionMetric === 'lossValue'">{{ priceHint }}</template></template>
+        <template #hint>{{ tr("全场统计。{0}", compositionMetrics[compositionMetric].hint) }}<template v-if="compositionMetric === 'destructionScore'">{{ tr("已核对 {0} / {1} 名玩家的单位明细。", compositionRows.length, players.length) }}</template><template v-else-if="compositionMetric === 'value' || compositionMetric === 'lossValue'">{{ priceHint }}</template></template>
       </PlayerClassBars>
       <SupplyAnalysis :key="'supply-'+view.analysis.matchId" :players="view.supply" :teams="teamOrder" :team-label="teamLabel" :team-color="teamColor" :player-color="playerColor" />
 
-      <h3>玩家</h3>
+      <h3>{{ tr("玩家") }}</h3>
       <div class="table-scroll"><table>
         <thead>
           <tr>
-            <th class="left">玩家</th>
+            <th class="left">{{ tr("玩家") }}</th>
             <th>ELO</th>
-            <th>出兵价值</th>
-            <th>击毁价值</th>
-            <th>损失价值</th>
-            <th>击毁 / 损失</th>
-            <th>占点</th>
-            <th>补给消耗</th>
-            <th>出兵次数</th>
-            <th>阵亡</th>
-            <th>最后出兵</th>
+            <th>{{ tr("出兵价值") }}</th>
+            <th>{{ tr("击毁价值") }}</th>
+            <th>{{ tr("损失价值") }}</th>
+            <th>{{ tr("击毁 / 损失") }}</th>
+            <th>{{ tr("占点") }}</th>
+            <th>{{ tr("补给消耗") }}</th>
+            <th>{{ tr("出兵次数") }}</th>
+            <th>{{ tr("阵亡") }}</th>
+            <th>{{ tr("最后出兵") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -472,10 +472,10 @@ function pendingText(row: HistoryRow | null | undefined): string {
             <tr class="player" tabindex="0" :aria-expanded="expanded === p.id" :aria-controls="`player-units-${p.id}`" :class="{ self: p.id === (perspectiveId ?? view.selfId), open: expanded === p.id }" @click="expanded = expanded === p.id ? null : p.id" @keydown.enter.self="expanded = expanded === p.id ? null : p.id" @keydown.space.self.prevent="expanded = expanded === p.id ? null : p.id">
               <td class="left">
                 <span class="swatch" :style="{ background: playerColor(p.id) }" />
-                <a href="#" class="name" title="打开玩家档案" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                <a href="#" class="name" :title="tr('打开玩家档案')" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                 <UnitPreferenceBadge :preference="preferences[p.id]" />
                 <PlayerRatingBadge :rating="playerRatings[p.id]" />
-                <span v-if="p.deserter" class="flag" title="游戏记录的离场">离场</span>
+                <span v-if="p.deserter" class="flag" :title="tr('游戏记录的离场')">{{ tr("离场") }}</span>
               </td>
               <td class="num">
                 {{ rating(p.oldRating) }}<span v-if="eloDelta(p)" class="delta" :class="{ up:Number(eloDelta(p)) > 0, down:Number(eloDelta(p)) < 0 }"> {{ eloDelta(p) }}</span>
@@ -486,7 +486,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
               <td class="num">{{ count(p.destruction) }} / {{ count(p.losses) }}</td>
               <td class="num">{{ count(p.objectives) }}</td>
               <td class="num">{{ count(p.supplyConsumed) }}<template v-if="p.supplyConsumed != null"> kg</template></td>
-              <td class="num">{{ p.sorties }}<span v-if="p.refunded" class="hint">（回收 {{ p.refunded }}）</span></td>
+              <td class="num">{{ p.sorties }}<span v-if="p.refunded" class="hint">{{ tr("（回收 {0}）", p.refunded) }}</span></td>
               <td class="num">{{ p.dead }}</td>
               <td class="num">{{ p.lastSpawnSecs != null ? mmss(p.lastSpawnSecs * 1000) : "–" }}</td>
             </tr>
@@ -495,15 +495,15 @@ function pendingText(row: HistoryRow | null | undefined): string {
                 <table class="units">
                   <thead>
                     <tr>
-                      <th class="left">单位</th>
-                      <th class="left">兵种</th>
-                      <th>次数</th>
-                      <th>回收</th>
-                      <th>阵亡</th>
-                      <th>击毁</th>
-                      <th>伤害</th>
-                      <th>净投入价值</th>
-                      <th>首次出兵</th>
+                      <th class="left">{{ tr("单位") }}</th>
+                      <th class="left">{{ tr("兵种") }}</th>
+                      <th>{{ tr("次数") }}</th>
+                      <th>{{ tr("回收") }}</th>
+                      <th>{{ tr("阵亡") }}</th>
+                      <th>{{ tr("击毁") }}</th>
+                      <th>{{ tr("伤害") }}</th>
+                      <th>{{ tr("净投入价值") }}</th>
+                      <th>{{ tr("首次出兵") }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -520,7 +520,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                     </tr>
                   </tbody>
                 </table>
-                <p v-if="p.transferredOut" class="hint">其中 {{ p.transferredOut }} 个单位转交给了队友。</p>
+                <p v-if="p.transferredOut" class="hint">{{ tr("其中 {0} 个单位转交给了队友。", p.transferredOut) }}</p>
               </td>
             </tr>
           </template>
@@ -528,17 +528,17 @@ function pendingText(row: HistoryRow | null | undefined): string {
       </table></div>
 
       <p class="hint foot">
-        队伍与玩家的合计使用本场战报的原始统计。{{ priceHint }}点玩家一行展开他的单位明细。
+        {{ tr("队伍与玩家的合计使用本场战报的原始统计。{0}点玩家一行展开他的单位明细。", priceHint) }}
       </p>
       <p v-if="!view.analysis.catalogComplete" class="error">
-        {{ view.catalogFetchedAt == null ? "还没有单位目录，" : "有单位不在单位目录里，" }}单位名称和估算价值可能不全。
+        {{ tr("{0}单位名称和估算价值可能不全。", view.catalogFetchedAt == null ? tr("还没有单位目录，") : tr("有单位不在单位目录里，")) }}
       </p>
     </template>
     <template v-else-if="!view && !loading">
       <p class="hint">{{ pendingText(row) }}</p>
-      <button v-if="row?.report.state !== 'cancelled'" class="primary" :disabled="requesting" @click="requestNow">{{ requesting ? "正在请求…" : "立即获取战报" }}</button>
+      <button v-if="row?.report.state !== 'cancelled'" class="primary" :disabled="requesting" @click="requestNow">{{ requesting ? tr("正在请求…") : tr("立即获取战报") }}</button>
     </template>
-    <p v-else-if="!view" class="hint">正在读取…</p>
+    <p v-else-if="!view" class="hint">{{ tr("正在读取…") }}</p>
   </section>
 </template>
 

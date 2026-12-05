@@ -39,9 +39,9 @@ fn replay_archive() -> Result<(), Box<dyn std::error::Error>> {
             f.apply_cooldowns(hits);
         }
         let players:Vec<_>=f.players.iter().map(|(id,s)|serde_json::json!({
-            "player":id,"hit":s.cooldown,"detail":s.cooldown.as_ref().map(|h|h.detail()),
+            "player":id,"hit":s.cooldown,"detail":s.cooldown.as_ref().map(|h|h.detail(false)),
             "sideSkipped":f.players.values().any(|p|p.team==s.team && (p.disconnected || p.transferred)),
-            "scoreExceeded":f.excess(s).is_some(),"scoreCaveat":f.score_caveat(*id,s)
+            "scoreExceeded":f.excess(s).is_some(),"scoreCaveat":f.score_caveat(*id,s).map(|note|note.0)
         })).collect();
         serde_json::to_writer(
             &mut output,

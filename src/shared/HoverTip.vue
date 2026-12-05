@@ -4,6 +4,7 @@ let dismissCurrent: (() => void) | undefined;
 </script>
 
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, inject, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
 import { overlayTooltipKey } from "./overlay-tooltip";
 
@@ -172,9 +173,9 @@ function trigger(value: string) {
       <div class="tip-pages"><div ref="detail" class="tip-detail" :style="{ transform: `translateX(-${page * 100}%)` }">{{ active.detail }}</div></div>
       <small v-if="footer" class="tip-footer">{{ footer }}</small>
       <div ref="nav" hidden class="tip-nav">
-        <button aria-label="上一页" :disabled="page === 0" @click="page--">‹</button>
+        <button :aria-label="tr('上一页')" :disabled="page === 0" @click="page--">‹</button>
         <span aria-live="polite">{{ page + 1 }} / {{ pages }}</span>
-        <button aria-label="下一页" :disabled="page + 1 >= pages" @click="page++">›</button>
+        <button :aria-label="tr('下一页')" :disabled="page + 1 >= pages" @click="page++">›</button>
       </div>
       </template>
     </div>

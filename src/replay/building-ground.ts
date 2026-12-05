@@ -1,3 +1,4 @@
+import { MessageError } from "../i18n";
 import { BufferAttribute, type BufferGeometry } from "three";
 
 import type { Bounds } from "./terrain";
@@ -46,12 +47,12 @@ export function applyBuildingGround(
     side = sub + 1,
     record = 1 + side * side;
   if (words.length < 2 || words[0] !== n || sub !== 8 || (words.length - 2) % record !== 0) {
-    throw new Error("建筑地面修正与地图网格不匹配");
+    throw new MessageError("建筑地面修正与地图网格不匹配");
   }
   const cells = new Map<number, Uint16Array>();
   for (let offset = 2; offset < words.length; offset += record) {
     const id = words[offset];
-    if (id >= n * n || cells.has(id)) throw new Error("无效的建筑地面修正单元");
+    if (id >= n * n || cells.has(id)) throw new MessageError("无效的建筑地面修正单元");
     cells.set(id, words.subarray(offset + 1, offset + record));
   }
   const pos = geometry.getAttribute("position"),

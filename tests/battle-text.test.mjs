@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-const source = await readFile(new URL('../src/shared/battle-text.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { alertText, clock, conquestNote, killNote, phaseLabel } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+import { loadTs } from './load-ts.mjs';
+const { alertText, clock, conquestNote, killNote, phaseLabel } = loadTs('../src/shared/battle-text.ts');
 
 const side = (extra = {}) => ({ conquest: 0, destroyed: 0, zones: 0, conquestStars: 0, conquestChange: null, conquestStarsAtEnd: 0, killStars: 0, ...extra });
 const status = (extra = {}) => ({ phase: 1, phaseRemaining: 100, remaining: 1900, own: side(), enemy: side(),

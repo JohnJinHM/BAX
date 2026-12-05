@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed } from "vue";
 import HoverTip from "./HoverTip.vue";
 import type { RosterRow } from "./roster";
 
-import { badgeNames as names, displaySettings, placement, type DisplayPage } from "./player-display";
+import { badgeNames as names, badgeSymbol, displaySettings, placement, type DisplayPage } from "./player-display";
 import { useSnapshot } from "./engine";
 
 const snapshot = useSnapshot();
@@ -13,9 +14,9 @@ const props = defineProps<{ page: DisplayPage; inCard?: boolean; row: Pick<Roste
 const order = "作挂疑标远效小空车";
 const badges = computed(() => {
   const { labels, traceCount, profile } = props.row;
-  const list = [...labels];
+  const list = labels.map(({ symbol, detail, detailEn }) => ({ symbol, detail: locale.value === "en" ? detailEn ?? detail : detail }));
   if (traceCount != null && traceCount > 0) {
-    list.push({ symbol: "标", detail: `BATrace 社区标记次数大于 0。\n\n共 ${traceCount} 次标记` });
+    list.push({ symbol: "标", detail: tr("BATrace 社区标记次数大于 0。\n\n共 {0} 次标记", traceCount) });
   }
   const level = profile?.level;
   const rating = profile?.rating;
@@ -23,11 +24,11 @@ const badges = computed(() => {
     list.push({
       symbol: "小",
       detail: [
-        "满足以下任一项：",
-        "① 等级低于 30，且 ELO 高于 2000。",
-        "② 等级低于 50，且 ELO 高于 2500。",
+        tr("满足以下任一项："),
+        tr("① 等级低于 30，且 ELO 高于 2000。"),
+        tr("② 等级低于 50，且 ELO 高于 2500。"),
         "",
-        `当前等级 ${level}  ·  ELO ${rating}`,
+        tr("当前等级 {0}  ·  ELO {1}", level, rating),
       ].join("\n"),
     });
   }
@@ -37,19 +38,19 @@ const badges = computed(() => {
 });
 
 const tips = computed(() => badges.value.map(b => ({
-  key:b.symbol, title:b.symbol+" · "+names[b.symbol], detail:b.detail,
+  key:b.symbol, title:badgeSymbol(b.symbol)+" · "+names[b.symbol], detail:b.detail,
 })));
 </script>
 <template>
   <div v-if="inCard && badges.length" class="card-labels">
     <details v-for="b in badges" :key="b.symbol">
-      <summary><span class="badge" :data-symbol="b.symbol">{{ b.symbol }}</span> {{ names[b.symbol] }}</summary>
+      <summary><span class="badge" :data-symbol="b.symbol">{{ badgeSymbol(b.symbol) }}</span> {{ names[b.symbol] }}</summary>
       <p>{{ b.detail }}</p>
     </details>
   </div>
-  <HoverTip v-else-if="!inCard" v-slot="{ trigger }" :items="tips" footer="标记仅供参考，请结合实际对局判断。">
+  <HoverTip v-else-if="!inCard" v-slot="{ trigger }" :items="tips" :footer="tr('标记仅供参考，请结合实际对局判断。')">
     <span v-for="b in badges" :key="b.symbol" class="badge" :data-symbol="b.symbol"
-      :aria-label="names[b.symbol]" v-bind="trigger(b.symbol)">{{ b.symbol }}</span>
+      :aria-label="names[b.symbol]" v-bind="trigger(b.symbol)">{{ badgeSymbol(b.symbol) }}</span>
   </HoverTip>
 </template>
 <style scoped>

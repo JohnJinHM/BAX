@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { mmss } from "../shared/format";
 
@@ -33,7 +34,7 @@ const time = (seconds: number) => mmss(seconds * 1000);
       class="tick" :class="{ first:tick === 0, last:tick === 1, covered:overlapsCursor(tick) }" :style="{ left:tick * 100 + '%' }">
       {{ time(start + (end - start) * tick) }}
     </span>
-    <output v-if="at != null && fraction != null" class="timecode" aria-label="当前切片时间"
+    <output v-if="at != null && fraction != null" class="timecode" :aria-label="tr('当前切片时间')"
       :style="{ left:'clamp(3ch, ' + fraction * 100 + '%, calc(100% - 3ch))' }">{{ time(at) }}</output>
   </div>
 </template>

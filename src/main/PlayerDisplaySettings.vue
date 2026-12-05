@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, ref, shallowRef, watch } from "vue";
 import { commands, errorText, useSnapshot } from "../shared/engine";
-import { badgeGroups, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
+import { badgeGroups, badgeSymbol, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
   pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
 import PlayerDisplayOverrides from "./PlayerDisplayOverrides.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
@@ -54,20 +55,20 @@ const exampleKeys = ["unitPreference", "疑", "标", "车"];
 const exampleRow = computed(() => exampleKeys.filter(key => placement(form.value, "overlay", key) === "row"));
 const exampleCard = computed(() => {
   const labels = exampleKeys.filter(key => placement(form.value, "overlay", key) === "hover").map(featureName);
-  if (form.value.overlay === "compact" && exampleMode.value === "strength") labels.unshift("前线型");
+  if (form.value.overlay === "compact" && exampleMode.value === "strength") labels.unshift(tr("前线型"));
   return labels;
 });
 </script>
 
 <template>
   <section id="player-display" class="card display-card" aria-labelledby="player-display-heading">
-    <h2 id="player-display-heading">玩家信息显示</h2>
+    <h2 id="player-display-heading">{{ tr("玩家信息显示") }}</h2>
     <fieldset class="settings-body" :disabled="!snapshot || saving">
       <div class="display-grid">
         <div class="global-settings">
-          <h3>全局显示</h3>
+          <h3>{{ tr("全局显示") }}</h3>
           <fieldset class="rating-choice">
-            <legend>玩家评级</legend>
+            <legend>{{ tr("玩家评级") }}</legend>
             <div class="segments">
               <label v-for="(label, mode) in ratingModes" :key="mode">
                 <input type="radio" name="global-rating" :checked="form.rating === mode" @change="save({ ...form, rating: mode })" />
@@ -83,51 +84,51 @@ const exampleCard = computed(() => {
                 {{ group.name }}
               </label>
               <details v-if="group.symbols.length > 1">
-                <summary :aria-label="`细调${group.name}标签`">{{ group.symbols.join(" · ") }}</summary>
+                <summary :aria-label="tr('细调{0}标签', group.name)">{{ group.symbols.map(badgeSymbol).join(" · ") }}</summary>
                 <div class="members">
                   <label v-for="symbol in group.symbols" :key="symbol">
                     <input type="checkbox" :checked="enabled(symbol)" @change="toggle([symbol], $event)" />
-                    <span>{{ symbol }} · {{ badgeNames[symbol] }}</span>
+                    <span>{{ badgeSymbol(symbol) }} · {{ badgeNames[symbol] }}</span>
                   </label>
                 </div>
               </details>
-              <small v-else>{{ group.symbols[0] }} · BATrace</small>
+              <small v-else>{{ badgeSymbol(group.symbols[0]) }} · BATrace</small>
             </div>
             <div class="group">
-              <label class="group-toggle" title="场均出兵价值占比超过兵种高值门槛时显示。多项超过时，取占比与门槛比值最高的一项。"><input type="checkbox" :checked="enabled('unitPreference')" @change="toggle(['unitPreference'], $event)" />单位偏好</label>
-              <small>兵种标签</small>
+              <label class="group-toggle" :title="tr('场均出兵价值占比超过兵种高值门槛时显示。多项超过时，取占比与门槛比值最高的一项。')"><input type="checkbox" :checked="enabled('unitPreference')" @change="toggle(['unitPreference'], $event)" />{{ tr("单位偏好") }}</label>
+              <small>{{ tr("兵种标签") }}</small>
             </div>
           </div>
         </div>
 
         <div class="overlay-settings">
-          <h3>悬浮窗</h3>
-          <div class="segments" role="radiogroup" aria-label="悬浮窗显示模式">
+          <h3>{{ tr("悬浮窗") }}</h3>
+          <div class="segments" role="radiogroup" :aria-label="tr('悬浮窗显示模式')">
             <label v-for="(label, mode) in overlayModes" :key="mode">
               <input type="radio" name="overlay-mode" :checked="form.overlay === mode" @change="save({ ...form, overlay: mode })" /><span>{{ label }}</span>
             </label>
           </div>
-          <p class="mode-hint" v-if="form.overlay === 'compact'">昵称旁保留评级和已开启的「挂、疑、标」，其余已开启的信息可悬停查看。</p>
-          <p class="mode-hint" v-else-if="form.overlay === 'custom'">可单独指定评级，以及每个标签出现的位置。</p>
-          <p class="mode-hint" v-else>昵称旁使用全局选择的评级和标签。</p>
-          <div class="preview" aria-label="悬浮窗昵称示例">
-            <small>昵称预览</small>
+          <p class="mode-hint" v-if="form.overlay === 'compact'">{{ tr("昵称旁保留评级和已开启的「挂、疑、标」，其余已开启的信息可悬停查看。") }}</p>
+          <p class="mode-hint" v-else-if="form.overlay === 'custom'">{{ tr("可单独指定评级，以及每个标签出现的位置。") }}</p>
+          <p class="mode-hint" v-else>{{ tr("昵称旁使用全局选择的评级和标签。") }}</p>
+          <div class="preview" :aria-label="tr('悬浮窗昵称示例')">
+            <small>{{ tr("昵称预览") }}</small>
             <div class="sample-row">
-              <strong>北辰</strong>
-              <span v-for="key in exampleRow" :key="key" class="sample-badge" :data-kind="key" :title="featureName(key)">{{ key === "unitPreference" ? "侦" : key }}</span>
+              <strong>{{ tr("北辰") }}</strong>
+              <span v-for="key in exampleRow" :key="key" class="sample-badge" :data-kind="key" :title="featureName(key)">{{ key === "unitPreference" ? tr("侦") : badgeSymbol(key) }}</span>
               <PlayerRatingBadge compact :grade-only="form.overlay === 'compact'" :rating="exampleRating" />
             </div>
-            <p v-if="exampleCard.length" class="sample-card"><span>昵称卡</span>{{ exampleCard.join(" · ") }}</p>
+            <p v-if="exampleCard.length" class="sample-card"><span>{{ tr("昵称卡") }}</span>{{ exampleCard.join(" · ") }}</p>
           </div>
         </div>
       </div>
       <div v-if="form.overlay === 'custom'" class="custom-overlay">
-        <h4>悬浮窗自定义</h4>
+        <h4>{{ tr("悬浮窗自定义") }}</h4>
         <PlayerDisplayOverrides page="overlay" :settings="form" @change="setOverride('overlay', $event)" />
       </div>
       <details class="page-exceptions">
-        <summary><strong>页面例外</strong><small>{{ exceptions.length ? exceptions.map(id => displayPages[id]).join("、") : "其余页面均跟随全局" }}</small></summary>
-        <div class="page-picker" role="group" aria-label="选择例外页面">
+        <summary><strong>{{ tr("页面例外") }}</strong><small>{{ exceptions.length ? exceptions.map(id => displayPages[id]).join("、") : tr("其余页面均跟随全局") }}</small></summary>
+        <div class="page-picker" role="group" :aria-label="tr('选择例外页面')">
           <button v-for="id in otherPages" :key="id" type="button" :aria-pressed="page === id" @click="page = id">{{ displayPages[id] }}</button>
         </div>
         <PlayerDisplayOverrides :page="page" :settings="form" @change="setOverride(page, $event)" />

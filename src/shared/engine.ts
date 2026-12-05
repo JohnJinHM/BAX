@@ -1,3 +1,4 @@
+import { getLocale } from "../i18n";
 // 与 Rust 一侧通信。业务状态只在 Rust 里维护，这里只订阅快照、转发命令（ADR-0004）。
 
 import { invoke } from "@tauri-apps/api/core";
@@ -114,8 +115,8 @@ export const commands = {
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
   refreshPlayers: () => invoke<void>("refresh_players"),
-  pickLogDir: () => invoke<string | null>("pick_log_dir"),
-  pickLogFiles: (multiple: boolean) => invoke<string[]>("pick_log_files", { multiple }),
+  pickLogDir: () => invoke<string | null>("pick_log_dir", { english: getLocale() === "en" }),
+  pickLogFiles: (multiple: boolean) => invoke<string[]>("pick_log_files", { multiple, english: getLocale() === "en" }),
   setLogFile: (file: string) => invoke<void>("set_log_file", { file }),
   setLogDir: (dir: string | null) => invoke<void>("set_log_dir", { dir }),
   setReminders: (rules: ReminderRule[]) => invoke<void>("set_reminders", { rules }),
@@ -172,7 +173,7 @@ export const commands = {
   hasMatchReplay: (id: number) => invoke<boolean>("has_match_replay", { id }),
   /** 本场回放整理成的场景，供回放查看器播放；本机没有回放时为 null。 */
   replayScene: (id: number) => invoke<ReplaySceneFile | null>("replay_scene", { id }),
-  importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id }).then(replayArchived),
+  importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id, english: getLocale() === "en" }).then(replayArchived),
   downloadReplay: (id: number) => invoke<MatchReplay>("download_replay", { id }).then(replayArchived),
   locateMatchFile: (id: number) => invoke<{ kind: "gameLog" | "report"; path: string }>("locate_match_file", { id }),
   revealFileLocation: (path: string) => invoke<void>("reveal_file_location", { path }),

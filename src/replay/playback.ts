@@ -2,6 +2,7 @@
 // 只负责往各图层里添加内容；图层的 begin/end、镜头与控件由调用方（viewer.ts、预览页）管理。
 // 取样只依赖当前时间，播放、拖动、倒放得到同一画面。
 
+import { t as translate } from "../i18n";
 import { Color, Vector3 } from "three";
 
 import { FLASH_SECONDS, IMPACT_SECONDS, PULSE_SECONDS, type EffectLayer } from "./effects";
@@ -233,12 +234,12 @@ export class MatchPlayback {
     const u = this.scene.byId.get(id);
     if (!u) return "";
     const { phase, carrier } = unitPhase(u, t);
-    if (phase === "carried") return `乘坐 ${this.scene.byId.get(carrier)?.name ?? "载具"}`;
-    if (phase === "wreck" || (u.death !== null && t >= u.death)) return `已被击毁（${clock(u.death!)}）`;
-    if (phase === "absent") return t < u.born ? `${clock(u.born)} 部署` : "已离场";
-    if (this.inside.has(id)) return "驻守建筑";
-    if (!u.air && sampleTrack(u.track, t, raw) && (this.layers.terrain.cover?.forest(raw.x, raw.z) ?? 0) > 0.3) return "在林地里";
-    return "在场";
+    if (phase === "carried") return translate("乘坐 {0}", this.scene.byId.get(carrier)?.name ?? translate("载具"));
+    if (phase === "wreck" || (u.death !== null && t >= u.death)) return translate("已被击毁（{0}）", clock(u.death!));
+    if (phase === "absent") return t < u.born ? translate("{0} 部署", clock(u.born)) : translate("已离场");
+    if (this.inside.has(id)) return translate("驻守建筑");
+    if (!u.air && sampleTrack(u.track, t, raw) && (this.layers.terrain.cover?.forest(raw.x, raw.z) ?? 0) > 0.3) return translate("在林地里");
+    return translate("在场");
   }
 
   get stats() { return this.counts; }

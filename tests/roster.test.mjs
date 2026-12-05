@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-const source = await readFile(new URL('../src/shared/roster.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { archiveBadges, authorPlayerId, currentRelations, overlayItems, playerLabels, rosterGroups } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+import { loadTs } from './load-ts.mjs';
+const { archiveBadges, authorPlayerId, currentRelations, overlayItems, playerLabels, rosterGroups } = loadTs('../src/shared/roster.ts');
 const match = { rosterKnown: false, selfTeam: null, players: [] };
 test('only confirmed active teammates and opponents receive a relation', () => {
   const active = { rosterKnown: true, selfTeam: 'bravo', phase: 'inBattle', players: [

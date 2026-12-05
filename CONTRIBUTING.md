@@ -98,3 +98,5 @@ docs: 记录验证 2 的计时校准结果
 2. 在 [NOTICE.md](NOTICE.md) 的登记表里添加一行。
 
 原型的检测规则与扫描流程不在移植范围内，见 [ADR-0002](docs/adr/0002-exclude-cheat-detection.md)。
+
+界面以中文原文作为翻译键。桌面文案放在 `src/i18n/en.json`，回放渲染器的共用文案放在 `src/i18n/replay-en.json`，由 BA-Briefing 的同步脚本带到网页端。玩家昵称、备注和文件名通过 `{0}` 等参数传入。

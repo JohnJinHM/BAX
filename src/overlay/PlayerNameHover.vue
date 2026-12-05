@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, ref, shallowRef, watch } from "vue";
 import type { ProfileSummary } from "../shared/bindings/ProfileSummary";
 import { commands, useAppStatus, useSnapshot } from "../shared/engine";
@@ -42,15 +43,15 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
   storedProfile.value = null;
   profileStatus.value = "";
   if (!props.profile) {
-    profileStatus.value = "正在读取排位资料…";
+    profileStatus.value = tr("正在读取排位资料…");
     commands.playerDetail(id).then(detail => {
       if (!current) return;
       storedProfile.value = detail?.profile ?? null;
-      profileStatus.value = storedProfile.value ? "" : "暂无排位资料";
-    }).catch(() => { if (current) profileStatus.value = "排位资料读取失败"; });
+      profileStatus.value = storedProfile.value ? "" : tr("暂无排位资料");
+    }).catch(() => { if (current) profileStatus.value = tr("排位资料读取失败"); });
   }
   overview.value = undefined;
-  archiveStatus.value = "正在读取本地战报…";
+  archiveStatus.value = tr("正在读取本地战报…");
   if (archive?.id !== id || archive.revision !== revision) {
     archive = { id, revision, result: readOverview(id) };
   }
@@ -61,7 +62,7 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
     archiveStatus.value = "";
   }).catch(() => {
     if (archive === request) archive = undefined;
-    if (current) archiveStatus.value = "本地战报读取失败";
+    if (current) archiveStatus.value = tr("本地战报读取失败");
   });
 });
 </script>
@@ -73,21 +74,21 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
       <div class="player-overview">
         <header class="identity"><strong>{{ name }}</strong><small>ID {{ id }}</small></header>
         <PlayerRatingBadge v-if="cardRating" detailed :rating="cardRating" />
-        <div v-if="preferredClass" class="class-preference">单位偏好 · {{ preferredClass.label }} {{ preferredClass.percent.toFixed(1) }}%</div>
+        <div v-if="preferredClass" class="class-preference">{{ tr("单位偏好 · {0} {1}%", preferredClass.label, preferredClass.percent.toFixed(1)) }}</div>
         <PlayerBadges v-if="row" page="overlay" :row="row" in-card />
         <dl>
           <div><dt>ELO</dt><dd>{{ rating(profile?.rating) }}</dd></div>
-          <div><dt>等级</dt><dd>{{ profile?.level ?? "–" }}</dd></div>
-          <div><dt>胜率</dt><dd>{{ percent(profile?.ranked?.winRate) }}</dd></div>
-          <div><dt>损毁比</dt><dd>{{ ratio(profile?.ranked?.killLossRatio) }}</dd></div>
+          <div><dt>{{ tr("等级") }}</dt><dd>{{ profile?.level ?? "–" }}</dd></div>
+          <div><dt>{{ tr("胜率") }}</dt><dd>{{ percent(profile?.ranked?.winRate) }}</dd></div>
+          <div><dt>{{ tr("损毁比") }}</dt><dd>{{ ratio(profile?.ranked?.killLossRatio) }}</dd></div>
         </dl>
         <p v-if="!profile && profileStatus" role="status">{{ profileStatus }}</p>
         <p v-if="archiveStatus" role="status">{{ archiveStatus }}</p>
         <div v-else-if="averages" class="radars">
-          <PlayerRadar read-only title="作战效能" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
-          <PlayerRadar read-only title="单位偏好" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
-          <p v-if="!averages.games && !averages.preferenceGames">本地暂无有效排位战报。</p>
-          <p v-else-if="Math.min(averages.efficiencyGames, averages.preferenceGames) < 5">部分指标的有效对局不足 5 场。</p>
+          <PlayerRadar read-only :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
+          <PlayerRadar read-only :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
+          <p v-if="!averages.games && !averages.preferenceGames">{{ tr("本地暂无有效排位战报。") }}</p>
+          <p v-else-if="Math.min(averages.efficiencyGames, averages.preferenceGames) < 5">{{ tr("部分指标的有效对局不足 5 场。") }}</p>
         </div>
         <div v-if="overview" class="unit-lists">
           <PlayerUnitPreferences compact :sections="overview.preferences" />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { specializationName } from "../i18n/vue";
 import { computed, ref, watch } from "vue";
 const props = defineProps<{ id: number; label: string }>();
 const failed = ref(false);
@@ -7,8 +8,8 @@ const available = computed(() => [3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15, 16].inclu
 </script>
 
 <template>
-  <img v-if="available && !failed" class="spec-icon" :src="`/spec-icons/${id}.png`" :alt="label" :title="label" @error="failed = true" />
-  <span v-else class="spec-icon fallback" role="img" :aria-label="label" :title="label">{{ id }}</span>
+  <img v-if="available && !failed" class="spec-icon" :src="`/spec-icons/${id}.png`" :alt="specializationName(label)" :title="specializationName(label)" @error="failed = true" />
+  <span v-else class="spec-icon fallback" role="img" :aria-label="specializationName(label)" :title="specializationName(label)">{{ id }}</span>
 </template>
 
 <style scoped>

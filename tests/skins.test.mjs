@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadTs } from './load-ts.mjs';
 
 const shared = new URL('../src/shared/', import.meta.url);
 const read = (path) => readFile(new URL(path, shared), 'utf8');
-const compiled = ts.transpileModule(await read('skins.ts'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { skins, normalizeSkin, defaultSkin } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { skins, normalizeSkin, defaultSkin } = loadTs('../src/shared/skins.ts');
 
 /** 去掉注释后拆成规则块。皮肤与主题文件里只有一层规则，不需要完整的 CSS 解析器。 */
 function blocks(css) {

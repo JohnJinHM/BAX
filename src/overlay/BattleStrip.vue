@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 // 对局进行中的战况面板。
 // `compact` 模式按 622×115 逻辑像素（2560×1600@150% DPI 下完整覆盖 932×172 原版顶部计分栏）设计：
 // - 严格居中对称三栏：中央锚定大号阶段倒计时 + 双方总星数 + 击杀差，左右镜像呈现占点分段进度条与击杀值；
@@ -54,13 +55,13 @@ function phaseSegFill(idx: number): number {
       <div class="hud-meta" :data-tauri-drag-region="drag">
         <div class="meta-left" :data-tauri-drag-region="drag">
           <span class="side-dot mine" />
-          <span class="side-label mine">己方</span>
-          <span v-if="status.staleSecs > 0" class="stale-pill" title="原版计分栏被单位卡片遮挡，按规则推算">推算</span>
+          <span class="side-label mine">{{ tr("己方") }}</span>
+          <span v-if="status.staleSecs > 0" class="stale-pill" :title="tr('原版计分栏被单位卡片遮挡，按规则推算')">{{ tr("推算") }}</span>
         </div>
         <div class="meta-center" :data-tauri-drag-region="drag">
           <span class="phase-tag">{{ phaseLabel(status.phase) }}</span>
           <span class="meta-sep">·</span>
-          <span class="total-time num" title="整场剩余时间">总 {{ clock(status.remaining) }}</span>
+          <span class="total-time num" :title="tr('整场剩余时间')">{{ tr("总 {0}", clock(status.remaining)) }}</span>
         </div>
         <div class="meta-right" :data-tauri-drag-region="drag" />
       </div>
@@ -69,10 +70,10 @@ function phaseSegFill(idx: number): number {
       <div class="hud-board" :data-tauri-drag-region="drag">
         <!-- 左翼：己方 -->
         <div class="wing mine" :data-tauri-drag-region="drag">
-          <div class="metric-block" :data-tauri-drag-region="drag" title="己方占点分（每 200 分一颗星，共三段）与下次星数变化时间">
+          <div class="metric-block" :data-tauri-drag-region="drag" :title="tr('己方占点分（每 200 分一颗星，共三段）与下次星数变化时间')">
             <div class="metric-head">
               <span class="m-left">
-                <span class="m-label">占点</span>
+                <span class="m-label">{{ tr("占点") }}</span>
                 <span
                   v-if="ownNote"
                   class="eta-pill num"
@@ -91,9 +92,9 @@ function phaseSegFill(idx: number): number {
             </div>
           </div>
 
-          <div class="kill-row" :data-tauri-drag-region="drag" title="己方本阶段摧毁敌方单位总分值">
+          <div class="kill-row" :data-tauri-drag-region="drag" :title="tr('己方本阶段摧毁敌方单位总分值')">
             <span class="m-left">
-              <span class="m-label">击杀</span>
+              <span class="m-label">{{ tr("击杀") }}</span>
               <span v-if="status.own.killStars" class="star-pips">{{ stars(status.own.killStars) }}</span>
             </span>
             <AnimatedNumber class="k-val mine num" :value="status.own.destroyed" :enabled="animations" />
@@ -103,19 +104,19 @@ function phaseSegFill(idx: number): number {
         <!-- 中央视觉锚点：阶段总星数 + 大号倒计时 + 三阶段条 + 击杀差 -->
         <div class="center-core" :data-tauri-drag-region="drag">
           <div class="score-clock-row" :data-tauri-drag-region="drag">
-            <span class="total-star mine num" title="己方本阶段预计总星数（维持当前点位至阶段结束的占点星 + 当前击杀星）">★{{ ownStarsTotal }}</span>
-            <span class="hero-clock num" :class="{ closing: status.alertWindow }" title="本阶段剩余时间">{{ clock(status.phaseRemaining) }}</span>
-            <span class="total-star enemy num" title="敌方本阶段预计总星数（维持当前点位至阶段结束的占点星 + 当前击杀星）">{{ enemyStarsTotal }}★</span>
+            <span class="total-star mine num" :title="tr('己方本阶段预计总星数（维持当前点位至阶段结束的占点星 + 当前击杀星）')">★{{ ownStarsTotal }}</span>
+            <span class="hero-clock num" :class="{ closing: status.alertWindow }" :title="tr('本阶段剩余时间')">{{ clock(status.phaseRemaining) }}</span>
+            <span class="total-star enemy num" :title="tr('敌方本阶段预计总星数（维持当前点位至阶段结束的占点星 + 当前击杀星）')">{{ enemyStarsTotal }}★</span>
           </div>
 
-          <div class="phase-bar" :title="`${phaseLabel(status.phase)} 进度`">
+          <div class="phase-bar" :title="tr('{0} 进度', phaseLabel(status.phase))">
             <span v-for="p in 3" :key="'ph'+p" class="phase-seg">
               <i class="phase-fill" :class="{ done: p < status.phase, active: p === status.phase, closing: p === status.phase && status.alertWindow }" :style="{ width: `${phaseSegFill(p)}%` }" />
             </span>
           </div>
 
-          <div class="lead-pill" :data-tauri-drag-region="drag" title="本阶段双方击杀值之差，每领先 1000 得一颗击杀星">
-            <span class="lead-k">击杀差</span>
+          <div class="lead-pill" :data-tauri-drag-region="drag" :title="tr('本阶段双方击杀值之差，每领先 1000 得一颗击杀星')">
+            <span class="lead-k">{{ tr("击杀差") }}</span>
             <AnimatedNumber class="lead-v num" :class="{ gain: status.killLead > 0, loss: status.killLead < 0 }" :value="status.killLead" signed :enabled="animations" />
             <span v-if="kNote" class="lead-need num">{{ kNote }}</span>
           </div>
@@ -123,7 +124,7 @@ function phaseSegFill(idx: number): number {
 
         <!-- 右翼：敌方（与左翼完全水平镜像，数字靠内便于眼动对比） -->
         <div class="wing enemy" :data-tauri-drag-region="drag">
-          <div class="metric-block" :data-tauri-drag-region="drag" title="敌方占点分（每 200 分一颗星，共三段）与下次星数变化时间">
+          <div class="metric-block" :data-tauri-drag-region="drag" :title="tr('敌方占点分（每 200 分一颗星，共三段）与下次星数变化时间')">
             <div class="metric-head">
               <span class="m-val-wrap">
                 <span v-if="status.enemy.conquestStars" class="star-pips">{{ stars(status.enemy.conquestStars) }}</span>
@@ -135,7 +136,7 @@ function phaseSegFill(idx: number): number {
                   class="eta-pill num"
                   :class="{ bad: conquestDelta(status.enemy) > 0, good: conquestDelta(status.enemy) < 0 }"
                 >{{ enemyNote }}</span>
-                <span class="m-label">占点</span>
+                <span class="m-label">{{ tr("占点") }}</span>
               </span>
             </div>
             <div class="seg-bar rtl">
@@ -145,18 +146,18 @@ function phaseSegFill(idx: number): number {
             </div>
           </div>
 
-          <div class="kill-row" :data-tauri-drag-region="drag" title="敌方本阶段摧毁己方单位总分值">
+          <div class="kill-row" :data-tauri-drag-region="drag" :title="tr('敌方本阶段摧毁己方单位总分值')">
             <AnimatedNumber class="k-val enemy num" :value="status.enemy.destroyed" :enabled="animations" />
             <span class="m-right">
               <span v-if="status.enemy.killStars" class="star-pips">{{ stars(status.enemy.killStars) }}</span>
-              <span class="m-label">击杀</span>
+              <span class="m-label">{{ tr("击杀") }}</span>
             </span>
           </div>
         </div>
       </div>
 
       <!-- 底部点位控制条：呼应原版青色方块 / 红色菱形，居中醒目 -->
-      <div class="zone-strip" :data-tauri-drag-region="drag" title="双方当前占领点位数量">
+      <div class="zone-strip" :data-tauri-drag-region="drag" :title="tr('双方当前占领点位数量')">
         <span class="zone-pips mine">
           <i v-for="i in status.own.zones" :key="'oz'+i" class="pip-own" />
         </span>
@@ -174,17 +175,17 @@ function phaseSegFill(idx: number): number {
     <template v-else>
       <div class="battle-head">
         <span class="phase">{{ phaseLabel(status.phase) }}</span>
-        <span v-if="status.staleSecs > 0" class="stale-note" title="游戏的计分 HUD 被挡住了。计时和占点分按规则推算，击杀值是挡住之前的。">HUD 被挡 · 推算</span>
-        <span class="phase-clock num" title="本阶段剩余时间">{{ clock(status.phaseRemaining) }}</span>
+        <span v-if="status.staleSecs > 0" class="stale-note" :title="tr('游戏的计分 HUD 被挡住了。计时和占点分按规则推算，击杀值是挡住之前的。')">{{ tr("HUD 被挡 · 推算") }}</span>
+        <span class="phase-clock num" :title="tr('本阶段剩余时间')">{{ clock(status.phaseRemaining) }}</span>
       </div>
-      <div class="battle-row" title="本阶段双方击杀值之差。每领先 1000 得一颗击杀星。">
-        <span class="label">击杀差</span>
+      <div class="battle-row" :title="tr('本阶段双方击杀值之差。每领先 1000 得一颗击杀星。')">
+        <span class="label">{{ tr("击杀差") }}</span>
         <AnimatedNumber class="lead" :class="{ gain: status.killLead > 0, loss: status.killLead < 0 }" :value="status.killLead" signed :enabled="animations" />
         <span class="stars"><span class="mine">{{ stars(status.own.killStars) }}</span><span class="enemy">{{ stars(status.enemy.killStars) }}</span></span>
         <span v-if="kNote" class="note num">{{ kNote }}</span>
       </div>
-      <div class="battle-row" title="双方占点分与占领的点数。占点分每 200 一颗星，阶段结束时结算。">
-        <span class="label">占点</span>
+      <div class="battle-row" :title="tr('双方占点分与占领的点数。占点分每 200 一颗星，阶段结束时结算。')">
+        <span class="label">{{ tr("占点") }}</span>
         <span class="side mine">
           <AnimatedNumber class="score" :value="status.own.conquest" :enabled="animations" />
           <span class="stars">{{ stars(status.own.conquestStars) }}</span>

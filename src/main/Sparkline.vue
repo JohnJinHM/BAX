@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 // 简单的折线：ELO 变化趋势。完整的图表到 0.4 引入图表库后再做。
 import { computed } from "vue";
 
@@ -29,12 +30,12 @@ const shape = computed(() => {
 
 <template>
   <div class="spark">
-    <svg v-if="shape" :viewBox="`0 0 ${width} ${height}`" :width="width" :height="height" role="img" aria-label="ELO 变化">
+    <svg v-if="shape" :viewBox="`0 0 ${width} ${height}`" :width="width" :height="height" role="img" :aria-label="tr('ELO 变化')">
       <polyline :points="shape.line" fill="none" stroke="var(--bax-data)" stroke-width="2" stroke-linejoin="round" />
       <circle :cx="shape.lastX" :cy="shape.lastY" r="3.5" fill="var(--bax-data)" />
     </svg>
-    <div v-if="shape" class="range num">最低 {{ Math.round(shape.min) }} · 最高 {{ Math.round(shape.max) }}</div>
-    <div v-else class="hint">记录少于两次，还画不出变化。</div>
+    <div v-if="shape" class="range num">{{ tr("最低 {0} · 最高 {1}", Math.round(shape.min), Math.round(shape.max)) }}</div>
+    <div v-else class="hint">{{ tr("记录少于两次，还画不出变化。") }}</div>
   </div>
 </template>
 

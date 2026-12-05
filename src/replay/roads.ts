@@ -1,3 +1,4 @@
+import { MessageError } from "../i18n";
 import { BufferAttribute, BufferGeometry } from "three";
 
 import type { Bounds } from "./terrain";
@@ -15,7 +16,7 @@ export async function roadGeometry(buffer: ArrayBuffer, bounds: Bounds, surfaceH
   const count = header.getUint32(0, true), indices = header.getUint32(4, true);
   const indexBytes = count <= 65536 ? 2 : 4;
   if (!count || !indices || indices % 3 || buffer.byteLength !== 8 + 4 * count + indices * indexBytes) {
-    throw new Error("道路几何数据不完整");
+    throw new MessageError("道路几何数据不完整");
   }
   const xz = new Uint16Array(buffer, 8, 2 * count);
   const positions = new Float32Array(count * 3), uv = new Float32Array(count * 2);

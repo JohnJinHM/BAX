@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
 import type { PlayerSearchResponse } from "../shared/bindings/PlayerSearchResponse";
@@ -35,7 +36,7 @@ watch([result, () => props.profileRevision], async ([rows], _, cleanup) => {
     const next = await commands.cachedBadgeProfiles(rows.players.map(p => p.id));
     if (current) profiles.value = next;
   } catch (error) {
-    if (current) profileError.value = "读取本地标签失败：" + errorText(error);
+    if (current) profileError.value = tr("读取本地标签失败：") + errorText(error);
   }
 });
 const failure = ref("");
@@ -69,18 +70,18 @@ async function search() {
 </script>
 
 <template>
-  <form class="search-form" role="search" aria-label="BATrace 玩家搜索" @submit.prevent="search">
-    <input ref="field" v-model="query" type="search" aria-label="昵称、玩家 ID 或 Steam64" placeholder="昵称、玩家 ID 或 Steam64" />
-    <button :disabled="!term || busy">搜索</button>
+  <form class="search-form" role="search" :aria-label="tr('BATrace 玩家搜索')" @submit.prevent="search">
+    <input ref="field" v-model="query" type="search" :aria-label="tr('昵称、玩家 ID 或 Steam64')" :placeholder="tr('昵称、玩家 ID 或 Steam64')" />
+    <button :disabled="!term || busy">{{ tr("搜索") }}</button>
   </form>
-  <p v-if="failure" class="error" role="alert">BATrace 查询失败：{{ failure }}</p>
+  <p v-if="failure" class="error" role="alert">{{ tr("BATrace 查询失败：{0}", failure) }}</p>
   <p v-else-if="busy || result" class="hint" role="status">
-    <template v-if="busy">正在搜索 BATrace…</template>
-    <template v-else-if="result?.players.length">已显示 {{ result.players.length }} 人{{ result.count > result.players.length ? `，共 ${result.count} 人` : '' }}</template>
-    <template v-else>BATrace 没有找到匹配的玩家。</template>
+    <template v-if="busy">{{ tr("正在搜索 BATrace…") }}</template>
+    <template v-else-if="result?.players.length">{{ tr("已显示 {0} 人{1}", result.players.length, result.count > result.players.length ? tr("，共 {0} 人", result.count) : '') }}</template>
+    <template v-else>{{ tr("BATrace 没有找到匹配的玩家。") }}</template>
   </p>
   <p v-if="profileError" class="error" role="alert">{{ profileError }}</p>
-  <ul v-if="result?.players.length" aria-label="BATrace 搜索结果">
+  <ul v-if="result?.players.length" :aria-label="tr('BATrace 搜索结果')">
     <li v-for="hit in result.players" :key="hit.id">
       <div class="result" :class="{ selected: selected === hit.id }" @click="emit('select', hit)">
         <span class="identity">
@@ -88,7 +89,7 @@ async function search() {
           <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, profiles[hit.id], profiles[hit.id]?.traceCount)" />
           <PlayerRatingBadge :rating="playerRatings[hit.id]" />
-          <small v-if="hit.level != null" class="hint">等级 {{ hit.level }}</small>
+          <small v-if="hit.level != null" class="hint">{{ tr("等级 {0}", hit.level) }}</small>
         </span>
         <small class="hint">ID {{ hit.id }}</small>
         <small v-if="hit.steam_id" class="hint">Steam64 {{ hit.steam_id }}</small>

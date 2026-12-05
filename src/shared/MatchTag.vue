@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 const tags = {
   win: ["胜", "胜利"],
   loss: ["负", "失败"],
@@ -13,7 +14,7 @@ defineProps<{ kind: keyof typeof tags }>();
 </script>
 
 <template>
-  <span class="match-tag" :class="kind" :title="tags[kind][1]" :aria-label="tags[kind][1]">{{ tags[kind][0] }}</span>
+  <span class="match-tag" :class="kind" :title="tr(tags[kind][1])" :aria-label="tr(tags[kind][1])">{{ tr(tags[kind][0]) }}</span>
 </template>
 
 <style scoped>

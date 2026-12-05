@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed } from "vue";
 import SortieTimeRuler from "./SortieTimeRuler.vue";
 import { mmss } from "../shared/format";
@@ -84,14 +85,14 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
 
 <template>
   <div class="navigator">
-    <div class="overview" role="group" :aria-label="sliceMode ? '全场在场单位分数' : '全场出兵时间条'" :title="sliceAt == null ? '单击统计条选择单位，拖动时间条平移，拖动两端调整范围' : '柱高表示当前筛选下的在场单位总分，拖动以选择统计时刻'" @pointerdown="begin" @pointermove="move"
+    <div class="overview" role="group" :aria-label="sliceMode ? tr('全场在场单位分数') : tr('全场出兵时间条')" :title="sliceAt == null ? tr('单击统计条选择单位，拖动时间条平移，拖动两端调整范围') : tr('柱高表示当前筛选下的在场单位总分，拖动以选择统计时刻')" @pointerdown="begin" @pointermove="move"
       @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click="recenter">
       <svg :viewBox="`0 0 ${counts.length * 10} 40`" preserveAspectRatio="none" aria-hidden="true">
         <rect v-for="(count, i) in counts" :key="i" :x="i * 10" :y="38 - count / peak * 32"
           width="8" :height="Math.max(1, count / peak * 32)"
           :fill="!sliceMode && count && bins[i].entries.every(s => selected.has(s.key)) ? 'var(--bax-accent)' : 'var(--bax-muted)'" />
       </svg>
-      <input v-if="sliceAt != null" class="slice" type="range" aria-label="在场单位统计时刻" :aria-valuetext="time(sliceAt)"
+      <input v-if="sliceAt != null" class="slice" type="range" :aria-label="tr('在场单位统计时刻')" :aria-valuetext="time(sliceAt)"
         min="0" :max="duration" step="1" :value="sliceAt" @input="emit('slice', ($event.target as HTMLInputElement).valueAsNumber)" />
       <template v-else>
       <div class="range-window" :style="{ left: start / duration * 100 + '%', right: (1 - end / duration) * 100 + '%' }"></div>
@@ -99,13 +100,13 @@ function edgeKey(event: KeyboardEvent, edge: Edge) {
         <button v-if="bin.entries.length" type="button" class="density-bar"
           :style="{ left: i / bins.length * 100 + '%', width: 100 / bins.length + '%', height: bin.entries.length / peak * 80 + '%' }"
           :aria-pressed="bin.entries.every(s => selected.has(s.key))"
-          :title="`${time(bin.start)}–${time(bin.end)} · ${bin.entries.length} 次出兵`"
-          :aria-label="`${time(bin.start)} 至 ${time(bin.end)}，选择 ${bin.entries.length} 次出兵`"
+          :title="tr('{0}–{1} · {2} 次出兵', time(bin.start), time(bin.end), bin.entries.length)"
+          :aria-label="tr('{0} 至 {1}，选择 {2} 次出兵', time(bin.start), time(bin.end), bin.entries.length)"
           @click.stop="choose(bin.entries, $event)"></button>
       </template>
       <button v-for="edge in (['start', 'end'] as const)" :key="edge" type="button" role="slider" class="range-edge" :data-edge="edge"
         :style="{ left: (edge === 'start' ? start : end) / duration * 100 + '%' }"
-        :aria-label="edge === 'start' ? '区间开始' : '区间结束'" :aria-valuemin="edge === 'start' ? 0 : start"
+        :aria-label="edge === 'start' ? tr('区间开始') : tr('区间结束')" :aria-valuemin="edge === 'start' ? 0 : start"
         :aria-valuemax="edge === 'start' ? end : duration" :aria-valuenow="edge === 'start' ? start : end"
         :aria-valuetext="time(edge === 'start' ? start : end)" @keydown="edgeKey($event, edge)"></button>
       </template>

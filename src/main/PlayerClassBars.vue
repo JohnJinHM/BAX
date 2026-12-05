@@ -12,6 +12,7 @@ export interface ClassBarRow {
 </script>
 
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed, ref } from "vue";
 import type { EChartsCoreOption } from "echarts/core";
 import { compositionGroups } from "../shared/format";
@@ -25,9 +26,9 @@ const props = defineProps<{
 const typeKeys = compositionGroups.map(group => group.key);
 const visible = ref(new Set(typeKeys));
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+const number = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }));
 function valueText(value: number) {
-  return number.format(value) + (props.unit ? " " + props.unit : "");
+  return number.value.format(value) + (props.unit ? " " + props.unit : "");
 }
 function toggle(key: UnitClass) {
   if (visible.value.has(key)) visible.value.delete(key);
@@ -102,7 +103,7 @@ function options(rows: Bar[]): EChartsCoreOption {
         if (segment.details[0]?.unitPrice != null) {
           const rows = segment.details.map(model => `<tr>
             <td>${escapeChartText(model.name)}</td>
-            <td>${number.format(model.unitPrice ?? model.value)}</td><td>x${model.count}</td>
+            <td>${number.value.format(model.unitPrice ?? model.value)}</td><td>x${model.count}</td>
           </tr>`).join("");
           return `<div class="field-tip">
             <div class="field-tip-heading"><strong>${player}</strong><span>${kind}</span></div>
@@ -134,7 +135,7 @@ const panels = computed(() => {
   const teams = new Set([...props.teams, ...bars.value.map(row => row.team)]);
   return [...teams].flatMap(team => {
     const rows = bars.value.filter(row => row.team === team);
-    return rows.length ? [{ key:team ?? "unknown", heading:team ? labelTeam(team) : "队伍未知", rows, option:options(rows), team }] : [];
+    return rows.length ? [{ key:team ?? "unknown", heading:team ? labelTeam(team) : tr("队伍未知"), rows, option:options(rows), team }] : [];
   });
 });
 </script>
@@ -143,17 +144,17 @@ const panels = computed(() => {
   <section class="class-bars" :aria-label="label">
     <div class="bar-controls">
       <slot name="controls" />
-      <button type="button" @click="visible = new Set(typeKeys)">全选类型</button>
-      <button type="button" @click="visible.clear()">清空类型</button>
+      <button type="button" @click="visible = new Set(typeKeys)">{{ tr("全选类型") }}</button>
+      <button type="button" @click="visible.clear()">{{ tr("清空类型") }}</button>
     </div>
     <p v-if="$slots.hint"><slot name="hint" /></p>
-    <div class="legend" role="group" :aria-label="label + '兵种筛选'">
+    <div class="legend" role="group" :aria-label="label + tr('兵种筛选')">
       <button v-for="group in compositionGroups" :key="group.key" type="button"
         :aria-pressed="visible.has(group.key)" @click="toggle(group.key)">
         <i :style="{ background:group.color }" aria-hidden="true" />{{ group.name }}
       </button>
     </div>
-    <p v-if="!rows.length">暂无可显示的玩家。</p>
+    <p v-if="!rows.length">{{ tr("暂无可显示的玩家。") }}</p>
     <template v-else>
       <div v-for="panel in panels" :key="panel.key">
         <h4 v-if="panel.heading" :style="{borderColor:teamColor(panel.team)}">{{ panel.heading }}</h4>

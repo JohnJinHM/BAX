@@ -1,3 +1,4 @@
+import { tr } from "../i18n/vue";
 import type { Team } from "./bindings/Team";
 import type { PlayerStyle } from "../replay/theme";
 
@@ -37,7 +38,7 @@ export function reportPalette(roster: Roster, selfId: number | null, referenceTe
       const slot = slots.get(id);
       if (!slot || (team !== "alpha" && team !== "bravo")) continue;
       const role = slot === "self" ? "self" : slot.startsWith("ally") ? "ally" : "enemy";
-      const label = custom ? { self: "本机", ally: "队友", enemy: "对手" }[role] : team === "alpha" ? "Alpha" : "Bravo";
+      const label = custom ? { self: tr("本机"), ally: tr("队友"), enemy: tr("对手") }[role] : team === "alpha" ? "Alpha" : "Bravo";
       styles.set(id, { role, label, color: custom?.[slot] ?? teams[team] });
     }
     return styles;

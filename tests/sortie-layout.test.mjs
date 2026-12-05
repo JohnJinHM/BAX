@@ -1,3 +1,4 @@
+import { loadTs } from './load-ts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
@@ -106,9 +107,7 @@ test('all mapped unit thumbnails are packaged locally', async () => {
   await Promise.all([...new Set(Object.values(manifest).map((x) => x.file))].map((file) => access(new URL(`../public/unit-icons/${file}`, import.meta.url))));
 });
 test('every native type icon is packaged and shared vehicle types have distinct labels', async () => {
-  const source = await readFile(new URL('../src/main/unit-types.ts', import.meta.url), 'utf8');
-  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-  const { unitTypes } = await import(`data:text/javascript;base64,${Buffer.from(output).toString('base64')}`);
+  const { unitTypes } = loadTs('../src/main/unit-types.ts');
   await Promise.all(Object.values(unitTypes).filter((type) => type.file).map((type) => access(new URL(`../public/ui-icons/types/${type.file}`, import.meta.url))));
   assert.equal(unitTypes.ifv.file, unitTypes.transport.file);
   assert.notEqual(unitTypes.ifv.tag, unitTypes.transport.tag);

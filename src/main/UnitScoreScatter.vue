@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed, ref } from "vue";
 import { number as chartNumber, type EChartsCoreOption } from "echarts/core";
 import type { Team } from "../shared/bindings/Team";
@@ -18,15 +19,15 @@ const showZero = defineModel<boolean>("showZero", { required: true });
 const expanded = ref(false);
 const logarithmic = ref(false);
 const chart = ref<InstanceType<typeof EChart> | null>(null);
-const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
-const coefficient = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5 });
-const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
+const number = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }));
+const coefficient = computed(() => new Intl.NumberFormat(locale.value, { maximumSignificantDigits: 5 }));
+const percent = computed(() => new Intl.NumberFormat(locale.value, { style: "percent", maximumFractionDigits: 1 }));
 const rateTip = computed(() => {
   const { returnRate, totalScore, totalCost } = props.data;
-  if (returnRate == null) return "所选单位的总价值为 0，无法计算平均回报率。";
-  return `原始分值斜率 k = ${coefficient.format(returnRate)}\n总摧毁 ${number.format(totalScore)} 分 ÷ 总价值 ${number.format(totalCost)} 分\n每投入 100 分，平均摧毁 ${number.format(100 * returnRate)} 分。`;
+  if (returnRate == null) return tr("所选单位的总价值为 0，无法计算平均回报率。");
+  return tr("原始分值斜率 k = {0}\n总摧毁 {1} 分 ÷ 总价值 {2} 分\n每投入 100 分，平均摧毁 {3} 分。", coefficient.value.format(returnRate), number.value.format(totalScore), number.value.format(totalCost), number.value.format(100 * returnRate));
 });
-const label = (team: ScorePoint["team"]) => team === "mixed" ? "多队重合" : team ? props.teamLabel(team) : "队伍未知";
+const label = (team: ScorePoint["team"]) => team === "mixed" ? tr("多队重合") : team ? props.teamLabel(team) : tr("队伍未知");
 const color = (team: ScorePoint["team"]) => team === "mixed" ? colors.value.fg : props.teamColor(team);
 const symbol = (team: ScorePoint["team"]) => team === "mixed" ? "diamond" : team === "bravo" ? "rect" : "circle";
 const legend = computed(() => {
@@ -72,7 +73,7 @@ const option = computed<EChartsCoreOption>(() => {
     }
     const ticks = scoreLogTicks(max);
     return { ...base, type: "value", min: 0, max: project(ticks[ticks.length - 1]), splitNumber: 6,
-      axisLabel: { ...base.axisLabel, hideOverlap: true, formatter: (v: number) => number.format(10 ** v - 1) } };
+      axisLabel: { ...base.axisLabel, hideOverlap: true, formatter: (v: number) => number.value.format(10 ** v - 1) } };
   }
   const rate = props.data.returnRate;
   // End the reference at the observed price or score boundary, whichever is reached first.
@@ -83,20 +84,20 @@ const option = computed<EChartsCoreOption>(() => {
     animation: false,
     dataZoom: [{ ...zoom, xAxisIndex: 0 }, { ...zoom, yAxisIndex: 0 }],
     grid: { left: 12, right: 22, top: 26, bottom: 46, containLabel: true },
-    xAxis: { ...axis(maxCost), name: "单位价值（分）", nameLocation: "middle", nameGap: 28,
+    xAxis: { ...axis(maxCost), name: tr("单位价值（分）"), nameLocation: "middle", nameGap: 28,
       nameTextStyle: { color: c.muted } },
     yAxis: axis(maxScore),
     tooltip: { ...tooltipCommon.value, trigger: "item", formatter: ({seriesId, dataIndex}: {seriesId:string; dataIndex:number}) => {
-      if (seriesId === "average-return") return "平均回报率<br>" + rateTip.value.replaceAll("\n", "<br>");
+      if (seriesId === "average-return") return tr("平均回报率<br>") + rateTip.value.replaceAll("\n", "<br>");
       const point = props.data.points[dataIndex];
       if (!point) return "";
       const list = [...point.units.values()].slice(0, 8).map(u =>
         escapeChartText(u.name) + " · " + escapeChartText(u.player) + (u.count > 1 ? " ×" + u.count : ""));
-      if (point.units.size > list.length) list.push("其余见图下的单位明细");
-      return ["价值 " + number.format(point.cost) + " 分　摧毁 " + number.format(point.score) + " 分",
-        label(point.team) + " · " + point.count + " 次出兵", ...list].join("<br>");
+      if (point.units.size > list.length) list.push(tr("其余见图下的单位明细"));
+      return [tr("价值 ") + number.value.format(point.cost) + tr(" 分　摧毁 ") + number.value.format(point.score) + tr(" 分"),
+        label(point.team) + " · " + point.count + tr(" 次出兵"), ...list].join("<br>");
     }},
-    series: [{ id: "average-return", name: "平均回报率", type: "lines", coordinateSystem: "cartesian2d", polyline: true,
+    series: [{ id: "average-return", name: tr("平均回报率"), type: "lines", coordinateSystem: "cartesian2d", polyline: true,
       lineStyle: { color: c.fg, type: "dashed", width: 2, opacity: 0.85 }, emphasis: { lineStyle: { width: 3, opacity: 1 } },
       data: rate == null ? [] : [{ coords: returnLine(rate, end, log) }] },
     { type: "scatter", z: 3, clip: true, data: props.data.points.map(p => ({
@@ -107,35 +108,35 @@ const option = computed<EChartsCoreOption>(() => {
 });
 </script>
 <template>
-  <section class="scatter" aria-label="单位价值与摧毁分散点图">
+  <section class="scatter" :aria-label="tr('单位价值与摧毁分散点图')">
     <header>
-      <h4>单位价值与摧毁分</h4>
-      <div class="chart-controls"><label class="zero"><input v-model="showZero" type="checkbox" />显示零摧毁单位</label>
-      <div class="scale" role="group" aria-label="散点图坐标轴">
-        <button type="button" :aria-pressed="!logarithmic" @click="logarithmic = false">线性轴</button>
-        <button type="button" :aria-pressed="logarithmic" @click="logarithmic = true">对数轴</button>
+      <h4>{{ tr("单位价值与摧毁分") }}</h4>
+      <div class="chart-controls"><label class="zero"><input v-model="showZero" type="checkbox" />{{ tr("显示零摧毁单位") }}</label>
+      <div class="scale" role="group" :aria-label="tr('散点图坐标轴')">
+        <button type="button" :aria-pressed="!logarithmic" @click="logarithmic = false">{{ tr("线性轴") }}</button>
+        <button type="button" :aria-pressed="logarithmic" @click="logarithmic = true">{{ tr("对数轴") }}</button>
       </div></div>
     </header>
-    <p v-if="data.plotted || data.excludedZero" class="coverage">{{ data.plotted }} 次出兵<span v-if="data.average != null"> · 单次平均摧毁 {{ number.format(data.average) }} 分</span><span v-if="data.excludedZero"> · 已排除 {{ data.excludedZero }} 次零摧毁</span><span v-if="data.missing"> · {{ data.missing }} 次缺少可核对的价格或摧毁明细</span><template v-if="data.plotted"> · 点越大，重合次数越多。<span v-if="selectedPlayers && selectedPlayers.length > 1">重合点按玩家出兵次数分色。</span><span v-if="logarithmic">双轴按 log₁₀(1 + 分值) 显示。</span></template></p>
+    <p v-if="data.plotted || data.excludedZero" class="coverage">{{ tr("{0} 次出兵", data.plotted) }}<span v-if="data.average != null"> {{ tr("· 单次平均摧毁 {0} 分", number.format(data.average)) }}</span><span v-if="data.excludedZero"> {{ tr("· 已排除 {0} 次零摧毁", data.excludedZero) }}</span><span v-if="data.missing"> {{ tr("· {0} 次缺少可核对的价格或摧毁明细", data.missing) }}</span><template v-if="data.plotted"> {{ tr("· 点越大，重合次数越多。") }}<span v-if="selectedPlayers && selectedPlayers.length > 1">{{ tr("重合点按玩家出兵次数分色。") }}</span><span v-if="logarithmic">{{ tr("双轴按 log₁₀(1 + 分值) 显示。") }}</span></template></p>
     <template v-if="data.plotted">
-      <div class="plot-head"><span>摧毁分数（分）</span><span class="keys"><span v-for="entry in legend" :key="entry.key"><i :class="entry.symbol" :style="{background:entry.color}" />{{ entry.label }}</span>
-        <HoverTip v-slot="{trigger}" :items="[{key:'rate', title:'平均回报率', detail:rateTip}]">
-          <span v-bind="trigger('rate')" class="mean"><i v-if="data.returnRate != null" />平均回报率 {{ data.returnRate == null ? '–' : percent.format(data.returnRate) }}</span>
+      <div class="plot-head"><span>{{ tr("摧毁分数（分）") }}</span><span class="keys"><span v-for="entry in legend" :key="entry.key"><i :class="entry.symbol" :style="{background:entry.color}" />{{ entry.label }}</span>
+        <HoverTip v-slot="{trigger}" :items="[{key:'rate', title:tr('平均回报率'), detail:rateTip}]">
+          <span v-bind="trigger('rate')" class="mean"><i v-if="data.returnRate != null" />{{ tr("平均回报率 {0}", data.returnRate == null ? '–' : percent.format(data.returnRate)) }}</span>
         </HoverTip>
       </span></div>
       <EChart ref="chart" :option="option" :height="320" @dblclick="chart?.resetZoom()"
-        :label="`单位价值与摧毁分，${logarithmic ? '对数轴' : '线性轴'}。\n${rateTip} 单位明细见下表。`" />
-      <p class="gesture-hint">滚轮缩放，放大后按住左键拖动，双击还原视图。</p>
-      <details @toggle="expanded = ($event.target as HTMLDetailsElement).open"><summary>单位明细</summary>
+        :label="tr('单位价值与摧毁分，{0}。\n{1} 单位明细见下表。', logarithmic ? tr('对数轴') : tr('线性轴'), rateTip)" />
+      <p class="gesture-hint">{{ tr("滚轮缩放，放大后按住左键拖动，双击还原视图。") }}</p>
+      <details @toggle="expanded = ($event.target as HTMLDetailsElement).open"><summary>{{ tr("单位明细") }}</summary>
         <div v-if="expanded" class="table-wrap"><table>
-          <thead><tr><th>单位</th><th>出兵玩家</th><th>单位价值</th><th>摧毁分</th><th>次数</th></tr></thead>
+          <thead><tr><th>{{ tr("单位") }}</th><th>{{ tr("出兵玩家") }}</th><th>{{ tr("单位价值") }}</th><th>{{ tr("摧毁分") }}</th><th>{{ tr("次数") }}</th></tr></thead>
           <tbody v-for="p in data.points" :key="p.cost+'/'+p.score"><tr v-for="[key, u] in p.units" :key="key">
             <td>{{ u.name }}</td><td><i v-if="selectedPlayers" class="player-chip" :style="{background:playerColor(u.playerId)}" />{{ u.player }}</td><td>{{ p.cost }}</td><td>{{ p.score }}</td><td>{{ u.count }}</td>
           </tr></tbody>
         </table></div>
       </details>
     </template>
-    <p v-else class="empty" role="status">{{ !data.eligible ? "没有符合筛选的单位。" : data.excludedZero === data.eligible ? "这些单位的摧毁分均为 0。勾选「显示零摧毁单位」可查看。" : loading ? "正在读取战报摧毁明细…" : "缺少可核对的单位价值或战报摧毁明细。" }}</p>
+    <p v-else class="empty" role="status">{{ !data.eligible ? tr("没有符合筛选的单位。") : data.excludedZero === data.eligible ? tr("这些单位的摧毁分均为 0。勾选「显示零摧毁单位」可查看。") : loading ? tr("正在读取战报摧毁明细…") : tr("缺少可核对的单位价值或战报摧毁明细。") }}</p>
   </section>
 </template>
 <style scoped>

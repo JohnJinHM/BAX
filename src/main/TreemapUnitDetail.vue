@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, tr } from "../i18n/vue";
 import { computed } from "vue";
 import type { ConsumerActivity } from "../shared/bindings/ConsumerActivity";
 import type { TreeTile } from "./treemap-layout";
@@ -8,22 +9,22 @@ const props = defineProps<{
   name:string; scope:string; color:string; icon?:TreeTile["icon"]; activity:ConsumerActivity | null;
   extra:{ label:string; value:string }[];
 }>();
-const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
+const number = computed(() => new Intl.NumberFormat(locale.value, {maximumFractionDigits:2}));
 const metrics = computed(() => {
   const a = props.activity;
   if (!a) return props.extra;
   const m = a.metrics;
   const figures: [string, number, string?][] = [
-    ["数量",a.count],["击毁",a.kills," 单位"],["自身阵亡",a.dead],["回收",a.refunded],
-    ["摧毁建筑",m.buildings],["造成伤害",a.damage],["承受伤害",m.damageReceived],["补给消耗",m.supply," kg"],
-    ["造成友伤",m.friendlyDamageDealt],["受到友伤",m.friendlyDamageReceived],
-    ["自身伤害",m.selfDamage],["自毁",m.selfDestroyed],["空投",m.airdropped],
+    [tr("数量"),a.count],[tr("击毁"),a.kills,tr(" 单位")],[tr("自身阵亡"),a.dead],[tr("回收"),a.refunded],
+    [tr("摧毁建筑"),m.buildings],[tr("造成伤害"),a.damage],[tr("承受伤害"),m.damageReceived],[tr("补给消耗"),m.supply," kg"],
+    [tr("造成友伤"),m.friendlyDamageDealt],[tr("受到友伤"),m.friendlyDamageReceived],
+    [tr("自身伤害"),m.selfDamage],[tr("自毁"),m.selfDestroyed],[tr("空投"),m.airdropped],
   ];
-  return [...figures.map(([label,value,unit = ""]) => ({label,value:number.format(value)+unit})), ...props.extra];
+  return [...figures.map(([label,value,unit = ""]) => ({label,value:number.value.format(value)+unit})), ...props.extra];
 });
 </script>
 <template>
-  <section class="unit-detail" :style="{'--team':color}" :aria-label="name+'单位详情'">
+  <section class="unit-detail" :style="{'--team':color}" :aria-label="name+tr('单位详情')">
     <header><UnitIcon v-if="icon" v-bind="icon" /><div><h4>{{ name }}</h4><small>{{ scope }}</small></div></header>
     <dl v-if="activity" class="key-figures"><div v-for="item in metrics.slice(0,4)" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl>
     <dl><div v-for="item in activity ? metrics.slice(4) : metrics" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl>

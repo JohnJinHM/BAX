@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, specializationName, tr } from "../i18n/vue";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import type { EncounterRow } from "../shared/bindings/EncounterRow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
@@ -34,10 +35,10 @@ function outcome(report?: PlayerFight, encounter?: EncounterRow): "spectator" | 
   if (report?.won == null) return "unknown";
   return report.won ? "win" : "loss";
 }
-const scopes = [
-  ["all", "全部"], ["together", "同场"], ["teammate", "队友"], ["opponent", "对手"], ["local", "本地"],
-] as const;
-const scope = ref<typeof scopes[number][0]>("all");
+const scopes = computed(() => [
+  ["all", tr("全部")], ["together", tr("同场")], ["teammate", tr("队友")], ["opponent", tr("对手")], ["local", tr("本地")],
+] as const);
+const scope = ref<(typeof scopes.value)[number][0]>("all");
 const resultFilter = ref("all");
 const records = computed(() => {
   const reports = new Map(fights.value.map(f => [f.matchId, f]));
@@ -63,7 +64,7 @@ const filtered = computed(() => {
     if (scope.value === "together" && !r.together || scope.value === "local" && !r.local) return false;
     if ((scope.value === "teammate" || scope.value === "opponent") && r.relation !== scope.value) return false;
     if (resultFilter.value !== "all" && r.result !== resultFilter.value) return false;
-    return !q || [r.matchId, r.map, r.encounter?.map, r.encounter?.logName, ...(r.report?.roster.map(p => p.name) ?? []), ...(r.report?.specs.map(s => s.name) ?? [])]
+    return !q || [r.matchId, r.map, r.encounter?.map, r.encounter?.logName, ...(r.report?.roster.map(p => p.name) ?? []), ...(r.report?.specs.flatMap(s => [s.name, specializationName(s.name)]) ?? [])]
       .join(" ").toLowerCase().includes(q);
   });
 });
@@ -71,7 +72,7 @@ const pages = computed(() => Math.ceil(filtered.value.length / pageSize));
 const visible = computed(() => filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize));
 watch([query, scope, resultFilter], () => { page.value = 0; });
 watch(pages, count => { page.value = Math.min(page.value, Math.max(0, count - 1)); });
-const time = new Intl.DateTimeFormat("zh-CN", {year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false});
+const time = computed(() => new Intl.DateTimeFormat(locale.value, {year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false}));
 
 async function load() {
   const id = props.id;
@@ -129,28 +130,28 @@ async function stop() {
 }
 </script>
 <template>
-  <section class="archive" aria-label="归档战报">
+  <section class="archive" :aria-label="tr('归档战报')">
     <header>
       <div>
-        <h3>归档战报 <small>{{ records.length }} 场</small></h3>
-        <small v-if="lastQueriedAt != null || (!loading && !failure)" class="last-query">上次查询：{{ lastQueriedAt == null ? "暂无记录" : time.format(lastQueriedAt) }}</small>
+        <h3>{{ tr("归档战报") }} <small>{{ tr("{0} 场", records.length) }}</small></h3>
+        <small v-if="lastQueriedAt != null || (!loading && !failure)" class="last-query">{{ tr("上次查询：{0}", lastQueriedAt == null ? tr("暂无记录") : time.format(lastQueriedAt)) }}</small>
       </div>
       <form @submit.prevent="search">
-        <label>最近 <input v-model.number="limit" type="number" min="1" max="100" step="1" required :disabled="active.has(id)" aria-label="查询场数（1 至 100）" /> 场</label>
-        <button v-if="active.has(id)" type="button" :disabled="stopping.has(id)" @click="stop">{{ stopping.has(id) ? '正在停止…' : '停止查询' }}</button>
-        <button v-else class="primary" :disabled="!validLimit">刷新过往对局</button>
+        <label>{{ tr("最近") }} <input v-model.number="limit" type="number" min="1" max="100" step="1" required :disabled="active.has(id)" :aria-label="tr('查询场数（1 至 100）')" /> {{ tr("场") }}</label>
+        <button v-if="active.has(id)" type="button" :disabled="stopping.has(id)" @click="stop">{{ stopping.has(id) ? tr("正在停止…") : tr("停止查询") }}</button>
+        <button v-else class="primary" :disabled="!validLimit">{{ tr("刷新过往对局") }}</button>
       </form>
     </header>
-    <p v-if="active.has(id) || messages.has(id)" class="hint" role="status">{{ messages.get(id) ?? '正在查询 STB 并收录战报…' }}</p>
+    <p v-if="active.has(id) || messages.has(id)" class="hint" role="status">{{ messages.get(id) ?? tr("正在查询 STB 并收录战报…") }}</p>
     <p v-if="failure" class="error">{{ failure }}</p>
     <div v-if="records.length" class="archive-controls">
-      <input v-model="query" class="filter" type="search" placeholder="搜索地图、专精、对局 ID 或当时昵称" aria-label="搜索对局" />
+      <input v-model="query" class="filter" type="search" :placeholder="tr('搜索地图、专精、对局 ID 或当时昵称')" :aria-label="tr('搜索对局')" />
       <div class="filter-row">
-        <div class="scope-tags" role="group" aria-label="对局范围">
+        <div class="scope-tags" role="group" :aria-label="tr('对局范围')">
           <button v-for="[key,label] in scopes" :key="key" type="button" :aria-pressed="scope === key" @click="scope = key">{{ label }}</button>
         </div>
-        <select v-model="resultFilter" aria-label="对局结果">
-          <option value="all">全部结果</option><option value="win">胜利</option><option value="loss">失败</option><option value="draw">平局</option><option value="spectator">旁观</option><option value="unknown">未判定</option>
+        <select v-model="resultFilter" :aria-label="tr('对局结果')">
+          <option value="all">{{ tr("全部结果") }}</option><option value="win">{{ tr("胜利") }}</option><option value="loss">{{ tr("失败") }}</option><option value="draw">{{ tr("平局") }}</option><option value="spectator">{{ tr("旁观") }}</option><option value="unknown">{{ tr("未判定") }}</option>
         </select>
       </div>
     </div>
@@ -160,25 +161,25 @@ async function stop() {
           <MatchTag :kind="f.result" />
           <span class="map">
             <span class="map-title">
-              <strong>{{ f.map ?? "地图待识别" }}</strong>
+              <strong>{{ f.map ?? tr("地图待识别") }}</strong>
               <MatchTag v-if="f.local" kind="local" />
               <MatchTag v-if="f.together" kind="together" />
-              <small v-if="f.relation === 'teammate'">队友</small><small v-else-if="f.relation === 'opponent'">对手</small>
+              <small v-if="f.relation === 'teammate'">{{ tr("队友") }}</small><small v-else-if="f.relation === 'opponent'">{{ tr("对手") }}</small>
             </span>
-            <small>{{ f.at == null ? "时间未知" : time.format(f.at) }} · 对局 ID {{ f.matchId }}</small>
+            <small>{{ tr("{0} · 对局 ID {1}", f.at == null ? tr("时间未知") : time.format(f.at), f.matchId) }}</small>
             <small v-if="f.encounter">{{ phaseNames[f.encounter.phase] }}<template v-if="f.encounter.logName"> · {{ f.encounter.logName }}</template></small>
           </span>
-          <span class="specs" v-if="f.report"><span v-for="s in f.report.specs" :key="s.ids[0]"><SpecIcon :id="s.ids[0]!" :label="s.name" />{{ s.name }}</span><small v-if="f.report.mode !== 'ranked'">{{ f.report.mode === "unknown" ? "模式未确认" : matchModeNames[f.report.mode] }} · 不计统计</small><small v-else-if="!f.report.specs.length">专精未识别</small></span>
-          <small v-else>仅本地记录</small>
-          <span class="numbers"><span>{{ f.seconds == null ? "时长未知" : mmss(f.seconds * 1000) }}</span><small v-if="f.report?.ratingDelta != null" :class="{gain:f.report.ratingDelta > 0, loss:f.report.ratingDelta < 0}">ELO {{ f.report.ratingDelta > 0 ? '+' : '' }}{{ Number(f.report.ratingDelta.toFixed(1)) }}</small></span>
+          <span class="specs" v-if="f.report"><span v-for="s in f.report.specs" :key="s.ids[0]"><SpecIcon :id="s.ids[0]!" :label="s.name" />{{ specializationName(s.name) }}</span><small v-if="f.report.mode !== 'ranked'">{{ tr("{0} · 不计统计", f.report.mode === "unknown" ? tr("模式未确认") : matchModeNames[f.report.mode]) }}</small><small v-else-if="!f.report.specs.length">{{ tr("专精未识别") }}</small></span>
+          <small v-else>{{ tr("仅本地记录") }}</small>
+          <span class="numbers"><span>{{ f.seconds == null ? tr("时长未知") : mmss(f.seconds * 1000) }}</span><small v-if="f.report?.ratingDelta != null" :class="{gain:f.report.ratingDelta > 0, loss:f.report.ratingDelta < 0}">ELO {{ f.report.ratingDelta > 0 ? '+' : '' }}{{ Number(f.report.ratingDelta.toFixed(1)) }}</small></span>
           <FightRoster v-if="f.report" :fight="f.report" :player-id="id" />
           <span class="chevron" aria-hidden="true">›</span>
         </button>
       </li>
     </ul>
-    <p v-else-if="!failure" class="hint">{{ loading ? "正在读取归档…" : records.length ? "没有符合条件的战报。" : "暂无归档，查询后可在这里查看战报。" }}</p>
-    <nav v-if="pages > 1" aria-label="归档战报分页">
-      <button :disabled="!page" @click="page--">上一页</button><small>{{ page+1 }} / {{ pages }}</small><button :disabled="page+1 >= pages" @click="page++">下一页</button>
+    <p v-else-if="!failure" class="hint">{{ loading ? tr("正在读取归档…") : records.length ? tr("没有符合条件的战报。") : tr("暂无归档，查询后可在这里查看战报。") }}</p>
+    <nav v-if="pages > 1" :aria-label="tr('归档战报分页')">
+      <button :disabled="!page" @click="page--">{{ tr("上一页") }}</button><small>{{ page+1 }} / {{ pages }}</small><button :disabled="page+1 >= pages" @click="page++">{{ tr("下一页") }}</button>
     </nav>
   </section>
 </template>

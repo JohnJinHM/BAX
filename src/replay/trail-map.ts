@@ -1,3 +1,5 @@
+import { onLocaleChange, t } from "../i18n";
+import { bindText, localizeTemplate } from "../i18n/dom";
 import { ReplayStage, type Projection } from "./stage";
 import type { ReplayTheme } from "./theme";
 import type { ReplayViewer } from "./viewer";
@@ -12,8 +14,9 @@ const previous = new WeakMap<ReplayViewer, TrailSettings>();
 export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, container: HTMLElement,
                              save: HTMLButtonElement, prefix: string) {
   const scene = viewer.scene, surface = viewer.surfaceSnapshot();
-  if (!scene || !surface) throw new Error("请先载入对局。");
+  if (!scene || !surface) throw new Error(t("请先载入对局。"));
   container.innerHTML = template;
+  localizeTemplate(container);
   const get = <T extends HTMLElement = HTMLElement>(id: string) => container.querySelector<T>(".rv-trail-" + id)!;
   const input = (id: string) => get<HTMLInputElement>(id);
   const select = (id: string) => get<HTMLSelectElement>(id);
@@ -38,10 +41,13 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
   }
   const abort = new AbortController();
   const listen = (el: EventTarget, event: string, fn: EventListener) => el.addEventListener(event, fn, { signal: abort.signal });
-  settings.hidden = false;
-  settingsToggle.textContent = "收起设置";
-  settingsToggle.setAttribute("aria-expanded", "true");
-  status.textContent = "正在生成轨迹…";
+  function showSettings(show: boolean) {
+    settings.hidden = !show;
+    bindText(settingsToggle, () => t(show ? "收起设置" : "展开设置"));
+    settingsToggle.setAttribute("aria-expanded", String(show));
+  }
+  showSettings(true);
+  bindText(status, () => t("正在生成轨迹…"));
   save.disabled = true;
   let cleanup = () => {};
   let refreshColors: (theme: ReplayTheme) => void = () => {};
@@ -70,7 +76,9 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
     };
     const roster = [...scene.players].sort((a, b) => a.id - b.id);
     const players = new Map(roster.map(p => [p.id, p]));
-    const title = scene.mapName || scene.map || "未知地图";
+    const mapName = scene.mapName || scene.map;
+    const unsubscribe = onLocaleChange(() => stage.invalidate());
+    abort.signal.addEventListener("abort", unsubscribe, { once: true });
 
     function applySettings() {
       stage.setProjection(projection.value as Projection);
@@ -117,7 +125,7 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
       const cols = mode.value === "team" ? 1 : Math.max(1, Math.min(5, Math.floor((w - 86) / 108)));
       const cell = Math.min(138, (w - 86) / cols);
       const rows = (["alpha", "bravo"] as const).map(team => {
-        const entries = mode.value === "team" ? [{ name: "单位路线", color: colors.teams[team] }]
+        const entries = mode.value === "team" ? [{ name: t("单位路线"), color: colors.teams[team] }]
           : roster.filter(p => p.team === team).map(p => ({ name: p.name || String(p.id), color: styles.get(p.id)?.color ?? theme.players.neutral }));
         return { team, entries, count: Math.max(1, Math.ceil(entries.length / cols)) };
       });
@@ -126,9 +134,9 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
       const maxEntries = Math.min(cols, Math.max(1, ...rows.map(r => r.entries.length)));
       const boxW = Math.min(w - 16, Math.max(250, 70 + maxEntries * cell));
       ctx.save(); ctx.globalAlpha = 0.83; ctx.fillStyle = hud.ground; ctx.fillRect(8, y, boxW, boxH); ctx.restore();
-      ctx.fillStyle = hud.fg; ctx.fillText(title, 18, y + 19, boxW - 110);
+      ctx.fillStyle = hud.fg; ctx.fillText(mapName || t("未知地图"), 18, y + 19, boxW - 110);
       if (ammo.checked && light.valueAsNumber > 0) {
-        ctx.fillStyle = ammoColor; ctx.textAlign = "right"; ctx.fillText("弹药 " + light.value + "%", boxW - 3, y + 19); ctx.textAlign = "left";
+        ctx.fillStyle = ammoColor; ctx.textAlign = "right"; ctx.fillText(t("弹药") + " " + light.value + "%", boxW - 3, y + 19); ctx.textAlign = "left";
       }
       let top = y + 39;
       ctx.font = `12px ${hud.font}`;
@@ -180,27 +188,27 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
         ctx.drawImage(stage.renderer.domElement, 0, 0, canvas.width, canvas.height);
         drawOverlay(ctx);
         canvas.toBlob(blob => {
-          if (!blob) { status.textContent = "PNG 生成失败，请重试。"; return; }
+          if (!blob) { bindText(status, () => t("PNG 生成失败，请重试。")); return; }
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob); a.download = prefix + "-" + scene.match + "-trails.png";
           a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         });
       } catch {
-        status.textContent = "PNG 生成失败，请重试。";
+        bindText(status, () => t("PNG 生成失败，请重试。"));
       } finally { stage.endCapture(); }
     });
     syncView();
-    if (surface.minimap) status.textContent = "正在载入轨迹图底图…";
+    if (surface.minimap) bindText(status, () => t("正在载入轨迹图底图…"));
     void layers.minimapReady.then(hasMinimap => {
       if (abort.signal.aborted) return;
-      status.textContent = hasMinimap
+      bindText(status, () => t(hasMinimap
         ? "弹药层包含记录的导弹轨迹和推算的射弹轨迹。"
-        : "底图不可用，保存的 PNG 将使用当前地形。";
+        : "底图不可用，保存的 PNG 将使用当前地形。"));
       save.disabled = false;
     });
   } catch (error) {
     cleanup(); cleanup = () => {};
-    status.textContent = "无法生成轨迹图：" + (error as Error).message;
+    bindText(status, () => t("无法生成轨迹图：{0}", (error as Error).message));
   }
   return { dispose, refreshColors };
 }

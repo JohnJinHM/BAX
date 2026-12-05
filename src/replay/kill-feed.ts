@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import atlasUrl from "./caption-icons.webp";
 import atlas from "./caption-icons.json";
 import type { HudStyle } from "./hud-style";
@@ -138,7 +139,7 @@ export class KillFeed {
         else {
           ctx.fillStyle = hud.soft;
           ctx.font = '11px ' + font;
-          ctx.fillText("击毁者未知", stamp + 5, baseline);
+          ctx.fillText(fitted(ctx, t("击毁者未知"), sideWidth - 10), stamp + 5, baseline);
         }
         ctx.font = '600 14px ' + font;
         ctx.fillStyle = hud.soft;

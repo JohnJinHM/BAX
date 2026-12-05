@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed } from "vue";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
 import type { ReplayMatch } from "../shared/bindings/ReplayMatch";
@@ -25,8 +26,8 @@ const selfTeam = computed(() => props.replay.players.find(p => p.id === props.se
 const groups = computed(() => {
   const order: Team[] = selfTeam.value === "bravo" ? ["bravo", "alpha", "spectators"] : ["alpha", "bravo", "spectators"];
   return order.map(team => ({
-    team, title: team === "spectators" ? "旁观者" : selfTeam.value === "alpha" || selfTeam.value === "bravo"
-      ? team === selfTeam.value ? "我方" : "敌方" : team === "alpha" ? "Alpha" : "Bravo",
+    team, title: team === "spectators" ? tr("旁观者") : selfTeam.value === "alpha" || selfTeam.value === "bravo"
+      ? team === selfTeam.value ? tr("我方") : tr("敌方") : team === "alpha" ? "Alpha" : "Bravo",
     players: props.replay.players.filter(p => p.team === team),
   })).filter(g => g.players.length);
 });
@@ -37,13 +38,13 @@ const size = computed(() => {
 </script>
 
 <template>
-  <section class="replay-roster" aria-label="回放名单">
+  <section class="replay-roster" :aria-label="tr('回放名单')">
     <div class="summary"><span>{{ archived ? matchModeNames[archived.mode] + " · " : "" }}{{ size }}</span>
-      <span v-if="expanded && hasRating">赛前 ELO</span>
+      <span v-if="expanded && hasRating">{{ tr("赛前 ELO") }}</span>
     </div>
     <template v-if="expanded">
       <div v-for="g in groups" :key="g.team" class="group">
-        <div class="team-title">{{ g.title }} <small>{{ g.players.length }} 人</small></div>
+        <div class="team-title">{{ g.title }} <small>{{ tr("{0} 人", g.players.length) }}</small></div>
         <ul>
           <li v-for="p in g.players" :key="p.id" :class="{ self: p.id === selfId }">
             <PlayerNameHover :id="p.id" :name="p.name || ratings.get(p.id)?.name || `ID ${p.id}`"

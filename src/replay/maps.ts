@@ -2,6 +2,7 @@
 // Airbase 整图由 GLB 加载；其余正式地图在烘焙高度场上按游戏坐标绘制建筑与大型地物。
 // 地表分类图两种都读，缺失时照常显示，只是没有林地淡化与地物着色。
 
+import { MessageError } from "../i18n";
 import { SRGBColorSpace, TextureLoader } from "three";
 
 import { loadCoverMap } from "./cover";
@@ -92,7 +93,7 @@ export async function loadReplayMap(base: string, entry: MapEntry, light: LightU
       detail,
     ]);
     const grid = new Int16Array(heights);
-    if (grid.length !== info.heights.cols * info.heights.rows) throw new Error("高度网格大小与 map.json 不符");
+    if (grid.length !== info.heights.cols * info.heights.rows) throw new MessageError("高度网格大小与 map.json 不符");
     map.colorSpace = SRGBColorSpace;
     map.anisotropy = 4;
     terrain = heightfieldTerrain(light, theme, { bounds: info.bounds, segments: SEGMENTS, heightAt: gridSampler(info, grid), map, templates, buildingGround });

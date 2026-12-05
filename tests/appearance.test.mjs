@@ -1,25 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadTs } from './load-ts.mjs';
 
 const shared = new URL('../src/shared/', import.meta.url);
-const compile = async (file) => ts.transpileModule(await readFile(new URL(file, shared), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const dataUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
-
-// appearance.ts 只引用 skins.ts：把相对路径换成编译后的 data URL 再导入
-const skinsUrl = dataUrl(await compile('skins.ts'));
-const appearanceCode = (await compile('appearance.ts')).replace(/from\s+["']\.\/skins["']/, `from "${skinsUrl}"`);
 const {
   normalizeAppearance, appearanceVars, colorVars, managedVars, colorSlots, densities, defaultAppearance,
   fontScaleRange, onAccent, parseCssColor, contrastRatio, worstContrast, isDefaultAppearance,
-} = await import(dataUrl(appearanceCode));
-const { skins } = await import(skinsUrl);
+} = loadTs('../src/shared/appearance.ts');
+const { skins } = loadTs('../src/shared/skins.ts');
 
 test('existing player rating choices survive migration, ignoring legacy boolean switches', async () => {
-  const { ratingMode } = await import(dataUrl(await compile('player-display.ts')));
+  const { ratingMode } = loadTs('../src/shared/player-display.ts');
   const snapshot = { ui: {
     'ui.playerDisplay.match.rating': true,
     'ui.playerDisplay.history.rating': false,
@@ -36,7 +28,7 @@ test('existing player rating choices survive migration, ignoring legacy boolean 
 });
 
 test('global display inherits old common choices and saves only effective page differences', async () => {
-  const { displaySettings, displaySettingsKey, displayPages, ratingMode, shown } = await import(dataUrl(await compile('player-display.ts')));
+  const { displaySettings, displaySettingsKey, displayPages, ratingMode, shown } = loadTs('../src/shared/player-display.ts');
   const ui = {};
   for (const page of Object.keys(displayPages)) {
     ui[`ui.playerDisplay.${page}.ratingMode`] = page === 'overlay' ? 'maggot' : 'strength';
@@ -56,7 +48,7 @@ test('global display inherits old common choices and saves only effective page d
 });
 
 test('compact mode moves only enabled labels, and custom overrides are confined to their page', async () => {
-  const { displaySettings, displaySettingsKey, placement, pageRating } = await import(dataUrl(await compile('player-display.ts')));
+  const { displaySettings, displaySettingsKey, placement, pageRating } = loadTs('../src/shared/player-display.ts');
   const saved = { rating: 'strength', hidden: ['标'], overlay: 'compact',
     pages: { overlay: { rating: 'maggot', placements: { 车: 'hidden', 疑: 'hover' } },
       history: { placements: { 车: 'row' } }, match: { placements: { 车: 'hover' } } } };

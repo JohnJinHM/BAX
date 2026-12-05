@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import type { MatchView } from "./bindings/MatchView";
 import type { NameStatus } from "./bindings/NameStatus";
 
 defineProps<{ match: MatchView }>();
 const labels: Record<NameStatus, string> = {
-  searching: "查询中", missing: "未找到", unavailable: "查询失败",
+  get searching() { return tr("查询中"); }, get missing() { return tr("未找到"); }, get unavailable() { return tr("查询失败"); },
 };
 </script>
 
 <template>
-  <ul v-if="!match.rosterKnown && match.connection === 'connected' && match.phase !== 'ended' && Object.keys(match.pendingNames).length" class="pending-names" aria-label="查询中的连接昵称">
+  <ul v-if="!match.rosterKnown && match.connection === 'connected' && match.phase !== 'ended' && Object.keys(match.pendingNames).length" class="pending-names" :aria-label="tr('查询中的连接昵称')">
     <template v-for="name in match.connectingNames" :key="name">
       <li v-if="match.pendingNames[name]"><span>{{ name }}</span><small>{{ labels[match.pendingNames[name]!] }}</small></li>
     </template>

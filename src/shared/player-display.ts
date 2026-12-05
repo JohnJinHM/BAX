@@ -1,28 +1,35 @@
+import { locale, tr } from "../i18n/vue";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { JsonValue } from "./bindings/serde_json/JsonValue";
 
 export const displayPages = {
-  match: "当前对局", overlay: "悬浮窗", history: "比赛记录", sidebar: "玩家边栏", profile: "玩家档案",
+  get match() { return tr("当前对局"); }, get overlay() { return tr("悬浮窗"); }, get history() { return tr("比赛记录"); }, get sidebar() { return tr("玩家边栏"); }, get profile() { return tr("玩家档案"); },
 } as const;
 export type DisplayPage = keyof typeof displayPages;
-export const ratingModes = { off: "关闭", strength: "实力评级", maggot: "蛆指数" } as const;
+export const ratingModes = { get off() { return tr("关闭"); }, get strength() { return tr("实力评级"); }, get maggot() { return tr("蛆指数"); } } as const;
 export type RatingMode = keyof typeof ratingModes;
-export const overlayModes = { global: "跟随全局", compact: "精简", custom: "自定义" } as const;
+export const overlayModes = { get global() { return tr("跟随全局"); }, get compact() { return tr("精简"); }, get custom() { return tr("自定义"); } } as const;
 export type OverlayMode = keyof typeof overlayModes;
 export type Placement = "row" | "hover" | "hidden";
 
 export const badgeNames: Record<string, string> = {
-  作: "作者", 挂: "出兵或冷却超限", 疑: "疑似出兵分异常", 标: "社区标记", 远: "远程火力异常", 效: "单位击杀效率",
-  小: "疑似小号", 空: "固定翼补给占比", 车: "疑似组排",
+  get 作() { return tr("作者"); }, get 挂() { return tr("出兵或冷却超限"); }, get 疑() { return tr("疑似出兵分异常"); }, get 标() { return tr("社区标记"); }, get 远() { return tr("远程火力异常"); }, get 效() { return tr("单位击杀效率"); },
+  get 小() { return tr("疑似小号"); }, get 空() { return tr("固定翼补给占比"); }, get 车() { return tr("疑似组排"); },
 };
+// The original symbols are stable keys in stored settings and game snapshots.
+const englishSymbols: Record<string, string> = {
+  作: "A", 挂: "!", 疑: "?", 标: "F", 远: "R", 效: "E", 小: "S", 空: "J", 车: "P",
+};
+export const badgeSymbol = (key: string) => locale.value === "en" ? englishSymbols[key] ?? key : key;
+
 export const badgeGroups = [
-  { name: "战报异常", symbols: ["挂", "疑", "远", "效", "空"] },
-  { name: "社区标记", symbols: ["标"] },
-  { name: "身份与组队", symbols: ["作", "小", "车"] },
+  { get name() { return tr("战报异常"); }, symbols: ["挂", "疑", "远", "效", "空"] },
+  { get name() { return tr("社区标记"); }, symbols: ["标"] },
+  { get name() { return tr("身份与组队"); }, symbols: ["作", "小", "车"] },
 ];
 export const features = ["unitPreference", ...Object.keys(badgeNames)];
 export function featureName(key: string) {
-  return key === "unitPreference" ? "单位偏好" : badgeNames[key] ?? key;
+  return key === "unitPreference" ? tr("单位偏好") : badgeNames[key] ?? key;
 }
 
 export type PageOverride = { rating?: RatingMode; placements?: Record<string, Placement> };

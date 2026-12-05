@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, ref, watch } from "vue";
 import type { UnitClass } from "../shared/bindings/UnitClass";
 import { unitIconFile } from "./unit-icon";
@@ -12,7 +13,7 @@ watch(file, () => { failed.value = false; });
 </script>
 <template>
   <img v-if="file && !failed" :src="`${baseUrl}unit-icons/${encodeURIComponent(file)}`" alt="" class="unit-icon" :class="{ white: unitOnly }" loading="lazy" @error="failed = true" />
-  <span v-else-if="unitOnly" class="missing-unit" :title="`${name}：暂无单位图标`">{{ name }}</span>
+  <span v-else-if="unitOnly" class="missing-unit" :title="tr('{0}：暂无单位图标', name)">{{ name }}</span>
   <UnitGlyph v-else :kind="kind" />
 </template>
 <style scoped>

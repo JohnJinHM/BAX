@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import PendingNames from "../shared/PendingNames.vue";
 import { rosterGroups, type RosterRow } from "../shared/roster";
 import { computed, reactive, ref, watch } from "vue";
@@ -43,8 +44,8 @@ function toggleStats(key: string) {
 const groups = computed(() => rosterGroups(current.value).map(g => ({
   ...g,
   specHeading: current.value?.phase === 'ended' && current.value.mode !== 'custom' && current.value.mode !== 'pve'
-    && (!report.value || report.value.mode === 'ranked') && g.key !== 'spectators' ? '本局专精' : null,
-  title: !current.value?.rosterKnown || g.key === 'spectators' ? `${g.title} · ${g.count} 人` : `${g.title} · ${g.count} 人　均分 ${rating(g.averageValue)}（${g.rated} 人有分）`,
+    && (!report.value || report.value.mode === 'ranked') && g.key !== 'spectators' ? tr("本局专精") : null,
+  title: !current.value?.rosterKnown || g.key === 'spectators' ? tr("{0} · {1} 人", g.title, g.count) : tr("{0} · {1} 人　均分 {2}（{3} 人有分）", g.title, g.count, rating(g.averageValue), g.rated),
 })));
 
 const tables = computed(() => {
@@ -54,10 +55,10 @@ const tables = computed(() => {
 
 const clockLine = computed(() => {
   const m = current.value;
-  if (!m?.clock) return m?.rejoined ? "重连进入，没有计时基准，可以在“提醒与计时”里手动校准" : "";
+  if (!m?.clock) return m?.rejoined ? tr("重连进入，没有计时基准，可以在“提醒与计时”里手动校准") : "";
   if (m.phase === "ended") return "";
   const elapsed = now.value - m.clock.startAt;
-  return elapsed < 0 ? `距开局 ${mmss(-elapsed)}` : `已开局 ${mmss(elapsed)}`;
+  return elapsed < 0 ? tr("距开局 {0}", mmss(-elapsed)) : tr("已开局 {0}", mmss(elapsed));
 });
 const preferences = usePlayerValues(() => shown(snapshot.value, "match", "unitPreference")
   ? groups.value.flatMap(group => group.players.map(p => p.id)) : [], commands.unitPreferences);
@@ -81,23 +82,23 @@ async function refresh() {
 <template>
   <section v-if="current" class="card">
     <div class="row head">
-      <h2>比赛 {{ current.matchId }}</h2>
+      <h2>{{ tr("比赛 {0}", current.matchId) }}</h2>
       <span class="tag">{{ phaseNames[current.phase] }}</span>
-      <span v-if="current.rejoined" class="tag">重连</span>
+      <span v-if="current.rejoined" class="tag">{{ tr("重连") }}</span>
       <span v-if="current.connection !== 'connected'" class="tag warn">
-        {{ current.connection === "reconnecting" ? "重连中" : "已断开" }}
+        {{ current.connection === "reconnecting" ? tr("重连中") : tr("已断开") }}
       </span>
       <span v-if="current.map" class="hint">{{ current.map }}</span>
       <span class="hint">{{ rosterSummary(current, report) || waitingSummary(current) }}</span>
       <span class="hint">{{ clockLine }}</span>
-      <button class="refresh" :disabled="refreshing" @click="refresh">刷新资料</button>
+      <button class="refresh" :disabled="refreshing" @click="refresh">{{ tr("刷新资料") }}</button>
     </div>
     <p v-if="message || reportFailure" class="error">{{ message || reportFailure }}</p>
     <p v-if="current.phase === 'ended'" class="hint">
       <template v-if="report || snapshot?.archive.lastArchived === current.matchId">
-        战报已归档：<a href="#" @click.prevent="openMatch(current.matchId)">查看本场战报</a>
+        {{ tr("战报已归档：") }}<a href="#" @click.prevent="openMatch(current.matchId)">{{ tr("查看本场战报") }}</a>
       </template>
-      <template v-else>比赛已结束。BATrace 收录战报后会自动归档，通常要几分钟：<a href="#" @click.prevent="openMatch(current.matchId)">比赛记录</a></template>
+      <template v-else>{{ tr("比赛已结束。BATrace 收录战报后会自动归档，通常要几分钟：") }}<a href="#" @click.prevent="openMatch(current.matchId)">{{ tr("比赛记录") }}</a></template>
     </p>
 
     <PendingNames :match="current" />
@@ -115,13 +116,13 @@ async function refresh() {
         </colgroup>
         <thead>
           <tr>
-            <th class="left" :colspan="table.specHeading ? 1 : 2">玩家</th>
+            <th class="left" :colspan="table.specHeading ? 1 : 2">{{ tr("玩家") }}</th>
             <th v-if="table.specHeading" class="spec-heading">{{ table.specHeading }}</th>
             <th>ELO</th>
-            <th>等级</th>
-            <th>胜率</th>
-            <th>以前同场</th>
-            <th>排位统计</th>
+            <th>{{ tr("等级") }}</th>
+            <th>{{ tr("胜率") }}</th>
+            <th>{{ tr("以前同场") }}</th>
+            <th>{{ tr("排位统计") }}</th>
           </tr>
         </thead>
         <tbody v-for="group in table.groups" :key="group.key">
@@ -130,7 +131,7 @@ async function refresh() {
             <tr :class="{ self: p.isSelf }">
               <td class="left" :colspan="group.specHeading ? 1 : 2">
                 <div class="name-line">
-                  <a class="name" href="#" title="打开玩家档案" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
+                  <a class="name" href="#" :title="tr('打开玩家档案')" @click.prevent="openPlayer(p.id)">{{ p.name }}</a>
                   <UnitPreferenceBadge :preference="preferences[p.id]" />
                   <PlayerBadges page="match" :row="p" />
                   <PlayerRatingBadge :rating="playerRatings[p.id]" />
@@ -138,29 +139,29 @@ async function refresh() {
                 <div v-if="p.logName && p.logName !== p.name" class="hint">{{ p.logName }}</div>
                 <div v-if="p.note" class="note" :title="p.note">✎ {{ p.note }}</div>
               </td>
-              <td v-if="group.specHeading"><span class="specs"><SpecIcon v-for="spec in specsFor(p)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /><span v-if="!specsFor(p).length" class="hint" :title="current.phase === 'ended' && p.team !== 'spectators' ? (report ? '本场战报尚不能确定专精组合' : '等待本场战报') : ''">–</span></span></td>
+              <td v-if="group.specHeading"><span class="specs"><SpecIcon v-for="spec in specsFor(p)" :key="spec.ids[0]" :id="spec.ids[0]!" :label="spec.name" /><span v-if="!specsFor(p).length" class="hint" :title="current.phase === 'ended' && p.team !== 'spectators' ? (report ? tr('本场战报尚不能确定专精组合') : tr('等待本场战报')) : ''">–</span></span></td>
               <td class="num strong">{{ rating(p.profile?.rating) }}</td>
               <td class="num">{{ p.displayLevel ?? '–' }}</td>
               <td class="num">{{ percent(p.profile?.ranked?.winRate) }}</td>
               <td class="num">
-                {{ p.encounters.total }} 次
-                <div v-if="p.encounters.total" class="hint">友 {{ p.encounters.asTeammate }} / 敌 {{ p.encounters.asOpponent }}</div>
+                {{ tr("{0} 次", p.encounters.total) }}
+                <div v-if="p.encounters.total" class="hint">{{ tr("友 {0} / 敌 {1}", p.encounters.asTeammate, p.encounters.asOpponent) }}</div>
               </td>
               <td>
-                <button class="stats-toggle" :aria-label="`${expandedPlayers.has(p.key) ? '收起' : '展开'} ${p.name} 的排位统计`"
+                <button class="stats-toggle" :aria-label="tr('{0} {1} 的排位统计', expandedPlayers.has(p.key) ? tr('收起') : tr('展开'), p.name)"
                   :aria-expanded="expandedPlayers.has(p.key)" :aria-controls="expandedPlayers.has(p.key) ? `stats-${p.key}` : undefined"
-                  @click="toggleStats(p.key)">{{ expandedPlayers.has(p.key) ? '收起' : '展开' }}</button>
+                  @click="toggleStats(p.key)">{{ expandedPlayers.has(p.key) ? tr("收起") : tr("展开") }}</button>
               </td>
             </tr>
             <tr v-if="expandedPlayers.has(p.key)" :id="`stats-${p.key}`">
               <td colspan="7" class="details">
                 <dl>
-                  <div><dt>排名</dt><dd>{{ p.profile?.rank ?? '–' }}</dd></div>
-                  <div><dt>排位场次</dt><dd>{{ p.profile?.ratingGames ?? '–' }}</dd></div>
-                  <div><dt>离场</dt><dd>{{ p.profile?.ranked?.leaves ?? '–' }}</dd></div>
-                  <div><dt>损毁比</dt><dd>{{ ratio(p.profile?.ranked?.killLossRatio) }}</dd></div>
-                  <div><dt>价值比</dt><dd>{{ ratio(p.profile?.ranked?.costRatio) }}</dd></div>
-                  <div><dt>场均时长</dt><dd>{{ minutes(p.profile?.ranked?.averageMinutes) }}</dd></div>
+                  <div><dt>{{ tr("排名") }}</dt><dd>{{ p.profile?.rank ?? '–' }}</dd></div>
+                  <div><dt>{{ tr("排位场次") }}</dt><dd>{{ p.profile?.ratingGames ?? '–' }}</dd></div>
+                  <div><dt>{{ tr("离场") }}</dt><dd>{{ p.profile?.ranked?.leaves ?? '–' }}</dd></div>
+                  <div><dt>{{ tr("损毁比") }}</dt><dd>{{ ratio(p.profile?.ranked?.killLossRatio) }}</dd></div>
+                  <div><dt>{{ tr("价值比") }}</dt><dd>{{ ratio(p.profile?.ranked?.costRatio) }}</dd></div>
+                  <div><dt>{{ tr("场均时长") }}</dt><dd>{{ minutes(p.profile?.ranked?.averageMinutes) }}</dd></div>
                 </dl>
               </td>
             </tr>
@@ -168,13 +169,13 @@ async function refresh() {
         </tbody>
       </table></div>
     </div>
-    <p v-if="expandedPlayers.size" class="hint">损毁比与价值比均为排位累计击毁 ÷ 损失，分别按数量和价值计算。</p>
+    <p v-if="expandedPlayers.size" class="hint">{{ tr("损毁比与价值比均为排位累计击毁 ÷ 损失，分别按数量和价值计算。") }}</p>
   </section>
   <section v-else class="card">
-    <h2>当前对局</h2>
+    <h2>{{ tr("当前对局") }}</h2>
     <template v-if="snapshot">
-      <p>等待进入对局</p>
-      <button class="player-search" @click="openPlayerSearch">在 BATrace 搜索玩家</button>
+      <p>{{ tr("等待进入对局") }}</p>
+      <button class="player-search" @click="openPlayerSearch">{{ tr("在 BATrace 搜索玩家") }}</button>
     </template>
     <LogDirectory />
   </section>

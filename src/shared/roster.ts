@@ -1,3 +1,4 @@
+import { tr } from "../i18n/vue";
 import type { MatchView } from './bindings/MatchView';
 import type { PlayerView } from './bindings/PlayerView';
 import type { Team } from './bindings/Team';
@@ -11,7 +12,7 @@ export const authorPlayerId = 52102;
 
 export function playerLabels(id: number | undefined, labels: MatchView["labels"] | undefined): PlayerLabel[] {
   const existing = id == null ? [] : labels?.[id] ?? [];
-  return id === authorPlayerId ? [{ symbol: "作", detail: "是作者哟=w=" }, ...existing] : existing;
+  return id === authorPlayerId ? [{ symbol: "作", detail: tr("是作者哟=w=") }, ...existing] : existing;
 }
 
 /** 档案列表与详情共用本局已确认的资料，未命中时使用本地记录。 */
@@ -58,7 +59,7 @@ export function currentRelations(match: MatchView | null | undefined) {
 }
 
 function confirmed(p: PlayerView, labels: MatchView["labels"]): RosterRow {
-  return { ...p, labels: playerLabels(p.id, labels), name: p.name?.trim() || p.logName?.trim() || '资料读取中', key: `player-${p.id}`,
+  return { ...p, labels: playerLabels(p.id, labels), name: p.name?.trim() || p.logName?.trim() || tr("资料读取中"), key: `player-${p.id}`,
     displayLevel: p.profile?.level ?? null };
 }
 export function rosterGroups(m: MatchView | null): RosterGroup[] {
@@ -67,7 +68,7 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
     const order: Team[] = m.selfTeam === 'bravo' ? ['bravo', 'alpha', 'spectators'] : ['alpha', 'bravo', 'spectators'];
     return order.map(team => {
       const mine = m.selfTeam === 'alpha' || m.selfTeam === 'bravo';
-      const title = team === 'spectators' ? '旁观者' : mine ? (team === m.selfTeam ? '我方' : '敌方') : team === 'alpha' ? 'Alpha' : 'Bravo';
+      const title = team === 'spectators' ? tr("旁观者") : mine ? (team === m.selfTeam ? tr("我方") : tr("敌方")) : team === 'alpha' ? 'Alpha' : 'Bravo';
       const tone = team === 'spectators' ? 'waiting' : mine ? (team === m.selfTeam ? 'mine' : 'enemy') : team;
       return group(team, title, tone, m.players.filter(p => p.team === team).map(p => confirmed(p,m.labels)));
     }).filter(g => g.count);
@@ -78,17 +79,17 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
   if (m.inferredTeammates?.length) {
     const mine = rows.filter(p => p.isSelf || m.inferredTeammates.includes(p.id));
     mine.forEach(p => assigned.add(p.id));
-    groups.push(group('likely-mine', '推测我方', 'mine', mine));
+    groups.push(group('likely-mine', tr("推测我方"), 'mine', mine));
   }
   let partyCount = 0;
   for (const ids of m.inferredParties ?? []) {
     const party = rows.filter(p => ids.includes(p.id) && !assigned.has(p.id));
     if (party.length < 2) continue;
     party.forEach(p => assigned.add(p.id));
-    groups.push(group(`party-${ids.join('-')}`, `推测同队 ${++partyCount}`, 'waiting', party));
+    groups.push(group(`party-${ids.join('-')}`, tr("推测同队 {0}", ++partyCount), 'waiting', party));
   }
   const rest = rows.filter(p => !assigned.has(p.id));
-  if (rest.length) groups.push(group('waiting', '待分队', 'waiting', rest));
+  if (rest.length) groups.push(group('waiting', tr("待分队"), 'waiting', rest));
   return groups;
 }
 
@@ -121,7 +122,7 @@ export function overlayItems(m: MatchView | null, groups: RosterGroup[]): Overla
   const connected = new Map(m.connectingNames.map((name, i) => [nameKey(name), i]));
   const order = (name: string | null | undefined) => connected.get(nameKey(name)) ?? Number.MAX_SAFE_INTEGER;
   const blocks = pending.length && !groups.some(g => g.key === 'waiting')
-    ? [...groups, group('waiting', '待分队', 'waiting', [])] : groups;
+    ? [...groups, group('waiting', tr("待分队"), 'waiting', [])] : groups;
   return blocks.flatMap(g => {
     const rows: OverlayItem[] = g.players.map(p => ({ kind: 'player', key: unique(p.logName) ?? p.key, tone: g.tone,
       name: p.name, player: p, pending: null }));

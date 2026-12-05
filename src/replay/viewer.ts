@@ -2,6 +2,8 @@
 // 和底部的时间轴，载入一份场景文件后播放。不依赖 Vue 与 Tauri：应用的比赛记录页和独立查看器都用它，
 // 侧栏（导入、观察者、图层、单位信息）由调用方自己做，通过 onChange 和 unitCard 取数据。
 
+import { label as translateLabel, onLocaleChange, t } from "../i18n";
+import { bindText, localizeTemplate } from "../i18n/dom";
 import "./viewer.css";
 import { ReplayAudio } from "./sound";
 import { soundEvents, type Cue } from "./sound-events";
@@ -116,7 +118,6 @@ export class ReplayViewer {
   onChange: (() => void) | null = null;
 
   private theme: ReplayTheme;
-  private labels: typeof playerLabels;
   private units: UnitLayer;
   private badges = new UnitLabels(() => this.stage.invalidate());
   private trails: TrailLayer;
@@ -163,7 +164,6 @@ export class ReplayViewer {
 
   constructor(host: HTMLElement, private options: ViewerOptions) {
     this.theme = options.theme ?? briefingTheme;
-    this.labels = options.labels ?? playerLabels;
     this.root = html("div", "rv");
     const scene = html("div", "rv-scene");
     scene.tabIndex = 0;
@@ -325,8 +325,20 @@ export class ReplayViewer {
     window.addEventListener("keydown", toggleUi);
     this.disposers.push(() => window.removeEventListener("keydown", toggleUi));
 
+    localizeTemplate(this.root);
+    if (options.optionsHost) localizeTemplate(options.optionsHost);
+    this.disposers.push(onLocaleChange(() => {
+      if (!this.options.palette) this.applyTheme();
+      else this.refreshDisplayText();
+    }));
     this.applyTheme();
     this.showEmpty();
+  }
+
+  private refreshDisplayText() {
+    this.buildLegend();
+    this.buildPins();
+    this.stage.invalidate();
   }
 
   // ---------------------------------------------------------------- 载入
@@ -357,11 +369,11 @@ export class ReplayViewer {
       this.setStatus("");
       throw error;
     }
-    let map: ReplayMap | null = null, failure = "";
+    let map: ReplayMap | null = null, failure: Error | undefined;
     try {
       [map] = await Promise.all([this.loadMap(scene), this.feed.ready()]);
     } catch (error) {
-      failure = (error as Error).message;
+      failure = error instanceof Error ? error : new Error(String(error));
     }
     if (token !== this.loadToken) {
       if (map && map !== this.map) map.terrain.dispose();
@@ -383,12 +395,12 @@ export class ReplayViewer {
     this.t = 0;
     this.el.seek.max = String(scene.duration);
     this.el.end.textContent = `/ ${clock(scene.duration)}`;
-    this.el.kicker.textContent = `对局 #${scene.match}`;
-    this.el.title.textContent = scene.mapName || scene.map || "未知地图";
-    this.el.note.textContent = `${scene.players.length} 名玩家 · ${scene.units.length} 个单位 · ${clock(scene.duration)}`;
+    bindText(this.el.kicker, () => t("对局 #{0}", scene.match));
+    bindText(this.el.title, () => scene.mapName || scene.map || t("未知地图"));
+    bindText(this.el.note, () => t("{0} 名玩家 · {1} 个单位 · {2}", scene.players.length, scene.units.length, clock(scene.duration)));
     this.el.empty.hidden = true;
     this.root.classList.add("rv-loaded");
-    this.setStatus(map ? "" : failure ? `地图资源载入失败（${failure}），改用平地显示。` : `没有 ${scene.map ?? "这张地图"} 的地图资源，改用平地显示。`);
+    bindText(this.el.status, () => map ? "" : failure ? t("地图资源载入失败（{0}），改用平地显示。", failure.message) : t("没有 {0} 的地图资源，改用平地显示。", scene.map ?? t("这张地图")));
     this.applyTheme();
     this.resetOverview();
     this.onChange?.();
@@ -414,7 +426,7 @@ export class ReplayViewer {
   }
 
   private showEmpty() {
-    this.el.empty.textContent = this.options.emptyText ?? "";
+    bindText(this.el.empty, () => translateLabel(this.options.emptyText ?? ""));
     this.el.empty.hidden = !this.el.empty.textContent;
     this.root.classList.remove("rv-loaded", "rv-ui-hidden");
     this.root.querySelector("details[open]")?.removeAttribute("open");
@@ -428,7 +440,7 @@ export class ReplayViewer {
     this.el.legend.replaceChildren();
   }
 
-  setStatus(text: string) { this.el.status.textContent = text; }
+  setStatus(text: string) { bindText(this.el.status, () => translateLabel(text)); }
 
   private async loadMap(scene: ReplayScene) {
     this.mapIndex ??= loadMapIndex(this.options.maps).catch(error => { this.mapIndex = null; throw error; });
@@ -560,7 +572,7 @@ export class ReplayViewer {
     this.root.classList.remove("rv-ui-hidden");
     this.root.classList.add("rv-trail-mode");
     this.trailBack.focus({ preventScroll: true });
-    save.textContent = "导出轨迹图 PNG";
+    bindText(save, () => t("导出轨迹图 PNG"));
     save.disabled = true;
     try {
       const { mountTrailMap } = await import("./trail-map");
@@ -581,7 +593,7 @@ export class ReplayViewer {
     this.trailContainer = null;
     this.trailOpener = null;
     this.root.classList.remove("rv-trail-mode");
-    this.el.exportButton.textContent = "导出视频";
+    bindText(this.el.exportButton, () => t("导出视频"));
     this.el.exportButton.disabled = false;
     this.setPlaying(resume && this.resumeAfterTrails);
   }
@@ -619,7 +631,7 @@ export class ReplayViewer {
   }
 
   playerName(id: number) {
-    return this.match?.scene.players.find(p => p.id === id)?.name || `玩家 #${id}`;
+    return this.match?.scene.players.find(p => p.id === id)?.name || t("玩家 #{0}", id);
   }
 
   styleOf(id: number) { return this.styles.get(id); }
@@ -629,7 +641,9 @@ export class ReplayViewer {
     const palette = this.options.palette;
     const theme = this.theme = palette ? { ...base, objective: { ...base.objective, ...palette.teams } } : base;
     const players = this.match?.scene.players ?? [];
-    this.styles = palette?.stylesFor(players) ?? assignPlayerStyles(theme, players, this.observerId, this.labels);
+    this.styles = palette?.stylesFor(players) ?? assignPlayerStyles(theme, players, this.observerId, this.options.labels ?? {
+      self: translateLabel(playerLabels.self), ally: translateLabel(playerLabels.ally), enemy: translateLabel(playerLabels.enemy),
+    });
     this.match?.setStyles(this.styles, theme, this.observerId, !!palette);
     this.stage.setTheme(theme);
     this.units.setTheme(theme);
@@ -641,9 +655,7 @@ export class ReplayViewer {
     this.hud = readHudStyle(this.root);
     this.updateFollowReadout();
     this.trailMap?.refreshColors(theme);
-    this.buildLegend();
-    this.buildPins();
-    this.stage.invalidate();
+    this.refreshDisplayText();
   }
 
   private buildLegend() {
@@ -668,10 +680,10 @@ export class ReplayViewer {
     for (const kind of projectileModelKinds) {
       const dot = html("i");
       dot.style.background = dot.style.color = theme.projectile[kind];
-      dot.title = unitModel(kind).spec.label;
+      dot.title = translateLabel(unitModel(kind).spec.label);
       shot.append(dot);
     }
-    shot.append("导弹 / 航弹 / 间瞄 / 火箭 / 炮弹");
+    shot.append(t("导弹 / 航弹 / 间瞄 / 火箭 / 炮弹"));
     legend.append(shot);
     const zone = html("span", "rv-zone");
     for (const owner of ["neutral", "alpha", "bravo"] as const) {
@@ -679,7 +691,7 @@ export class ReplayViewer {
       box.style.borderColor = theme.objective[owner];
       zone.append(box);
     }
-    zone.append(this.options.palette ? "目标区 中立 / Alpha / Bravo" : "目标区 中立 / 我方 / 对方");
+    zone.append(t(this.options.palette ? "目标区 中立 / Alpha / Bravo" : "目标区 中立 / 我方 / 对方"));
     legend.append(zone);
   }
 
@@ -696,7 +708,7 @@ export class ReplayViewer {
       pins.append(node);
     };
     addDeathBars(pins, scene, this.styles, at => this.seek(at));
-    for (const c of scene.control) pin(c.t, this.theme.objective[this.match.zoneOwner(c.zone, c.t)], `${clock(c.t)} 目标区易手`, "rv-capture");
+    for (const c of scene.control) pin(c.t, this.theme.objective[this.match.zoneOwner(c.zone, c.t)], t("{0} 目标区易手", clock(c.t)), "rv-capture");
   }
 
   // ---------------------------------------------------------------- 播放
@@ -711,11 +723,12 @@ export class ReplayViewer {
       corners.setAttribute("d", active
         ? "M3 8h5V3m8 0v5h5m0 8h-5v5m-8 0v-5H3"
         : "M8 3H3v5m18 0V3h-5m0 18h5v-5M3 16v5h5");
-      button.title = active ? "退出全屏" : "进入全屏";
+      button.title = t(active ? "退出全屏" : "进入全屏");
       button.setAttribute("aria-label", button.title);
     };
     update();
     document.addEventListener("fullscreenchange", update);
+    this.disposers.push(onLocaleChange(update));
     this.disposers.push(() => document.removeEventListener("fullscreenchange", update));
     button.onclick = async () => {
       try {
@@ -741,9 +754,10 @@ export class ReplayViewer {
     const apply = () => {
       this.audio.setVolume(slider.valueAsNumber / 100);
       slider.setAttribute("aria-valuetext", slider.value + "%");
-      label.title = `回放音量 ${slider.value}%`;
+      label.title = t("回放音量 {0}%", slider.value);
     };
     apply();
+    this.disposers.push(onLocaleChange(apply));
     slider.oninput = () => {
       apply();
       if (this.playing && slider.valueAsNumber > 0) void this.prepareAudio();
@@ -1097,7 +1111,7 @@ export class ReplayViewer {
     const duration = this.match?.scene.duration ?? 0;
     seek.style.setProperty("--pct", `${duration ? this.t / duration * 100 : 0}%`);
     setPlayIcon(play, this.playing);
-    play.setAttribute("aria-label", this.playing ? "暂停" : "播放");
+    play.setAttribute("aria-label", t(this.playing ? "暂停" : "播放"));
     play.disabled = !this.match;
     seek.disabled = !this.match;
     speed.textContent = `${this.speed}×`;
@@ -1196,7 +1210,7 @@ export class ReplayViewer {
     canvas.style.opacity = String(this.feed.opacityPercent / 100);
     this.feed.render(canvas, layout, this.t, this.stage.pixelRatio.value, this.styles, this.theme, this.hud, this.reducedMotion.matches);
     const description = rows.map(({ at, killer, victim }) =>
-      `${clock(at)} ${killer?.name ?? "未知单位"}（${killer?.cost ?? "—"} Pts）击毁 ${victim.name}（${victim.cost ?? "—"} Pts）`).join("；");
+      t("{0} {1}（{2} Pts）击毁 {3}（{4} Pts）", clock(at), killer?.name ?? t("未知单位"), killer?.cost ?? "—", victim.name, victim.cost ?? "—")).join("\n");
     if (canvas.getAttribute("aria-label") !== description) canvas.setAttribute("aria-label", description);
   }
 
@@ -1229,7 +1243,7 @@ export class ReplayViewer {
     return {
       id: u.id,
       name: u.name,
-      kind: modelSpecs[roleKindOf(u.kind, u.type, u.role)].label,
+      kind: translateLabel(modelSpecs[roleKindOf(u.kind, u.type, u.role)].label),
       player: u.player,
       playerName: this.playerName(u.player),
       owner: this.styles.get(u.player),

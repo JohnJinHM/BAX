@@ -1,3 +1,4 @@
+import { tr } from "../i18n/vue";
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { commands, errorText } from "../shared/engine";
 import type { MatchDestructions } from "../shared/bindings/MatchDestructions";
@@ -5,7 +6,7 @@ import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { ReplayPlayer } from "../shared/bindings/ReplayPlayer";
 
 export function replayPlayerName(player: ReplayPlayer): string {
-  return player.name || (player.id == null ? "归属未知" : `玩家 #${player.id}`);
+  return player.name || (player.id == null ? tr("归属未知") : tr("玩家 #{0}", player.id));
 }
 
 export function useMatchReplay(selected: () => number | null) {
@@ -44,7 +45,7 @@ export function useMatchReplay(selected: () => number | null) {
     if (id == null || busy.value) return;
     const request = ++revision;
     const previousError = error.value;
-    busy.value = { local: "正在查找本机回放…", import: "正在选择并读取回放…", download: "正在下载回放…" }[action];
+    busy.value = { local: tr("正在查找本机回放…"), import: tr("正在选择并读取回放…"), download: tr("正在下载回放…") }[action];
     error.value = "";
     try {
       const command = { local: commands.matchReplay, import: commands.importReplay, download: commands.downloadReplay }[action];
@@ -75,12 +76,12 @@ export function useMatchReplay(selected: () => number | null) {
     const id = selected();
     if (id == null || busy.value) return;
     const request = ++revision;
-    busy.value = "正在定位本机回放…";
+    busy.value = tr("正在定位本机回放…");
     error.value = "";
     try {
       const local = replay.value ?? await commands.matchReplay(id);
       if (request !== revision) return;
-      if (local?.matchId !== id) { error.value = "本机未找到本场回放。"; return; }
+      if (local?.matchId !== id) { error.value = tr("本机未找到本场回放。"); return; }
       replay.value = local;
       await commands.revealFileLocation(local.path);
     } catch (e) {

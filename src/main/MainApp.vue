@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed, nextTick, ref } from "vue";
 
 import { useAppStatus, useSnapshot } from "../shared/engine";
@@ -29,11 +30,11 @@ async function openUpdate() {
 const panels = { match: MatchPanel, history: HistoryPanel, players: PlayersPanel, reminders: RemindersPanel, settings: SettingsPanel };
 /** 导航与刊头上的页名；英文代号只在皮肤打开刊头时显示 */
 const pages: Record<Tab, { title: string; code: string }> = {
-  match: { title: "当前对局", code: "LIVE MATCH" },
-  history: { title: "比赛记录", code: "MATCH LOG" },
-  players: { title: "玩家", code: "PLAYER FILES" },
-  reminders: { title: "提醒与计时", code: "TIMERS" },
-  settings: { title: "设置", code: "CONFIGURATION" },
+  match: { get title() { return tr("当前对局"); }, code: "LIVE MATCH" },
+  history: { get title() { return tr("比赛记录"); }, code: "MATCH LOG" },
+  players: { get title() { return tr("玩家"); }, code: "PLAYER FILES" },
+  reminders: { get title() { return tr("提醒与计时"); }, code: "TIMERS" },
+  settings: { get title() { return tr("设置"); }, code: "CONFIGURATION" },
 };
 const pageNumber = computed(() => String(tabs.indexOf(tab.value) + 1).padStart(2, "0"));
 
@@ -42,8 +43,8 @@ const logLine = computed(() => logStatus(snapshot.value?.log).text);
 const apiLine = computed(() => {
   const api = snapshot.value?.api;
   if (!api) return "";
-  if (api.inFlight + api.queued > 0) return `正在查询 ${api.inFlight + api.queued} 人`;
-  if (api.lastError) return `上次查询失败：${errorNames[api.lastError.kind]}`;
+  if (api.inFlight + api.queued > 0) return tr("正在查询 {0} 人", api.inFlight + api.queued);
+  if (api.lastError) return tr("上次查询失败：{0}", errorNames[api.lastError.kind]);
   return "";
 });
 </script>
@@ -52,17 +53,17 @@ const apiLine = computed(() => {
   <div class="shell">
     <nav>
       <div class="brand-row">
-        <button type="button" class="back" :disabled="!canGoBack" title="返回上一页" aria-label="返回上一页" @click="goBack">
+        <button type="button" class="back" :disabled="!canGoBack" :title="tr('返回上一页')" :aria-label="tr('返回上一页')" @click="goBack">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M15 8H1.5m7-7-7 7 7 7" /></svg>
         </button>
         <div class="brand">BAX</div>
       </div>
       <button v-for="t in tabs" :key="t" :class="{ active: tab === t }" @click="openTab(t)">{{ pages[t].title }}</button>
       <div class="status">
-        <button v-if="appStatus?.update?.version && (!appStatus.update.automatic || appStatus.update.state === 'ready')" @click="openUpdate">新版本 {{ appStatus.update.version }}</button>
+        <button v-if="appStatus?.update?.version && (!appStatus.update.automatic || appStatus.update.state === 'ready')" @click="openUpdate">{{ tr("新版本 {0}", appStatus.update.version) }}</button>
         <div :class="{ error: snapshot?.log.error }">{{ logLine }}</div>
         <div v-if="apiLine">{{ apiLine }}</div>
-        <div v-if="snapshot?.archive.pending">{{ snapshot.archive.pending }} 场在等战报</div>
+        <div v-if="snapshot?.archive.pending">{{ tr("{0} 场在等战报", snapshot.archive.pending) }}</div>
       </div>
     </nav>
     <main>
@@ -78,11 +79,11 @@ const apiLine = computed(() => {
         </KeepAlive>
       </div>
     </main>
-    <aside v-if="updateVersion" class="update-toast" aria-label="应用更新">
-      <strong role="status">BAX {{ updateVersion }} 可更新</strong>
-      <button type="button" aria-label="关闭更新提醒" class="dismiss" @click="dismissedVersion = updateVersion">×</button>
-      <span class="hint">当前版本 {{ appStatus?.update.currentVersion }}</span>
-      <button type="button" class="primary" @click="openUpdate">查看更新</button>
+    <aside v-if="updateVersion" class="update-toast" :aria-label="tr('应用更新')">
+      <strong role="status">{{ tr("BAX {0} 可更新", updateVersion) }}</strong>
+      <button type="button" :aria-label="tr('关闭更新提醒')" class="dismiss" @click="dismissedVersion = updateVersion">×</button>
+      <span class="hint">{{ tr("当前版本 {0}", appStatus?.update.currentVersion) }}</span>
+      <button type="button" class="primary" @click="openUpdate">{{ tr("查看更新") }}</button>
     </aside>
   </div>
 </template>

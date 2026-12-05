@@ -1,3 +1,4 @@
+import { tr } from "../i18n/vue";
 import type { PlayerFight } from "./bindings/PlayerFight";
 import type { OpeningUnit } from "./bindings/OpeningUnit";
 import type { UnitClass } from "./bindings/UnitClass";
@@ -6,20 +7,20 @@ import type { UnitPreference } from "./bindings/UnitPreference";
 // 1.3.0.1 player-level P10, P50 and P90: recon uses independent sample B, all other axes use sample A.
 export interface RadarAxis { key:string; label:string; base:number; low:number; median:number; unit:string; symbol?:string }
 export const combatAxes: RadarAxis[] = [
-  {key:"kills", label:"击毁", low:18.373348873348874, median:35.5, base:53.42715617715621, unit:"单位"},
-  {key:"objectives", label:"占领", low:1.0, median:2.2283720930232653, base:4.5, unit:"次"},
-  {key:"survival", label:"存活", low:24.73877775335822, median:44.5933109347034, base:61.51584492988853, unit:"%"},
-  {key:"efficiency", label:"效率", low:199.09448818897638, median:247.1240661756352, base:305.7284220209258, unit:"分/分钟"},
+  {key:"kills", get label() { return tr("击毁"); }, low:18.373348873348874, median:35.5, base:53.42715617715621, get unit() { return tr("单位"); }},
+  {key:"objectives", get label() { return tr("占领"); }, low:1.0, median:2.2283720930232653, base:4.5, get unit() { return tr("次"); }},
+  {key:"survival", get label() { return tr("存活"); }, low:24.73877775335822, median:44.5933109347034, base:61.51584492988853, unit:"%"},
+  {key:"efficiency", get label() { return tr("效率"); }, low:199.09448818897638, median:247.1240661756352, base:305.7284220209258, get unit() { return tr("分/分钟"); }},
 ];
 export const preferenceAxes: (RadarAxis & {key:UnitClass; symbol:string; median:number})[] = [
-  {key:"recon", label:"侦察", symbol:"侦", low:4.89690198622153, median:11.58972355293363, base:17.94029415598852, unit:"%"},
-  {key:"infantry", label:"步兵", symbol:"步", low:8.43747553776145, median:14.4199541886054, base:23.63725763901285, unit:"%"},
-  {key:"ifv", label:"步战", symbol:"战", low:0.0, median:4.015658079136326, base:10.672498797419555, unit:"%"},
-  {key:"tank", label:"装甲", symbol:"装", low:4.256655356180692, median:12.44204428175483, base:25.524888901797603, unit:"%"},
-  {key:"artillery", label:"火炮", symbol:"炮", low:1.589082450085989, median:6.830829101133344, base:14.283573551201197, unit:"%"},
-  {key:"airDefense", label:"防空", symbol:"防", low:4.493550387716513, median:10.439486461075866, base:17.386953770713202, unit:"%"},
-  {key:"helicopter", label:"直升机", symbol:"直", low:3.7097886760042034, median:10.952882776357733, base:19.35276787492274, unit:"%"},
-  {key:"jet", label:"固定翼", symbol:"空", low:6.7236015178896995, median:23.710260487449894, base:44.493240925745894, unit:"%"},
+  {key:"recon", get label() { return tr("侦察"); }, get symbol() { return tr("侦"); }, low:4.89690198622153, median:11.58972355293363, base:17.94029415598852, unit:"%"},
+  {key:"infantry", get label() { return tr("步兵"); }, get symbol() { return tr("步"); }, low:8.43747553776145, median:14.4199541886054, base:23.63725763901285, unit:"%"},
+  {key:"ifv", get label() { return tr("步战"); }, get symbol() { return tr("战"); }, low:0.0, median:4.015658079136326, base:10.672498797419555, unit:"%"},
+  {key:"tank", get label() { return tr("装甲"); }, get symbol() { return tr("装"); }, low:4.256655356180692, median:12.44204428175483, base:25.524888901797603, unit:"%"},
+  {key:"artillery", get label() { return tr("火炮"); }, get symbol() { return tr("炮"); }, low:1.589082450085989, median:6.830829101133344, base:14.283573551201197, unit:"%"},
+  {key:"airDefense", get label() { return tr("防空"); }, get symbol() { return tr("防"); }, low:4.493550387716513, median:10.439486461075866, base:17.386953770713202, unit:"%"},
+  {key:"helicopter", get label() { return tr("直升机"); }, get symbol() { return tr("直"); }, low:3.7097886760042034, median:10.952882776357733, base:19.35276787492274, unit:"%"},
+  {key:"jet", get label() { return tr("固定翼"); }, symbol:"空", low:6.7236015178896995, median:23.710260487449894, base:44.493240925745894, unit:"%"},
 ];
 export function validRadarAxis(axis: RadarAxis) {
   const low = axis.low;
@@ -208,7 +209,7 @@ export function preferredModels(fights: PlayerFight[], opening: boolean) {
 
 export function unitPreferenceSections(fights: PlayerFight[]) {
   return [
-    { title: "偏好单位", opening: false, scope: "全场", ...preferredModels(fights, false) },
-    { title: "开局偏好", opening: true, scope: "前 3 分钟", ...preferredModels(fights, true) },
+    { title: tr("偏好单位"), opening: false, scope: tr("全场"), ...preferredModels(fights, false) },
+    { title: tr("开局偏好"), opening: true, scope: tr("前 3 分钟"), ...preferredModels(fights, true) },
   ];
 }

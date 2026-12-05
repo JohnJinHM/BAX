@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed } from "vue";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import { teamNames } from "../shared/format";
@@ -7,15 +8,15 @@ const sides = computed(() => {
   const winner = props.fight.winner;
   const teams = winner === "bravo" ? ["bravo","alpha"] as const : ["alpha","bravo"] as const;
   return teams.map(team => ({team, members:props.fight.roster.filter(p => p.team === team),
-    label:winner == null ? teamNames[team] : team === winner ? "胜方" : "败方"}));
+    label:winner == null ? teamNames[team] : team === winner ? tr("胜方") : tr("败方")}));
 });
 </script>
 <template>
   <span class="rosters">
     <span v-for="s in sides" :key="s.team" class="side">
       <b>{{ s.label }}</b>
-      <span class="members"><span v-for="p in s.members" :key="p.id" :class="{ current:p.id === playerId }" :title="p.id === playerId ? '当前档案玩家' : undefined">{{ p.name ?? 'ID '+p.id }}</span>
-        <small v-if="!s.members.length">名单未记录</small>
+      <span class="members"><span v-for="p in s.members" :key="p.id" :class="{ current:p.id === playerId }" :title="p.id === playerId ? tr('当前档案玩家') : undefined">{{ p.name ?? 'ID '+p.id }}</span>
+        <small v-if="!s.members.length">{{ tr("名单未记录") }}</small>
       </span>
     </span>
   </span>

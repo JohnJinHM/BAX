@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, specializationName, tr } from "../i18n/vue";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, watch } from "vue";
 
 import type { PlayerDetail } from "../shared/bindings/PlayerDetail";
@@ -105,7 +106,7 @@ watch([() => props.id, () => props.searchHit, pageActive], async ([id, hit, acti
     try {
       await commands.saveBatracePlayer(hit);
     } catch (error) {
-      if (current) failure.value = `保存玩家失败：${errorText(error)}`;
+      if (current) failure.value = tr("保存玩家失败：{0}", errorText(error));
       return;
     }
     if (!current) return;
@@ -135,7 +136,7 @@ const historyPoints = computed(() =>
     .map((p) => ({ at: p.at, value: p.rating as number })),
 );
 const specCountry: Record<string, number> = countries;
-const factions = [{ id: 2, name: "美军" }, { id: 1, name: "俄军" }];
+const factions = [{ id: 2, get name() { return tr("美军"); } }, { id: 1, get name() { return tr("俄军"); } }];
 const factionFavorites = computed(() => factions.map(faction => {
   const usage = detail.value?.profile?.favoriteSpecPairs ?? [];
   const pairs = usage.filter(pair => pair.ids.length === 2 && pair.ids.every(id => specCountry[id] === faction.id));
@@ -145,7 +146,7 @@ const factionFavorites = computed(() => factions.map(faction => {
 const maxSpecGames = computed(() => Math.max(1, ...(detail.value?.profile?.favoriteSpecs.map(s => s.games) ?? [])));
 
 function date(at: number): string {
-  return new Date(at).toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return new Date(at).toLocaleString(locale.value, { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 async function saveNote() {
@@ -158,7 +159,7 @@ async function saveNote() {
     if (props.id === id) await load();
     if (drafts.get(id) === body) {
       drafts.delete(id);
-      if (props.id === id) noteMessage.value = { ok: true, text: body.trim() ? "已保存" : "已删除" };
+      if (props.id === id) noteMessage.value = { ok: true, text: body.trim() ? tr("已保存") : tr("已删除") };
     }
   } catch (error) {
     if (props.id === id) noteMessage.value = { ok: false, text: errorText(error) };
@@ -199,9 +200,9 @@ async function refresh(id: number) {
       await load();
       if (pageActive.value && props.id === id) {
         const errors = [
-          profile.status === "rejected" ? "资料刷新失败："+errorText(profile.reason) : "",
-          archive.status === "rejected" ? "对局刷新失败："+errorText(archive.reason) : "",
-          strength.status === "rejected" ? "评级用的比赛摘要没有取到："+errorText(strength.reason) : "",
+          profile.status === "rejected" ? tr("资料刷新失败：")+errorText(profile.reason) : "",
+          archive.status === "rejected" ? tr("对局刷新失败：")+errorText(archive.reason) : "",
+          strength.status === "rejected" ? tr("评级用的比赛摘要没有取到：")+errorText(strength.reason) : "",
         ].filter(Boolean);
         if (errors.length) failure.value = errors.join("；");
       }
@@ -220,105 +221,105 @@ async function refresh(id: number) {
         <UnitPreferenceBadge :preference="preference" />
         <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
         <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
-          :disabled="savingFavorites.has(id)" aria-label="收藏玩家" :title="detail.isFavorite ? '取消收藏' : '收藏玩家'" @click="toggleFavorite">
+          :disabled="savingFavorites.has(id)" :aria-label="tr('收藏玩家')" :title="detail.isFavorite ? tr('取消收藏') : tr('收藏玩家')" @click="toggleFavorite">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9Z" />
           </svg>
         </button>
       </div>
       <PlayerRatingBadge detailed :rating="playerRating" />
-      <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating ? "正在更新评级…" : "正在计算评级…" }}</span>
-      <span v-if="detail?.isSelf" class="tag">本机</span>
+      <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating ? tr("正在更新评级…") : tr("正在计算评级…") }}</span>
+      <span v-if="detail?.isSelf" class="tag">{{ tr("本机") }}</span>
       <span class="hint">ID {{ id }}</span>
-      <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">日志名 {{ detail.logName }}</span>
+      <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">{{ tr("日志名 {0}", detail.logName) }}</span>
       <span v-if="detail?.steamId || searchHit?.steam_id" class="hint">Steam64 {{ detail?.steamId ?? searchHit?.steam_id }}</span>
       <div class="refresh">
         <small v-if="detail?.firstSeenAt != null && archiveReady && !hasSyncedFights && !refreshing" class="hint first-sync">
-          尚未查询近期战局，当前统计仅基于本地战报。
+          {{ tr("尚未查询近期战局，当前统计仅基于本地战报。") }}
         </small>
-        <button title="刷新玩家资料和最近 20 场对局" :disabled="refreshing" @click="refresh(id)">{{ refreshing ? "正在刷新…" : "刷新资料" }}</button>
+        <button :title="tr('刷新玩家资料和最近 20 场对局')" :disabled="refreshing" @click="refresh(id)">{{ refreshing ? tr("正在刷新…") : tr("刷新资料") }}</button>
       </div>
     </div>
     <p v-if="failure" class="error">{{ failure }}</p>
-    <p v-if="missing && refreshing" class="hint" role="status">正在获取玩家资料…</p>
-    <p v-else-if="missing" class="hint">本地还没有这名玩家的资料。点击“刷新资料”可从 STB 获取。</p>
+    <p v-if="missing && refreshing" class="hint" role="status">{{ tr("正在获取玩家资料…") }}</p>
+    <p v-else-if="missing" class="hint">{{ tr("本地还没有这名玩家的资料。点击“刷新资料”可从 STB 获取。") }}</p>
 
     <div v-if="detail" class="overview">
     <div class="stats">
       <div><label>ELO</label><span class="num big">{{ rating(detail.profile?.rating) }}</span></div>
-      <div><label>等级</label><span class="num">{{ detail.profile?.level ?? "–" }}</span></div>
-      <div v-if="detail.traceCount != null && detail.traceCount > 0" :title="detail.traceCheckedAt != null ? `标记查询时间 ${date(detail.traceCheckedAt)}` : undefined"><label>BATrace 标记</label><span class="num">{{ detail.traceCount }} 次</span></div>
-      <div><label>排名</label><span class="num">{{ detail.profile?.rank ?? "–" }}</span></div>
-      <div><label>排位场次</label><span class="num">{{ detail.profile?.ratingGames ?? "–" }}</span></div>
-      <div><label>胜率</label><span class="num">{{ percent(detail.profile?.ranked?.winRate) }}</span></div>
-      <div><label>离场</label><span class="num">{{ detail.profile?.ranked?.leaves ?? "–" }}</span></div>
-      <div><label>损毁比</label><span class="num">{{ ratio(detail.profile?.ranked?.killLossRatio) }}</span></div>
-      <div><label>价值比</label><span class="num">{{ ratio(detail.profile?.ranked?.costRatio) }}</span></div>
-      <div><label>场均时长</label><span class="num">{{ minutes(detail.profile?.ranked?.averageMinutes) }}</span></div>
-      <div><label>资料时间</label><span>{{ ago(detail.fetchedAt, now) }}</span></div>
+      <div><label>{{ tr("等级") }}</label><span class="num">{{ detail.profile?.level ?? "–" }}</span></div>
+      <div v-if="detail.traceCount != null && detail.traceCount > 0" :title="detail.traceCheckedAt != null ? tr('标记查询时间 {0}', date(detail.traceCheckedAt)) : undefined"><label>{{ tr("BATrace 标记") }}</label><span class="num">{{ tr("{0} 次", detail.traceCount) }}</span></div>
+      <div><label>{{ tr("排名") }}</label><span class="num">{{ detail.profile?.rank ?? "–" }}</span></div>
+      <div><label>{{ tr("排位场次") }}</label><span class="num">{{ detail.profile?.ratingGames ?? "–" }}</span></div>
+      <div><label>{{ tr("胜率") }}</label><span class="num">{{ percent(detail.profile?.ranked?.winRate) }}</span></div>
+      <div><label>{{ tr("离场") }}</label><span class="num">{{ detail.profile?.ranked?.leaves ?? "–" }}</span></div>
+      <div><label>{{ tr("损毁比") }}</label><span class="num">{{ ratio(detail.profile?.ranked?.killLossRatio) }}</span></div>
+      <div><label>{{ tr("价值比") }}</label><span class="num">{{ ratio(detail.profile?.ranked?.costRatio) }}</span></div>
+      <div><label>{{ tr("场均时长") }}</label><span class="num">{{ minutes(detail.profile?.ranked?.averageMinutes) }}</span></div>
+      <div><label>{{ tr("资料时间") }}</label><span>{{ ago(detail.fetchedAt, now) }}</span></div>
     </div>
     <div class="radars">
-      <PlayerRadar title="作战效能" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
-      <PlayerRadar title="单位偏好" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
-      <p v-if="archiveReady && Math.min(averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。可点击「刷新资料」补充近期战报。单位偏好仅统计出兵价值可核对的对局。</p>
+      <PlayerRadar :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
+      <PlayerRadar :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
+      <p v-if="archiveReady && Math.min(averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">{{ tr("部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。可点击「刷新资料」补充近期战报。单位偏好仅统计出兵价值可核对的对局。") }}</p>
     </div>
     </div>
-    <p v-else-if="loading" class="hint">正在读取…</p>
+    <p v-else-if="loading" class="hint">{{ tr("正在读取…") }}</p>
 
     <template v-if="detail">
-      <h3>备注</h3>
+      <h3>{{ tr("备注") }}</h3>
       <textarea
         v-model="noteDraft"
-        aria-label="玩家备注"
+        :aria-label="tr('玩家备注')"
         rows="3"
         maxlength="2000"
-        placeholder="只保存在本机，对局时显示在悬浮窗上"
+        :placeholder="tr('只保存在本机，对局时显示在悬浮窗上')"
       />
       <div class="row">
-        <button class="primary" :disabled="!noteDirty || savingNote" @click="saveNote">{{ savingNote ? "保存中…" : "保存备注" }}</button>
-        <button v-if="noteDirty" :disabled="savingNote" @click="drafts.delete(id); noteMessage = null">放弃修改</button>
-        <span v-if="noteDirty" class="hint">未保存</span>
+        <button class="primary" :disabled="!noteDirty || savingNote" @click="saveNote">{{ savingNote ? tr("保存中…") : tr("保存备注") }}</button>
+        <button v-if="noteDirty" :disabled="savingNote" @click="drafts.delete(id); noteMessage = null">{{ tr("放弃修改") }}</button>
+        <span v-if="noteDirty" class="hint">{{ tr("未保存") }}</span>
         <span class="hint num">{{ noteDraft.length }}/2000</span>
-        <span v-if="detail.note && !noteDirty" class="hint">更新于 {{ ago(detail.note.updatedAt, now) }}</span>
+        <span v-if="detail.note && !noteDirty" class="hint">{{ tr("更新于 {0}", ago(detail.note.updatedAt, now)) }}</span>
         <span v-if="noteMessage" :class="noteMessage.ok ? 'ok' : 'error'">{{ noteMessage.text }}</span>
       </div>
 
-      <h3>专精使用</h3>
+      <h3>{{ tr("专精使用") }}</h3>
       <div class="faction-specs">
         <section v-for="faction in factionFavorites" :key="faction.id">
-          <h4>{{ faction.name }}常用专精</h4>
+          <h4>{{ tr("{0}常用专精", faction.name) }}</h4>
           <div v-for="pair in faction.top" :key="pair.ids.join('-')" class="favorite-pair">
             <span class="pair-icons"><SpecIcon v-for="id in pair.ids" :key="id" :id="id" :label="pair.name" /></span>
-            <span>{{ pair.name }}</span><small>{{ pair.games }} 场</small>
+            <span>{{ specializationName(pair.name) }}</span><small>{{ tr("{0} 场", pair.games) }}</small>
           </div>
-          <small v-if="!faction.top.length" class="hint">暂无已识别组合</small>
+          <small v-if="!faction.top.length" class="hint">{{ tr("暂无已识别组合") }}</small>
         </section>
       </div>
-      <p v-if="detail.profile?.specSampleMatches" class="hint">最近 {{ detail.profile.specSampleMatches }} 场多人战报 · 已识别 {{ detail.profile.specIdentifiedMatches }} 场</p>
-      <ul v-if="detail.profile?.favoriteSpecs.length" class="spec-chart" aria-label="专精使用场次">
-        <li v-for="spec in detail.profile.favoriteSpecs" :key="spec.ids[0]" :aria-label="`${spec.name}：${spec.games} 场`" class="reading-row">
+      <p v-if="detail.profile?.specSampleMatches" class="hint">{{ tr("最近 {0} 场多人战报 · 已识别 {1} 场", detail.profile.specSampleMatches, detail.profile.specIdentifiedMatches) }}</p>
+      <ul v-if="detail.profile?.favoriteSpecs.length" class="spec-chart" :aria-label="tr('专精使用场次')">
+        <li v-for="spec in detail.profile.favoriteSpecs" :key="spec.ids[0]" :aria-label="tr('{0}：{1} 场', specializationName(spec.name), spec.games)" class="reading-row">
           <SpecIcon :id="spec.ids[0]!" :label="spec.name" />
-          <span class="spec-name">{{ spec.name }}</span>
+          <span class="spec-name">{{ specializationName(spec.name) }}</span>
           <span class="spec-track" aria-hidden="true"><span :style="{ width: `${spec.games / maxSpecGames * 100}%` }" /></span>
-          <span class="num spec-count">{{ spec.games }} 场</span>
+          <span class="num spec-count">{{ tr("{0} 场", spec.games) }}</span>
         </li>
       </ul>
-      <p v-else class="hint">暂无可识别的多人战报。</p>
+      <p v-else class="hint">{{ tr("暂无可识别的多人战报。") }}</p>
 
       <PlayerUnitPreferences :sections="preferenceSections" />
 
       <div class="archive-summary">
         <section>
-          <h3>同场玩家</h3>
+          <h3>{{ tr("同场玩家") }}</h3>
           <ul v-if="detail.coPlayers.length" class="co-players">
             <li v-for="player in detail.coPlayers" :key="player.id">
               <a :href="`?tab=players&player=${player.id}`" @click.exact.prevent="openPlayer(player.id)">{{ player.name ?? `ID ${player.id}` }}</a>
-              <span class="num">{{ player.games }} 场</span>
+              <span class="num">{{ tr("{0} 场", player.games) }}</span>
             </li>
           </ul>
-          <p v-else class="hint">收录的对局中，暂无同场两次及以上的玩家。</p>
+          <p v-else class="hint">{{ tr("收录的对局中，暂无同场两次及以上的玩家。") }}</p>
         </section>
-        <section><h3>ELO 变化</h3><Sparkline :points="historyPoints" /></section>
+        <section><h3>{{ tr("ELO 变化") }}</h3><Sparkline :points="historyPoints" /></section>
       </div>
 
     </template>

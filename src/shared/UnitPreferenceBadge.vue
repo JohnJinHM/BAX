@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from "../i18n/vue";
 import { computed } from "vue";
 import type { UnitPreference } from "./bindings/UnitPreference";
 import { calibratedAxes, leadingPreference, preferenceAxes } from "./player-analysis";
@@ -17,8 +18,8 @@ const badge = computed(() => {
   const top = leadingPreference(stats, axes.value);
   if (!top) return null;
   return {
-    key: "unitPreference", symbol: top.symbol, title: "单位偏好 · " + top.label,
-    detail: `${stats.games} 场有效排位中，${top.label}的场均出兵价值占比为 ${top.percent.toFixed(2)}%，超过该兵种的高值门槛（${top.threshold.toFixed(2)}%），为门槛的 ${top.ratio.toFixed(2)} 倍。`,
+    key: "unitPreference", symbol: top.symbol, title: tr("单位偏好 · ") + top.label,
+    detail: tr("{0} 场有效排位中，{1}的场均出兵价值占比为 {2}%，超过该兵种的高值门槛（{3}%），为门槛的 {4} 倍。", stats.games, top.label, top.percent.toFixed(2), top.threshold.toFixed(2), top.ratio.toFixed(2)),
   };
 });
 </script>
@@ -28,7 +29,7 @@ const badge = computed(() => {
       <span class="unit-preference" :aria-label="badge.title" v-bind="trigger(badge.key)">{{ badge.symbol }}</span>
     </template>
     <template #graphic>
-      <PlayerRadar compact title="单位偏好" :axes="preferenceAxes" :games="preference.games" :values="values" />
+      <PlayerRadar compact :title="tr('单位偏好')" :axes="preferenceAxes" :games="preference.games" :values="values" />
     </template>
   </HoverTip>
 </template>
