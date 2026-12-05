@@ -28,6 +28,7 @@ import {
   PULSE_SECONDS,
   ReplayStage,
   replayThemes,
+  setPlayIcon,
   sampleTrack,
   TrailLayer,
   unitModel,
@@ -583,7 +584,7 @@ function updatePanel() {
   const seek = el<HTMLInputElement>("seek");
   if (document.activeElement !== seek) seek.value = String(t);
   seek.style.setProperty("--pct", `${t / duration() * 100}%`);
-  el("play").textContent = playing ? "Ⅱ" : "▶";
+  setPlayIcon(el("play"), playing);
   el("play").setAttribute("aria-label", playing ? "暂停" : "播放");
   el("speed").textContent = `${speed}×`;
   if (units.selected !== null) {

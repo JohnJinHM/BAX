@@ -89,3 +89,42 @@ test('teleport speed limits rise from foot to fixed-wing', () => {
   assert.ok(maxSpeedOf(FixedWing) > 400);
   assert.equal(maxSpeedOf(Ship), maxSpeedOf(Vehicle));
 });
+
+test('unit-id overrides fix misclassified gun-mortars (2S40 Floks et al.), breaching APC and gun Stryker', () => {
+  // 2S40 Floks 等自行迫榴炮在单位表里 Role 为 131，但外形为长身管自行火炮而非方箱迫击炮
+  for (const id of [207, 210, 218, 382, 635]) {
+    assert.equal(modelKindOf('artillery', Vehicle, 131, id), 'artillery', `unit ${id}`);
+  }
+  // 常规方箱迫击炮与缺省 unitId 仍保持 mortar
+  assert.equal(modelKindOf('artillery', Vehicle, 131, 5), 'mortar');
+  assert.equal(modelKindOf('artillery', Vehicle, 131, 189), 'mortar');
+  assert.equal(modelKindOf('artillery', Vehicle, 131), 'mortar');
+  // AAVP MICLIC（Role 131）与 Stryker MGS（Role 13）
+  assert.equal(modelKindOf('artillery', Vehicle, 131, 391), 'ifv');
+  assert.equal(modelKindOf('ifv', Vehicle, 13, 24), 'tank');
+});
+
+test('replay controls use inline SVG play/pause icons instead of U+2161 Roman numeral II', async () => {
+  for (const rel of ['../src/replay/viewer.ts', '../src/replay/video-preview.ts', '../src/replay/video-export.ts', '../src/dev/replay-preview.ts']) {
+    const text = await readFile(new URL(rel, import.meta.url), 'utf8');
+    assert.equal(text.includes('Ⅱ'), false, `${rel} should not contain U+2161`);
+  }
+  const previewSrc = await readFile(new URL('../src/replay/video-preview.ts', import.meta.url), 'utf8');
+  assert.match(previewSrc, /PLAY_ICON_SVG\s*=\s*'<svg viewBox="0 0 16 16"/);
+  assert.match(previewSrc, /PAUSE_ICON_SVG\s*=\s*'<svg viewBox="0 0 16 16"/);
+  // 校验 setPlayIcon 在状态未变时不重复写 innerHTML
+  const fake = { dataset: {}, writes: 0, _html: '', set innerHTML(v) { this.writes++; this._html = v; }, get innerHTML() { return this._html; } };
+  const stripped = previewSrc
+    .replace(/^import .*$/gm, '')
+    .replace(/export function mountVideoPreview[\s\S]*$/, '');
+  const modCode = ts.transpileModule(stripped, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { setPlayIcon, PLAY_ICON_SVG, PAUSE_ICON_SVG } = await import(`data:text/javascript;base64,${Buffer.from(modCode).toString('base64')}`);
+  setPlayIcon(fake, false);
+  setPlayIcon(fake, false);
+  assert.equal(fake.writes, 1);
+  assert.equal(fake.innerHTML, PLAY_ICON_SVG);
+  setPlayIcon(fake, true);
+  setPlayIcon(fake, true);
+  assert.equal(fake.writes, 2);
+  assert.equal(fake.innerHTML, PAUSE_ICON_SVG);
+});

@@ -74,7 +74,7 @@ function catalog() {
     if (!set) names.set(kind, (set = new Set()));
     set.add(name.trim());
   };
-  for (const [, type, role, category, , name] of unitRows) add(modelKindOf(unitClass(category, role), type, role), name);
+  for (const [id, type, role, category, , name] of unitRows) add(modelKindOf(unitClass(category, role), type, role, id), name);
   for (const [, kind, , , , name] of ammoRows) if (kind !== "bullet") add(kind, name);
   const sorted = new Map<ModelKind, string[]>();
   for (const [kind, set] of names) sorted.set(kind, [...set].sort((a, b) => a.localeCompare(b, "en")));

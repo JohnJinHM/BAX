@@ -3,6 +3,18 @@ import type { ClipRange, VideoSize } from "./video-export";
 
 export const VIDEO_FPS = 30;
 
+/** 几何 SVG 播放/暂停图标，替代在部分拉丁字体下缺字或基线偏移的 Unicode 字符（U+2161 / U+25B6）。 */
+export const PLAY_ICON_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 2.8a.65.65 0 0 1 .98-.56l8.2 5.2a.65.65 0 0 1 0 1.12l-8.2 5.2a.65.65 0 0 1-.98-.56V2.8Z"/></svg>';
+export const PAUSE_ICON_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.6" width="3.2" height="10.8" rx="0.9"/><rect x="9.3" y="2.6" width="3.2" height="10.8" rx="0.9"/></svg>';
+
+/** 仅在播放状态变化时写入图标，避免播放循环每帧重复修改按钮 DOM。 */
+export function setPlayIcon(button: HTMLElement, playing: boolean) {
+  const state = playing ? "playing" : "paused";
+  if (button.dataset.state === state) return;
+  button.dataset.state = state;
+  button.innerHTML = playing ? PAUSE_ICON_SVG : PLAY_ICON_SVG;
+}
+
 export interface VideoCapture {
   draw(ctx: CanvasRenderingContext2D, time: number, captions: boolean, animationTime: number): void;
   end(): void;
@@ -24,8 +36,8 @@ export function mountVideoPreview(host: HTMLFieldSetElement, capture: (size: Vid
     pending = 0;
     session?.end();
     session = null;
-    play.textContent = "▶";
     play.setAttribute("aria-label", "播放预览");
+    setPlayIcon(play, false);
   }
   function draw() {
     if (!clip || !ctx) return;
@@ -42,7 +54,7 @@ export function mountVideoPreview(host: HTMLFieldSetElement, capture: (size: Vid
     if (session || !clip) { pause(); return; }
     if (position >= clip.end) position = clip.start;
     session = capture(canvas);
-    play.textContent = "Ⅱ";
+    setPlayIcon(play, true);
     play.setAttribute("aria-label", "暂停预览");
     const startTime = performance.now(), from = position;
     const animate = (now: number) => {
