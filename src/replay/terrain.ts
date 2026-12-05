@@ -58,7 +58,7 @@ export interface ReplayTerrain {
 
 export interface BuildingBox { x: number; z: number; w: number; l: number; h: number; yaw: number }
 
-interface BuildingTemplate { geometry: BufferGeometry; matrices: Matrix4[]; enterable: boolean }
+export interface BuildingTemplate { geometry: BufferGeometry; matrices: Matrix4[]; enterable: boolean }
 
 /** 每个模板在 GLB 里只有一个节点，位置、旋转和缩放来自游戏的实例表。 */
 export async function loadBuildingTemplates(bytes: ArrayBuffer): Promise<BuildingTemplate[]> {
@@ -147,31 +147,43 @@ class BuildingSet {
   private signature = "";
   triangles = 0;
 
-  constructor(private root: Group, private materials: ShaderMaterial[]) {}
+  constructor(private root: Group, private materials: ShaderMaterial[], private bounds: Bounds) {}
 
-  /** 一种建筑模板的全部实例；enterable 为 false 的大型地物只画出来，不参与驻守判定。 */
+  /** 一种建筑模板的全部实例；先裁剪地图边界外的远景建筑，enterable 为 false 的大型地物只画出来，不参与驻守判定。 */
   add(template: BufferGeometry, matrices: Matrix4[], enterable = true) {
     const geometry = flatNormals(template);
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
-    const garrison = new InstancedBufferAttribute(new Float32Array(matrices.length * 4), 4).setUsage(DynamicDrawUsage);
-    const destroyedAt = new InstancedBufferAttribute(new Float32Array(matrices.length).fill(Infinity), 1);
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+    const center = new Vector3(), low = new Vector3(), high = new Vector3();
+
+    const kept: Matrix4[] = [];
+    for (const m of matrices) {
+      center.set(cx, 0, cz).applyMatrix4(m);
+      if (center.x < this.bounds.xmin || center.x > this.bounds.xmax || center.z < this.bounds.zmin || center.z > this.bounds.zmax) continue;
+      kept.push(m);
+    }
+    if (!kept.length) {
+      geometry.dispose();
+      return;
+    }
+
+    const garrison = new InstancedBufferAttribute(new Float32Array(kept.length * 4), 4).setUsage(DynamicDrawUsage);
+    const destroyedAt = new InstancedBufferAttribute(new Float32Array(kept.length).fill(Infinity), 1);
     geometry.setAttribute("garrison", garrison);
     geometry.setAttribute("destroyedAt", destroyedAt);
     // 只有含摧毁事件的批次会用到第二遍绘制。同一份几何和实例矩阵供两遍共用。
     geometry.clearGroups();
     geometry.addGroup(0, geometry.getAttribute("position").count, 0);
     geometry.addGroup(0, geometry.getAttribute("position").count, 1);
-    const mesh = new InstancedMesh(geometry, this.materials[0], matrices.length);
+    const mesh = new InstancedMesh(geometry, this.materials[0], kept.length);
     mesh.renderOrder = -2;
     const batch = this.batches.length;
-    const center = new Vector3(), low = new Vector3(), high = new Vector3();
-    matrices.forEach((m, index) => {
+    kept.forEach((m, index) => {
       mesh.setMatrixAt(index, m);
       if (!enterable) return;
       const e = m.elements;
       const sx = Math.hypot(e[0], e[1], e[2]), sz = Math.hypot(e[8], e[9], e[10]);
-      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
       center.set(cx, 0, cz).applyMatrix4(m);
       low.set(cx, box.min.y, cz).applyMatrix4(m);
       high.set(cx, box.max.y, cz).applyMatrix4(m);
@@ -195,8 +207,8 @@ class BuildingSet {
     });
     mesh.computeBoundingSphere();
     this.root.add(mesh);
-    this.batches.push({ geometry, mesh, garrison, destroyedAt, matrices, outline: null });
-    this.triangles += triangles(geometry) * matrices.length;
+    this.batches.push({ geometry, mesh, garrison, destroyedAt, matrices: kept, outline: null });
+    this.triangles += triangles(geometry) * kept.length;
   }
 
   at(x: number, y: number, z: number) {
@@ -383,7 +395,7 @@ export function heightfieldTerrain(
   root.add(new Mesh(geo, ground.material));
 
   const houses = buildingMaterial(light, theme);
-  const set = new BuildingSet(root, [houses.material, houses.destroyed]);
+  const set = new BuildingSet(root, [houses.material, houses.destroyed], bounds);
   const unit = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const q = new Quaternion(), s = new Vector3(), p = new Vector3(), up = new Vector3(0, 1, 0);
   if (opts.buildings?.length) {
@@ -433,7 +445,7 @@ export async function glbTerrain(light: LightUniforms, theme: ReplayTheme, bytes
   const houses = buildingMaterial(light, theme);
   const root = new Group();
   root.add(new Mesh(geo, ground.material));
-  const set = new BuildingSet(root, [houses.material, houses.destroyed]);
+  const set = new BuildingSet(root, [houses.material, houses.destroyed], bounds);
   for (const [template, { matrices, enterable }] of templates) set.add(template, matrices, enterable);
   return finishTerrain(root, bounds, gridHeight(bounds, n, samples), ground, houses, set, theme, triangles(geo), gridHeight(bounds, n, samples, true), [geo, map]);
 }
