@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import type { ReplayStage } from "./stage";
-import { supplyLabelAt, type ReplayScene, type SceneSupply, type SceneUnit } from "./scene";
+import { radarStatusAt, supplyLabelAt, type ReplayScene, type SceneSupply, type SceneUnit } from "./scene";
 import type { SupplyLayer } from "./supplies";
 import type { UnitLayer } from "./unit-layer";
 import type { PlayerStyle } from "./theme";
@@ -20,7 +20,7 @@ function iconIndex(unit: SceneUnit) {
   return row[0];
 }
 const componentSprites = ["LabelIcon_AimShoot", "LabelIcon_AmmoLoad", "LabelIcon_Optics", "LabelIcon_Mobility"];
-const allSprites = ["Label_BG", "Label_Border", "Label_SupplyIcon", "Label_HP_Bg", "Label_HP_Outline", "Label_HP_Progress", "Label_StressGlow", ...componentSprites, "units"];
+const allSprites = ["LabelIcon_Radar", "Label_BG", "Label_Border", "Label_SupplyIcon", "Label_HP_Bg", "Label_HP_Outline", "Label_HP_Progress", "Label_StressGlow", ...componentSprites, "units"];
 const damageColors = [undefined, "#ffc04d", "#ff5551"];
 const stressColors = ["", "#ffd170", "#ff605f"];
 const labelScale = 0.9;
@@ -30,6 +30,7 @@ const pulsePeriod = 3.6;
 export interface LabelRect { left: number; top: number; right: number; bottom: number }
 interface Badge extends LabelRect {
   entity: SceneUnit | SceneSupply; x: number; y: number; selected: boolean; scale: number;
+  radarOn?: boolean;
   supplyTitle?: { text: string; x: number; y: number };
 }
 interface LabelFrame {
@@ -165,7 +166,10 @@ export class UnitLabels {
       const x = Math.round(p.x), y = Math.round(p.y) - 8;
       const selected = unit.id === units.selected;
       const half = labelScale * Math.max(selected ? 48 : 30, Math.min(75, ctx.measureText(unit.name).width / 2 + 3));
-      const badge = { entity: unit, selected, x, y, scale: labelScale, left: x - half, right: x + half, top: y - labelScale * (selected ? 73 : 58), bottom: y };
+      const radarOn = radarStatusAt(unit, time) === "on";
+      // 游戏 Label.prefab 的 Icon_Radar 中心在标签右侧 34，宽 12。
+      const right = x + Math.max(half, radarOn ? 40 * labelScale : 0);
+      const badge = { entity: unit, selected, x, y, radarOn, scale: labelScale, left: x - half, right, top: y - labelScale * (selected ? 73 : 58), bottom: y };
       if (fits(badge)) candidates.push(badge);
     }
     for (const { data, anchor } of supplies.visibleEntries()) {
@@ -247,6 +251,7 @@ export class UnitLabels {
       ctx.restore();
       return false;
     }
+    if (badge.radarOn) draw("LabelIcon_Radar", 28, -27.5, 12, 12, "#00ff66");
     const unit = entity;
     const state = statusAt(unit.status, unit.foot, time);
     const level = state.stressLevel;
