@@ -1,97 +1,95 @@
 # BAX
 
-**简体中文** · [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-《Broken Arrow／断箭》的对局辅助工具。通过本机游戏日志识别对局，优先从游戏数据源获取玩家基础资料与战报，由 BATrace 补充缺失功能，并保存为本地长期记录。
+BAX is a Windows overlay for *Broken Arrow*. It detects matches from your game logs, looks up player profiles and match reports, and keeps a local history of the people you play with. It uses the game's own data services first and supplements them with BATrace.
 
-**当前版本 0.5.3。** 包含对局悬浮窗、主窗口、托盘、计时提醒、玩家档案和战后分析。从 [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest) 下载 Windows x64 安装包或便携版。
+**Download BAX 0.5.3 for Windows x64** as an installer or a portable ZIP. Both include the overlay, desktop window, system tray controls, match reminders, player profiles and post-match analysis. [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest)
 
-从当前源码构建的版本可在「设置 → 语言」中切换简体中文和 English。首次使用跟随系统语言，之后记住本机选择。主窗口、悬浮窗和回放一起切换。
+If you build from the current source, choose **Settings → Language** to switch between English and Simplified Chinese. BAX starts in your system language and remembers your choice on this computer. The main window, overlay and replay viewer switch together.
 
-## 功能
+## Features
 
-已经实现：
+- **Match detection.** BAX finds the game logs automatically and distinguishes replay playback from reconnecting to a live match in game version 1.3.0. The overlay stays collapsed during anonymous deck selection, shows players as they connect during loading, and groups them by team when the roster arrives.
+- **Player ratings.** See both teams' ELO, levels, ranks and ranked records. Cached profiles appear immediately while BAX fetches updates.
+- **Player history.** BAX saves profiles, rating changes and match rosters locally, so you can see how often you've played together. Import older logs to include earlier encounters.
+- **Match clock.** BAX estimates when combat begins. In the matches checked, its estimate was within two seconds of the match report. You can also calibrate the clock against the game screen.
+- **In-game overlay.** The translucent, always-on-top overlay shows the clock and both teams. Lock it to pass mouse input through to the game and keep the game in focus.
+- **Timed reminders.** Set reminders relative to the start of combat. Each one chimes and flashes once per match.
+- **Player lookup.** Search BATrace by nickname, in-game ID or Steam64 ID. Opening a result saves the profile and refreshes the player's latest 20 match reports. For players discovered in logs, BAX prompts before the first match-history lookup. Star players, write notes and review their rating history and play styles. You can adjust the radar chart benchmarks in Settings. [How BAX calculates player statistics](docs/reference/battle-analytics.md)
+- **Specializations.** Check each player's specialization after a match or see how often they used each one across archived reports. Specialization and aircraft predictions reuse the same opponent history. BAX fetches up to 25 missing reports from the game's STB service per match. [How specialization counts work](docs/reference/player-specializations.md)
+- **Aircraft predictions.** Enable **Settings → Overlay → Aircraft predictions** to show cooldown estimates. BAX uses your deck, logs and game screen for your aircraft. It estimates enemy cooldowns from changes in the kill score and past loadouts. Opening alerts for nuclear loadouts draw on opponents' past match reports. A separate **Top scoreboard** option shows both scores and phase time on an opaque background.
+- **Custom and PvE matches.** Rosters show the actual number of players on each team and list spectators. [Match mode detection](docs/reference/match-modes.md)
+- **Updates.** The installed edition downloads signed updates in the background by default. Once the game has closed, exiting BAX installs the update. Settings also lets you turn off automatic updates or update and restart immediately. [Release guide](docs/guides/releases.md)
+- **Post-match analysis.** Compare teams, chart cumulative net deployment and losses, and inspect unit lifetimes and deployment waves. Drill down to individual models in the deployment and supply treemaps, or see how much supply each teammate provided to or drew from others.
+- **Desktop and tray controls.** Use the main window for detailed player profiles, reminders, clock calibration and settings. The tray menu and global shortcuts control the overlay. By default, **Ctrl+Alt+B** shows or hides it and **Ctrl+Alt+L** locks or unlocks it.
+- **Appearance.** Choose the default **Broken Arrow** skin, **Classic** or **Thermal**. Adjust colors, font size, spacing and overlay width. Drag the overlay to snap it to a screen edge. The main window remembers its size and position.
+- **Data source status.** Check each service's availability, response time and last check time in Settings.
 
-- 自动找到游戏日志，区分 1.3.0 录像播放与实战重连。匿名选卡时悬浮窗保持收起，加载时随日志显示已连接昵称，正式名单到达后按队伍展示
-- 每场比赛查询双方玩家的 ELO、等级、排名和排位战绩：先显示本地已有的资料，再刷新
-- 本地保存玩家档案、ELO 变化和比赛名单，统计以前同场的次数；可以导入历史日志
-- 推算正式开局时刻，与战报的误差在 2 秒以内；可以对照游戏画面手动校准
-- 对局悬浮窗：置顶、半透明，显示计时和双方玩家；锁定时鼠标穿透到游戏，不抢游戏焦点
-- 计时提醒：按正式开局后的时间点响铃并闪烁，每场每条只提醒一次
-- 玩家页可按昵称、游戏内 ID 或 Steam64 搜索 BATrace 玩家。打开搜索结果后会保存该玩家，并刷新资料和最近 20 场战报。日志收录的玩家首次查询战局前会显示提示。可在档案昵称旁收藏玩家，或在档案中写备注、查看 ELO 历史和作战偏好。雷达图基准可在设置中调整，详见[统计口径](docs/reference/battle-analytics.md)。
-- 比赛结束后可查看本局专精。个人页按已归档战报统计专精场次。专精与空军情报共用敌方历史战报，每局最多向 STB 补取 25 份，见[统计口径](docs/reference/player-specializations.md)。
-- 「设置 → 悬浮窗 → 空军预测」默认关闭。开启后，己方战机冷却使用本机卡组、日志和游戏画面，敌机冷却结合击杀分变化和历史挂载推断，开局核挂载提示来自对手以往的战报。设置中可单独切换顶部计分覆盖，开启后以全不透明背景显示双方分数和阶段时间。
-- 自定义与 PvE：按实际人数显示双方与旁观者，见[模式识别](docs/reference/match-modes.md)
-- 安装版默认在后台下载签名更新，游戏关闭后随 BAX 退出静默安装。设置中可关闭自动更新或立即更新并重启。见[发布指南](docs/guides/releases.md)
-- 战后分析提供双方对比、累计净出兵与损失曲线、存续时间和出兵批次。出兵分布与补给消耗树图可下钻至单位型号，补给往来图可对照队友间使用和提供的补给量。
-- 主窗口：完整的玩家资料表、提醒与校准、设置；托盘菜单与全局快捷键（默认 Ctrl+Alt+B 显示或隐藏、Ctrl+Alt+L 锁定或解锁）
-- 外观默认使用「断箭」，也可切换「经典」或「热成像」，调整颜色、字号与间距。悬浮窗可调整宽度、拖动吸附屏幕边缘，主窗口记住位置与大小。
-- 数据源状态：设置中手动查询各接口的可用性、响应时间和检查时间
+For the rules behind the single-character player badges and the use of historical STB match reports, see [ADR-0016](docs/adr/0016-player-labels-and-stb-history.md).
 
-玩家单字标签、判定规则与 STB 历史战报见 [ADR-0016](docs/adr/0016-player-labels-and-stb-history.md)。
+## Data sources
 
-## 数据来源
-
-| 来源 | 用途 |
+| Source | What BAX uses it for |
 |---|---|
-| 本机 GameLogs | 识别对局、阶段、正式名单、本机队伍与比赛结束 |
-| `api.brokenarrowgame.tech` | 优先获取已知玩家 ID 的基础资料、近期比赛 ID 和部分累计统计 |
-| `s3.brokenarrowgame.tech` | 读取完整战报，包括比赛结果、玩家统计和单位挂载。缺失的敌方历史战报也从这里补取 |
-| [BATrace](https://bot.batrace.top/) | 提供社区标记、昵称搜索和单位／专精目录 |
+| Local GameLogs | Detect matches, phases, confirmed rosters, your team and the end of a match |
+| `api.brokenarrowgame.tech` | Look up known player IDs, recent match IDs and some career statistics |
+| `s3.brokenarrowgame.tech` | Retrieve full reports with results, player statistics and unit loadouts, including missing reports for past opponents |
+| [BATrace](https://bot.batrace.top/) | Look up community tags, search by nickname and browse the unit and specialization catalogs |
 
-BAX 在本机转换字段、合并缺失资料，复用缓存并合并重复请求；各来源分别处理限流和故障暂停。网络失败时保留已有玩家资料和已归档战报。加载时日志给出数字 ID 即可预取资料，仅有昵称时只展示昵称。
+BAX combines fields from these sources locally, reuses cached results and merges duplicate requests. Each service has its own rate limiting and retry backoff. A failed request leaves existing profiles and archived reports intact. During loading, a numeric player ID lets BAX fetch the profile early. If the log has only a nickname, the overlay displays that name.
 
-目前已验证玩家基础资料及排位、自定义战报。累计价值等统计字段仍需要补充源，PvE 战报覆盖情况尚未确认；接口的正式配额与服务承诺也未确认。可以在**设置 → 数据源 → 查询数据源状态**查看当前检查结果。字段映射与缓存规则见[数据源参考](docs/reference/batrace-api.md)，样本和限制见[兼容性验证](docs/validation/upstream-api-compatibility.md)。
+Player profiles and ranked and custom match reports have been verified. Some career totals still require a supplementary source. PvE report coverage, official quotas and service guarantees remain unconfirmed. Open **Settings → Data sources → Check data sources** for current results. [Field mapping and caching](docs/reference/batrace-api.md) · [Verified samples and limitations](docs/validation/upstream-api-compatibility.md)
 
-## 技术栈
+## Technology
 
-Rust 后台，SQLite 本地存储，Tauri 桌面外壳，Vue 3＋TypeScript 前端，目标平台为 Windows。选型见 [ADR-0001](docs/adr/0001-desktop-stack.md) 与 [ADR-0006](docs/adr/0006-frontend-stack.md)，两者都等资源占用的验证结果确认。
+BAX targets Windows. It uses Rust for the backend, SQLite for local storage, Tauri for the desktop shell, and Vue 3 with TypeScript for the frontend. The desktop and frontend decisions are pending resource-usage measurements. [Desktop stack](docs/adr/0001-desktop-stack.md) · [Frontend stack](docs/adr/0006-frontend-stack.md)
 
-## 试用
+## Run from source
 
-需要 Rust 1.88 或更新版本、MSVC 生成工具和 Node.js 22.12 或更新版本，详见[开发指南](docs/guides/development.md)。
+Install Rust 1.88 or later, the MSVC build tools and Node.js 22.12 or later. [Development guide](docs/guides/development.md)
 
 ```powershell
 pwsh -File scripts/build.ps1 -Mode Dev
 cargo build --release -p bax-cli
-.\target\release\bax.exe logs import   # 可选：导入历史日志，用于统计以前同场的次数
-.\target\debug\bax-app.exe # 启动桌面应用，常驻托盘
+.\target\release\bax.exe logs import   # Optional: include encounters from older logs
+.\target\debug\bax-app.exe              # Launch the desktop app in the system tray
 ```
 
-不需要窗口时，`.\target\release\bax.exe run` 在命令行里显示同样的信息。
+For a terminal view of the match, run `.\target\release\bax.exe run`.
 
-安装版数据保存在 `%LOCALAPPDATA%\BAX`，便携版双击程序或启动脚本均使用程序旁的 `data` 目录。迁移前退出 BAX，将完整的 `data` 放到新程序旁，或用 `BAX_DATA_DIR` 指定其位置。升级已有数据库结构前，BAX 会在数据目录保存对应旧版本的备份（如 `bax.db.v7.bak`）。回到旧版时需使用对应版本的备份。
+The installed edition stores its data in `%LOCALAPPDATA%\BAX`. The portable edition uses the `data` folder beside the executable whether you launch it directly or use the launcher script. To move a portable installation, exit BAX and copy the entire `data` folder beside the new executable, or point `BAX_DATA_DIR` to the folder. Before upgrading an existing database, BAX creates a versioned backup such as `bax.db.v7.bak` in its data folder. Use the matching backup if you return to an older version.
 
-## Windows 构建
+## Build for Windows
 
 ```powershell
-pwsh -File scripts/build.ps1 -Mode Dev       # 独立 Debug EXE
-pwsh -File scripts/build.ps1 -Mode Portable  # 便携 ZIP
-pwsh -File scripts/build.ps1 -Mode Installer # NSIS 安装包
+pwsh -File scripts/build.ps1 -Mode Dev       # Standalone debug executable
+pwsh -File scripts/build.ps1 -Mode Portable  # Portable ZIP
+pwsh -File scripts/build.ps1 -Mode Installer # NSIS installer
 ```
 
-构建依赖、产物位置和增量构建方法见[打包指南](docs/guides/packaging.md)。
+For build dependencies, output paths and incremental builds, see the [packaging guide](docs/guides/packaging.md).
 
-## 文档
+## Documentation
 
-| 文档 | 内容 |
+The detailed project guides are in Simplified Chinese.
+
+| Document | Contents |
 |---|---|
-| [项目规划](docs/planning/project-plan.md) | 范围、数据来源、技术方案与推进顺序 |
-| [总体架构](docs/architecture/overview.md) | 模块、数据流、仓库结构 |
-| [架构决策记录](docs/adr/README.md) | 关键决定及其理由 |
-| [可行性验证](docs/validation/README.md) | 五项验证的进度与记录 |
-| [开发指南](docs/guides/development.md) | 环境、构建、测试与命令行工具 |
-| [文档索引与约定](docs/README.md) | 文档放在哪里、怎么写、何时更新 |
-| [协作约定](CONTRIBUTING.md) | 分支、提交与版本 |
+| [Project plan](docs/planning/project-plan.md) | Scope, data sources, technical approach and development order |
+| [Architecture overview](docs/architecture/overview.md) | Modules, data flow and repository layout |
+| [Architecture decision records](docs/adr/README.md) | Key decisions and their rationale |
+| [Validation notes](docs/validation/README.md) | Progress and findings from five feasibility checks |
+| [Development guide](docs/guides/development.md) | Setup, builds, tests and the command-line tools |
+| [Documentation index](docs/README.md) | Where documents live, how to write them and when to update them |
+| [Contributing](CONTRIBUTING.md) | Branches, commits and versioning |
 
-## 致谢
+## Acknowledgments
 
-- BA-ELO-Overlay 作者 [零壹ZERONE](https://space.bilibili.com/501523106)（哔哩哔哩）：BAX 以 BA-ELO-Overlay 为基础重新实现，日志识别、玩家查询和悬浮窗都从它起步。
-- [BATrace](https://bot.batrace.top/) 数据站：提供玩家资料、战报和单位目录，BAX 的早期验证和补充数据都依靠它。
-- [VRCX](https://github.com/vrcx-team/VRCX)：灵感来源，玩家档案、备注与历史记录的组织方式受它启发。
+- [零壹ZERONE](https://space.bilibili.com/501523106) created BA-ELO-Overlay, the starting point for BAX's log detection, player lookup and overlay.
+- [BATrace](https://bot.batrace.top/) provided the profiles, reports and unit catalog used in early validation and continues to supply community data.
+- [VRCX](https://github.com/vrcx-team/VRCX) inspired the way BAX organizes player profiles, notes and encounter history.
 
-## 来源与许可
+## License and attribution
 
-BAX 采用 MIT 许可，见 [LICENSE](LICENSE)。
-
-BAX 以 BA-ELO-Overlay 原型为基础重新实现，已取得原作者同意。原型同样采用 MIT 许可。原型、游戏素材与字体的来源与许可声明见 [NOTICE.md](NOTICE.md)。
+BAX is distributed under the [MIT License](LICENSE). It reimplements the MIT-licensed BA-ELO-Overlay prototype with the original author's permission. For the prototype, game assets and font credits, see [NOTICE.md](NOTICE.md).
