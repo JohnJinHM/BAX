@@ -10,7 +10,11 @@ foot: boolean,
 /**
  * 单位表的 Type（2 徒步、4 车辆、8 旋翼、16 固定翼、32 舰船）；表里查不到时为空。
  */
-type: number | null, role: number | null, status?: UnitStatusTrack, options?: Array<number>, born: number, end: number | null, death: number | null, 
+type: number | null, role: number | null, status?: UnitStatusTrack, options?: Array<number>, 
+/**
+ * 实时防空雷达开关轨迹（[时间, 1|0, ...]；由 0xd1 0x00 cmd=22 解码）。
+ */
+radar?: Array<number>, born: number, end: number | null, death: number | null, 
 /**
  * 时间、x、y、z 依次排列。
  */

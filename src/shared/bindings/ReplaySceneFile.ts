@@ -28,4 +28,8 @@ deaths: Array<[number, number, number]>, control: Array<SceneControl>,
 /**
  * 这局启用的目标区个数，前端据此挑开局布局。
  */
-zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, supplyExplosions: Array<SupplyExplosion>, };
+zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplies: Array<SceneSupply>, supplyExplosions: Array<SupplyExplosion>, 
+/**
+ * 至少一个单位有已解码的雷达开关记录。
+ */
+hasRadarTelemetry?: boolean, };

@@ -55,6 +55,10 @@ pub struct ReplaySceneFile {
     pub building_destructions: Vec<(f64, i32)>,
     pub supplies: Vec<SceneSupply>,
     pub supply_explosions: Vec<SupplyExplosion>,
+    /// 至少一个单位有已解码的雷达开关记录。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub has_radar_telemetry: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -121,6 +125,10 @@ pub struct SceneUnit {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub options: Option<Vec<i64>>,
+    /// 实时防空雷达开关轨迹（[时间, 1|0, ...]；由 0xd1 0x00 cmd=22 解码）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub radar: Option<Vec<f64>>,
     pub born: f64,
     pub end: Option<f64>,
     pub death: Option<f64>,
@@ -571,6 +579,8 @@ enum EntityKind {
         unit: i64,
         info: Option<usize>,
         status: UnitStatusTrack,
+        /// 防空雷达开关历史（回放毫秒与 0/1 状态）。
+        radar: Vec<(i64, u8)>,
     },
     Missile {
         ammo: Option<i64>,
@@ -676,6 +686,58 @@ fn open(path: &Path, id: Option<MatchId>) -> Result<ReplaySceneFile, String> {
     assemble(model, metadata, roster, &stream)
 }
 
+/// 解析 0xd1 0x00（NetworkUnitValuesSync）同步包中的防空雷达开关命令：
+/// - 包体为 entityCount × (netId: signed, propCount: varint, propCount × (propId: u8 [+ 2B when 0xff], blob: varint-len))
+/// - propId === 0x0a（UnitCommand）内字段 1 === 22（0x16，RadarSwitchCommand），字段 2 首字节 bit 0 表示雷达开启（1）/ 关闭（0）
+///   （0x01 移动防空开 / 0x03 固定部署 SAM 开 / 0x00 或 0x02 关）。
+fn read_unit_sync_frame(
+    payload: &[u8],
+    ms: i64,
+    index: &HashMap<i64, usize>,
+    entities: &mut [Entity],
+) -> Wire<()> {
+    let mut packet = sized_packet(payload, 2)?;
+    let entity_count = packet.varint()?;
+    for _ in 0..entity_count {
+        let net = packet.signed()?;
+        let prop_count = packet.varint()?;
+        let mut entity_idx: Option<Option<usize>> = None;
+        for _ in 0..prop_count {
+            let prop_id = packet.byte()?;
+            if prop_id == 0xff {
+                packet.take(2)?; // 扩展同步属性头（实测为 0x00 0xff）
+            }
+            let blob = packet.blob()?;
+            if prop_id != 0x0a || blob.len() < 2 {
+                continue;
+            }
+            let Some(idx) = *entity_idx.get_or_insert_with(|| index.get(&net).copied()) else {
+                continue;
+            };
+            let EntityKind::Unit { radar, .. } = &mut entities[idx].kind else {
+                continue;
+            };
+            let Ok(cmd) = Fields::parse(blob) else {
+                continue;
+            };
+            if cmd.int(1) != Some(22) {
+                continue;
+            }
+            let Some(&first) = cmd.bytes(2).and_then(|d| d.first()) else {
+                continue;
+            };
+            let active = u8::from((first & 1) != 0);
+            if radar.last().is_some_and(|&(time, _)| time == ms) {
+                radar.pop();
+            }
+            if radar.last().is_none_or(|&(_, previous)| previous != active) {
+                radar.push((ms, active));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn assemble(
     model: Model,
     metadata: Metadata,
@@ -747,6 +809,7 @@ fn assemble(
                         unit,
                         info: instance.info_index,
                         status: UnitStatusTrack::initial(&descriptor, unit, &info.options, ms)?,
+                        radar: Vec::new(),
                     }
                 } else if key == b"Supply" {
                     let mut stock = SupplyStock {
@@ -782,6 +845,10 @@ fn assemble(
                         entities.push(entity);
                     }
                 }
+            }
+            (0xd1, 0x00) => {
+                // 兼容未知未来版本的扩展同步属性，不中断回放导入
+                let _ = read_unit_sync_frame(payload, ms, &index, &mut entities);
             }
             (0xdd, 0x00) => status::read_values(payload, ms, &index, &mut entities)?,
             (0x02, 0x05) => {
@@ -990,7 +1057,12 @@ fn assemble(
                         .collect(),
                 });
             }
-            EntityKind::Unit { unit, info, status } => {
+            EntityKind::Unit {
+                unit,
+                info,
+                status,
+                radar,
+            } => {
                 let row = units_table.get(&unit);
                 let info = info.and_then(|i| details.unit_infos.get(i));
                 let options = info.map_or(&[][..], |i| &i.options[..]);
@@ -1025,6 +1097,14 @@ fn assemble(
                         role: row.map(|r| r.role),
                         status: status.aligned(seconds),
                         options: (!options.is_empty()).then(|| options.to_vec()),
+                        radar: (!radar.is_empty()).then(|| {
+                            radar
+                                .into_iter()
+                                .flat_map(|(ms, active)| {
+                                    [round_to(seconds(ms), 1000.0), f64::from(active)]
+                                })
+                                .collect()
+                        }),
                         born,
                         end,
                         death: death_of.get(&e.id).copied(),
@@ -1138,7 +1218,7 @@ fn assemble(
         });
     }
 
-    let units = drafts
+    let units: Vec<SceneUnit> = drafts
         .into_iter()
         .zip(carried)
         .map(|(d, carried)| SceneUnit {
@@ -1172,6 +1252,7 @@ fn assemble(
         })
         .collect();
 
+    let has_radar_telemetry = units.iter().any(|u| u.radar.is_some());
     Ok(ReplaySceneFile {
         format: 1,
         match_id: model.id,
@@ -1198,6 +1279,7 @@ fn assemble(
         building_destructions,
         supplies,
         supply_explosions,
+        has_radar_telemetry: has_radar_telemetry.then_some(true),
     })
 }
 

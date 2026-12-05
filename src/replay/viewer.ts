@@ -14,7 +14,7 @@ import { projectileModelKinds, unitModel } from "./models";
 import { ObjectiveLayer } from "./objectives";
 import { clock, MatchPlayback, type MatchOptions } from "./playback";
 import { ProjectileLayer } from "./projectiles";
-import { prepareScene, sampleTrack, supplyLabelAt, type ReplayScene, type SceneFile } from "./scene";
+import { prepareScene, radarLabelAt, sampleTrack, supplyLabelAt, type ReplayScene, type SceneFile } from "./scene";
 import { INITIAL_YAW, ReplayStage, type Projection } from "./stage";
 import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
 import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
@@ -63,6 +63,7 @@ export interface UnitCard {
   playerName: string;
   owner: PlayerStyle | undefined;
   status: string;
+  radar: string | null;
   readings: ReturnType<typeof statusAt> | undefined;
 }
 
@@ -153,7 +154,7 @@ export class ReplayViewer {
   private layerInputs = new Map<keyof ViewerLayers, HTMLInputElement>();
   private el: {
     scene: HTMLDivElement; labels: HTMLDivElement; hover: HTMLDivElement; kicker: HTMLParagraphElement; title: HTMLDivElement;
-    note: HTMLSpanElement; legend: HTMLDivElement; caption: HTMLCanvasElement;
+    note: HTMLSpanElement; radar: HTMLDivElement; legend: HTMLDivElement; caption: HTMLCanvasElement;
     status: HTMLParagraphElement; empty: HTMLDivElement; play: HTMLButtonElement; clock: HTMLTimeElement; end: HTMLSpanElement;
     exportButton: HTMLButtonElement; speed: HTMLButtonElement; pins: HTMLDivElement; seek: HTMLInputElement;
     follow: HTMLDivElement; followName: HTMLElement;
@@ -185,7 +186,9 @@ export class ReplayViewer {
     title.setAttribute("role", "heading");
     title.setAttribute("aria-level", "3");
     const note = html("span");
-    titleBox.append(kicker, title, note);
+    const radar = html("div", "rv-unit-radar");
+    radar.hidden = true;
+    titleBox.append(kicker, title, note, radar);
     const legend = html("div", "rv-legend");
     const follow = html("div", "rv-follow");
     follow.hidden = true;
@@ -239,7 +242,7 @@ export class ReplayViewer {
     this.root.append(scene, transport);
     host.append(this.root);
 
-    this.el = { scene, labels, hover, kicker, title, note, legend, caption, status, empty, play, exportButton, clock: time, end, speed, pins, seek, follow, followName };
+    this.el = { scene, labels, hover, kicker, title, note, radar, legend, caption, status, empty, play, exportButton, clock: time, end, speed, pins, seek, follow, followName };
 
     const timelineResize = new ResizeObserver(() => this.buildPins());
     timelineResize.observe(pins);
@@ -1079,7 +1082,14 @@ export class ReplayViewer {
 
   private lastUnitChange = 0;
   private updateTransport() {
-    const { play, clock: time, seek, speed } = this.el;
+    const { play, clock: time, seek, speed, radar } = this.el;
+    const unit = this.selected === null ? undefined : this.match?.scene.byId.get(this.selected);
+    const state = unit && radarLabelAt(unit, this.t);
+    const readout = state && unit ? `${unit.name} · ${state}` : "";
+    if (radar.textContent !== readout) {
+      radar.textContent = readout;
+      radar.hidden = !readout;
+    }
     time.textContent = clock(this.t);
     if (document.activeElement !== seek) seek.value = String(this.t);
     const duration = this.match?.scene.duration ?? 0;
@@ -1156,7 +1166,7 @@ export class ReplayViewer {
     const card = this.unitCard(id);
     if (card) {
       if (id === this.selected) return;
-      hover.replaceChildren(Object.assign(html("b"), { textContent: card.name }), ` ${card.owner?.label ?? ""} · ${card.playerName} · ${card.status}`);
+      hover.replaceChildren(Object.assign(html("b"), { textContent: card.name }), ` ${card.owner?.label ?? ""} · ${card.playerName} · ${card.status}${card.radar ? ` · ${card.radar}` : ""}`);
       hover.style.setProperty("--rv-tag", card.owner?.color ?? this.theme.players.neutral);
     } else {
       if (this.badges.showsSupplyTitle(id)) return;
@@ -1222,6 +1232,7 @@ export class ReplayViewer {
       playerName: this.playerName(u.player),
       owner: this.styles.get(u.player),
       status: match.status(u.id, this.t),
+      radar: radarLabelAt(u, this.t),
       readings: u.status && this.t >= u.born && this.t < (u.death ?? Infinity) && this.t < (u.end ?? Infinity)
         ? statusAt(u.status, u.foot, this.t) : undefined,
     };

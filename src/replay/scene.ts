@@ -5,6 +5,7 @@
 // 目标区的轮廓不在回放里，由查看器按地图资源补上（maps.ts 的 matchZones）。
 
 import type { UnitClass } from "../shared/bindings/UnitClass";
+import radarHardware from "./radar-hardware.json";
 import { latestSample, type UnitStatusTrack, type ValueSample } from "./unit-status";
 import type { ModelKind, ProjectileKind } from "./models";
 import { smoothTrack } from "./tracks";
@@ -28,6 +29,8 @@ export interface SceneFile {
     type?: number | null; role?: number | null;
     status?: UnitStatusTrack;
     options?: number[];
+    /** 实时防空雷达开关轨迹（[t0, 1|0, t1, 1|0, ...]，由 0xd1 0x00 cmd=22 解码）。 */
+    radar?: number[];
     born: number; end: number | null; death: number | null; track: number[]; carried?: [number, number, number][];
   }[];
   missiles: { id: number; player: number; ammo: number; source: number | null; target: number | null; born: number; end: number | null; track: number[] }[];
@@ -46,6 +49,8 @@ export interface SceneFile {
   zoneCount?: number | null;
   /** 目标区轮廓（场景坐标）；场景文件里没有时由查看器按地图补上。 */
   zones?: { uid: number; name: string; outline: [number, number][] }[];
+  /** 是否已从回放流解析 0xd1 0x00 实时防空雷达开关事件（旧导出静态 JSON 为 false/undefined）。 */
+  hasRadarTelemetry?: boolean;
 }
 
 // ---------------------------------------------------------------- 取样用的结构
@@ -90,6 +95,8 @@ export interface SceneUnit {
   model: ModelKind;
   options?: number[];
   status?: UnitStatusTrack;
+  /** 实时防空雷达开关轨迹（[t0, 1|0, t1, 1|0, ...]）。 */
+  radar?: number[];
   born: number;
   /** 回放流移除对象的时刻；可能比击毁晚几十秒。 */
   end: number | null;
@@ -126,6 +133,8 @@ export interface ReplayScene {
   control: SceneFile["control"];
   zoneCount: number | null;
   zones: NonNullable<SceneFile["zones"]>;
+  /** 至少一个单位有雷达开关轨迹；各单位状态由自身轨迹决定。 */
+  hasRadarTelemetry: boolean;
 }
 
 /** 残骸留在原地的最长时间（秒）；回放流更早移除对象时以移除为准。 */
@@ -145,6 +154,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
       id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, cost: u.cost ?? null, thumbnail: u.thumbnail ?? null, foot: !!u.foot,
       type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role),
       born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks, status: u.status, options: u.options,
+      ...(u.radar?.length ? { radar: u.radar } : {}),
     } satisfies SceneUnit;
   });
   const missiles = file.missiles
@@ -166,17 +176,46 @@ export function prepareScene(file: SceneFile): ReplayScene {
     supplies: file.supplies ?? [],
       supplyExplosions: file.supplyExplosions ?? [],
     deaths: file.deaths, control: file.control, zoneCount: file.zoneCount ?? null, zones: file.zones ?? [],
+    hasRadarTelemetry: units.some(u => (u.radar?.length ?? 0) > 0),
   };
+}
+
+export type RadarLiveState = "on" | "off" | "unknown" | "none";
+
+/** 只把已经观测到的开关命令作为状态。旧场景和首次命令前均保留未知。 */
+export function radarStatusAt(unit: Pick<SceneUnit, "unit" | "options" | "radar">, t: number): RadarLiveState {
+  const track = unit.radar;
+  if (track && track.length >= 2) {
+    const index = upper(track, t, 2) - 1;
+    if (index < 0) return "unknown";
+    const value = track[index * 2 + 1];
+    return value === 1 ? "on" : value === 0 ? "off" : "unknown";
+  }
+  if (!radarHardware.units.includes(unit.unit) || unit.options?.some(id => radarHardware.radarlessOptions.includes(id))) return "none";
+  return "unknown";
+}
+
+/** 未观测到开关时不返回布尔值，避免调用方把估算当作实测。 */
+export function isRadarActiveAt(unit: SceneUnit, t: number): boolean | undefined {
+  const state = radarStatusAt(unit, t);
+  return state === "on" ? true : state === "off" ? false : undefined;
+}
+
+const radarLabels = { on: "雷达开启", off: "雷达关闭", unknown: "雷达未知", none: null };
+
+export function radarLabelAt(unit: SceneUnit, t: number) {
+  if (t < unit.born || t >= (unit.death ?? Infinity) || t >= (unit.end ?? Infinity)) return null;
+  return radarLabels[radarStatusAt(unit, t)];
 }
 
 // ---------------------------------------------------------------- 轨迹
 
 /** 第一个时间大于 t 的采样下标（以采样计）。 */
-function upper(track: Float32Array, t: number) {
-  let lo = 0, hi = track.length / 4;
+function upper(track: ArrayLike<number>, t: number, stride = 4) {
+  let lo = 0, hi = Math.floor(track.length / stride);
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (track[mid * 4] <= t) lo = mid + 1; else hi = mid;
+    if (track[mid * stride] <= t) lo = mid + 1; else hi = mid;
   }
   return lo;
 }

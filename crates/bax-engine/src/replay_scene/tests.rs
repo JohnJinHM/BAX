@@ -307,6 +307,13 @@ fn stream() -> Vec<u8> {
         );
         record(&mut s, ms(85), &remove_supply(id as u64, reason));
     }
+    // 普通同步或损坏的 D1 批次不能让整场凭空出现雷达遥测。
+    record(
+        &mut s,
+        ms(86),
+        &unit_sync(&[(20, &[(10, None, &radar_command(9, &[1]))])]),
+    );
+    record(&mut s, ms(87), &sized(&[0xd1, 0], &[1]));
     record(&mut s, ms(90), &capture(7, 4, 12, false));
     s
 }
@@ -328,6 +335,10 @@ fn replay_model(id: MatchId) -> serde_json::Value {
 }
 
 fn archive(path: &Path, model: serde_json::Value) {
+    archive_with_stream(path, model, stream());
+}
+
+fn archive_with_stream(path: &Path, model: serde_json::Value, replay_stream: Vec<u8>) {
     let mut zip = ZipWriter::new(File::create(path).expect("文件"));
     let members: [(&str, Vec<u8>); 5] = [
         (
@@ -351,7 +362,7 @@ fn archive(path: &Path, model: serde_json::Value) {
             .to_string()
             .into_bytes(),
         ),
-        ("stream.bin", stream()),
+        ("stream.bin", replay_stream),
     ];
     for (name, data) in members {
         zip.start_file(name, SimpleFileOptions::default())
@@ -572,6 +583,104 @@ fn serializes_as_the_viewer_scene_file() {
     assert_eq!(value["ammo"]["5"]["kind"], "missile");
     assert_eq!(value["control"][1]["owner"], serde_json::Value::Null);
     assert_eq!(value["zoneCount"], 5);
+    assert!(value.get("hasRadarTelemetry").is_none());
+    assert!(value["units"][0].get("radar").is_none());
+}
+
+fn radar_command(cmd_id: u64, data: &[u8]) -> Vec<u8> {
+    let mut cmd = Vec::new();
+    int(1, cmd_id, &mut cmd);
+    bytes(2, data, &mut cmd);
+    cmd
+}
+
+/// 构造 0xd1 0x00（NetworkUnitValuesSync）同步批次：(net_id, [(prop_id, ext_2b, blob)])。
+fn unit_sync(entries: &[(i64, &[(u8, Option<[u8; 2]>, &[u8])])]) -> Vec<u8> {
+    let mut body = Vec::new();
+    varint(entries.len() as u64, &mut body);
+    for (net, props) in entries {
+        varint(zigzag(*net), &mut body);
+        varint(props.len() as u64, &mut body);
+        for (prop_id, ext, blob) in *props {
+            body.push(*prop_id);
+            if let Some(ext) = ext {
+                body.extend_from_slice(ext);
+            }
+            varint(blob.len() as u64, &mut body);
+            body.extend_from_slice(blob);
+        }
+    }
+    sized(&[0xd1, 0x00], &body)
+}
+
+#[test]
+fn radar_switch_d1_decodes_commands_skips_extended_props_and_deduplicates() {
+    let mut s = stream();
+    let non_radar = radar_command(9, &[0x01]);
+    let mobile_on = radar_command(22, &[0x01, 0x00]);
+    let sam_on = radar_command(22, &[0x03]);
+    let sam_off = radar_command(22, &[0x02]);
+    let mobile_off = radar_command(22, &[0x00]);
+
+    // 同一批次含 0xff 两字节扩展属性、非雷达命令、以及两个实体的雷达切换
+    record(
+        &mut s,
+        ms(20),
+        &unit_sync(&[
+            (
+                20,
+                &[
+                    (0xff, Some([0x00, 0xff]), &[1, 2, 3, 4]),
+                    (0x0a, None, &non_radar),
+                    (0x0a, None, &mobile_on),
+                ],
+            ),
+            (30, &[(0x0a, None, &sam_on)]),
+        ]),
+    );
+    // 连续相同状态（0x03 同样 bit0=1）去重；同一毫秒内的多次切换保留最后一条
+    record(
+        &mut s,
+        ms(25),
+        &unit_sync(&[(20, &[(0x0a, None, &sam_on)])]),
+    );
+    record(
+        &mut s,
+        ms(30),
+        &unit_sync(&[(20, &[(0x0a, None, &mobile_off), (0x0a, None, &sam_off)])]),
+    );
+    record(
+        &mut s,
+        ms(30),
+        &unit_sync(&[(30, &[(0x0a, None, &mobile_off)])]),
+    );
+    record(
+        &mut s,
+        ms(35),
+        &unit_sync(&[(20, &[(0x0a, None, &sam_on)])]),
+    );
+
+    let tmp = tempfile::tempdir().expect("临时目录");
+    let path = tmp.path().join("radar.replay.zip");
+    archive_with_stream(&path, replay_model(MATCH), s);
+    let parsed = build(&path, MATCH).expect("含雷达遥测的场景");
+    assert_eq!(parsed.has_radar_telemetry, Some(true));
+    assert_eq!(
+        parsed.units[0].radar.as_deref(),
+        Some(&[20.5, 1.0, 30.5, 0.0, 35.5, 1.0][..])
+    );
+    assert!(parsed.units[1].radar.is_none());
+    assert_eq!(
+        parsed.units[2].radar.as_deref(),
+        Some(&[20.5, 1.0, 30.5, 0.0][..])
+    );
+    let value = serde_json::to_value(&parsed).expect("JSON");
+    assert_eq!(value["hasRadarTelemetry"], true);
+    assert_eq!(
+        value["units"][0]["radar"],
+        json!([20.5, 1.0, 30.5, 0.0, 35.5, 1.0])
+    );
+    assert!(value["units"][1].get("radar").is_none());
 }
 
 #[test]

@@ -81,6 +81,7 @@
 .rv-title { position: absolute; left: 24px; top: 20px; pointer-events: none; text-shadow: 0 1px 8px rgb(0 0 0 / 0.7); }
 .rv-title p { font-size: 11px; letter-spacing: 2px; color: var(--rv-hud-soft); }
 .rv-title .rv-map { font-size: 40px; font-weight: 600; letter-spacing: -1.5px; line-height: 1.15; margin: 2px 0 4px; }
+.rv-unit-radar { margin-top: 4px; font-size: 12px; }
 .rv-title span { font-size: 12px; color: var(--rv-hud-soft); letter-spacing: 0.5px; }
 
 .rv .rv-overview {
