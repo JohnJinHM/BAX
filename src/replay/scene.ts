@@ -152,7 +152,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
     const role = u.role ?? -1;
     return {
       id: u.id, player: u.player, unit: u.unit, kind: u.kind, name: u.name, cost: u.cost ?? null, thumbnail: u.thumbnail ?? null, foot: !!u.foot,
-      type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role),
+      type, role, air: isAirborneType(type), model: modelKindOf(u.kind, type, role, u.unit),
       born: u.born, end: u.end, death: u.death, track, carried: u.carried ?? [], breaks, status: u.status, options: u.options,
       ...(u.radar?.length ? { radar: u.radar } : {}),
     } satisfies SceneUnit;

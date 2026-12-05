@@ -20,6 +20,7 @@ export { glbTerrain, heightfieldTerrain, type Bounds, type BuildingBox, type Bui
 export { assignPlayerStyles, briefingTheme, playerLabels, replayThemes, thermalTheme, type PlayerStyle, type ReplayTheme } from "./theme";
 export { smoothTrack } from "./tracks";
 export { appendTrail, TrailLayer } from "./trails";
-export { isAirborneType, maxSpeedOf, modelKindOf, UnitType, type UnitVariant } from "./unit-kinds";
+export { isAirborneType, maxSpeedOf, modelKindOf, roleKindOf, UnitType, type UnitVariant } from "./unit-kinds";
 export { UnitLayer, type UnitDraw } from "./unit-layer";
+export { PAUSE_ICON_SVG, PLAY_ICON_SVG, setPlayIcon } from "./video-preview";
 export { ReplayViewer, type UnitCard, type ViewerLayers, type ViewerOptions, type ViewerPalette, type ViewName } from "./viewer";

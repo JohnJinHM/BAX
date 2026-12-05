@@ -28,6 +28,8 @@ import {
   PULSE_SECONDS,
   ReplayStage,
   replayThemes,
+  roleKindOf,
+  setPlayIcon,
   sampleTrack,
   TrailLayer,
   unitModel,
@@ -497,11 +499,11 @@ let zoneTags: HTMLSpanElement[] = [];
 let lineupTags: HTMLSpanElement[] = [];
 let pointer: { x: number; y: number } | null = null;
 
-/** 单位的名称、所属玩家与模型；虚构对局与实际对局共用。 */
+/** 单位的名称、所属玩家与显示兵种；虚构对局与实际对局共用。 */
 function unitInfo(id: number): { name: string; player: number; kind: ModelKind } | null {
   if (isMatch()) {
     const u = match!.scene.byId.get(id);
-    return u ? { name: u.name, player: u.player, kind: match!.modelKind.get(id)! } : null;
+    return u ? { name: u.name, player: u.player, kind: roleKindOf(u.kind, u.type, u.role) } : null;
   }
   const u = byId.get(id);
   return u ? { name: u.name, player: u.player, kind: u.model ?? u.kind } : null;
@@ -583,7 +585,7 @@ function updatePanel() {
   const seek = el<HTMLInputElement>("seek");
   if (document.activeElement !== seek) seek.value = String(t);
   seek.style.setProperty("--pct", `${t / duration() * 100}%`);
-  el("play").textContent = playing ? "Ⅱ" : "▶";
+  setPlayIcon(el("play"), playing);
   el("play").setAttribute("aria-label", playing ? "暂停" : "播放");
   el("speed").textContent = `${speed}×`;
   if (units.selected !== null) {

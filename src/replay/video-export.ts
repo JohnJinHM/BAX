@@ -1,4 +1,4 @@
-import { mountVideoPreview, VIDEO_FPS, type VideoCapture } from "./video-preview";
+import { mountVideoPreview, PLAY_ICON_SVG, VIDEO_FPS, type VideoCapture } from "./video-preview";
 
 export interface VideoSize { width: number; height: number }
 export interface ClipRange { start: number; end: number; speed: number; fps?: 30 | 60; size: VideoSize; captions: boolean }
@@ -61,7 +61,7 @@ export function openVideoExport(options: ExportOptions) {
     <fieldset class="rv-video-preview" aria-label="视频预览">
       <canvas aria-label="视频预览画面"></canvas>
       <div class="rv-preview-transport">
-        <button type="button" aria-label="播放预览">▶</button>
+        <button type="button" aria-label="播放预览">${PLAY_ICON_SVG}</button>
         <input type="range" step="any" aria-label="预览进度">
         <time></time>
       </div>

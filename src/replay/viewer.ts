@@ -10,7 +10,7 @@ import { DataTexture, Mesh, RGBAFormat, SRGBColorSpace, Vector3, type Material }
 
 import { EffectLayer } from "./effects";
 import { findMap, loadMapIndex, loadReplayMap, matchZones, type MapEntry, type ReplayMap } from "./maps";
-import { projectileModelKinds, unitModel } from "./models";
+import { modelSpecs, projectileModelKinds, unitModel } from "./models";
 import { ObjectiveLayer } from "./objectives";
 import { clock, MatchPlayback, type MatchOptions } from "./playback";
 import { ProjectileLayer } from "./projectiles";
@@ -19,6 +19,7 @@ import { INITIAL_YAW, ReplayStage, type Projection } from "./stage";
 import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
 import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
 import { TrailLayer } from "./trails";
+import { roleKindOf } from "./unit-kinds";
 import { UnitLayer } from "./unit-layer";
 import { UnitLabels } from "./unit-labels";
 import { SupplyLayer } from "./supplies";
@@ -27,7 +28,7 @@ import { openVideoExport, type VideoSize } from "./video-export";
 import { addDeathBars } from "./death-timeline";
 import { defaultHudStyle, readHudStyle, type HudStyle } from "./hud-style";
 import { KillFeed } from "./kill-feed";
-import type { VideoCapture } from "./video-preview";
+import { setPlayIcon, type VideoCapture } from "./video-preview";
 
 export interface ViewerOptions {
   /** 地图资源目录（pack_maps.py 的输出），末尾斜杠可有可无。 */
@@ -215,8 +216,9 @@ export class ReplayViewer {
     scene.append(stageHost, labels, titleBox, overview, footer, empty);
 
     const transport = html("div", "rv-transport");
-    const play = html("button", "rv-play", "▶");
+    const play = html("button", "rv-play");
     play.type = "button";
+    setPlayIcon(play, false);
     play.setAttribute("aria-label", "播放");
     const time = html("time", "rv-clock", "00:00");
     const end = html("span", "rv-end", "/ 00:00");
@@ -1094,7 +1096,7 @@ export class ReplayViewer {
     if (document.activeElement !== seek) seek.value = String(this.t);
     const duration = this.match?.scene.duration ?? 0;
     seek.style.setProperty("--pct", `${duration ? this.t / duration * 100 : 0}%`);
-    play.textContent = this.playing ? "Ⅱ" : "▶";
+    setPlayIcon(play, this.playing);
     play.setAttribute("aria-label", this.playing ? "暂停" : "播放");
     play.disabled = !this.match;
     seek.disabled = !this.match;
@@ -1227,7 +1229,7 @@ export class ReplayViewer {
     return {
       id: u.id,
       name: u.name,
-      kind: unitModel(u.model).spec.label,
+      kind: modelSpecs[roleKindOf(u.kind, u.type, u.role)].label,
       player: u.player,
       playerName: this.playerName(u.player),
       owner: this.styles.get(u.player),
