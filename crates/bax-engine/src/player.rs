@@ -15,8 +15,16 @@ pub(crate) struct ProfileLookup {
 }
 
 impl ProfileLookup {
-    pub async fn fetch(client: &BatraceClient, id: PlayerId, started_at: Timestamp) -> Self {
-        let (profile, trace) = tokio::join!(client.player_info(id), client.player_trace_count(id));
+    pub async fn fetch(
+        client: &BatraceClient,
+        id: PlayerId,
+        started_at: Timestamp,
+        on_identity: impl FnOnce(bax_batrace::model::PlayerInfo),
+    ) -> Self {
+        let (profile, trace) = tokio::join!(
+            client.player_info_with_identity(id, on_identity),
+            client.player_trace_count(id)
+        );
         Self {
             profile,
             trace_count: trace.ok(),

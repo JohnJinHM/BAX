@@ -80,18 +80,13 @@ impl Budget {
             };
         }
     }
-    fn take(&mut self, id: MatchId, cached: bool) -> bool {
-        if self.stopped || self.attempted.contains(&id) {
+    fn available(&self) -> bool {
+        !self.stopped && self.requests < MAX_REQUESTS
+    }
+    fn take(&mut self, id: MatchId, cached: impl FnOnce() -> bool) -> bool {
+        if !self.available() || !self.attempted.insert(id) || cached() {
             return false;
         }
-        if cached {
-            self.attempted.insert(id);
-            return false;
-        }
-        if self.requests >= MAX_REQUESTS {
-            return false;
-        }
-        self.attempted.insert(id);
         self.requests += 1;
         true
     }
@@ -123,22 +118,22 @@ pub(crate) async fn run(
     events: mpsc::UnboundedSender<ReportEvent>,
 ) {
     let mut budget = Budget::default();
-    let mut interval = tokio::time::interval(REQUEST_INTERVAL);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            _ = interval.tick() => {},
-            result = snapshots.changed() => { if result.is_err() { break; } continue; }
-        }
-        let snapshot = snapshots.borrow().clone();
-        let Some(key) = identity(&snapshot) else {
-            continue;
-        };
-        budget.select(key);
-        let target = targets(&snapshot)
-            .into_iter()
-            .find(|(_, id)| budget.take(*id, store.has_report(*id).unwrap_or(false)));
-        let Some((player, match_id)) = target else {
+    while snapshots.has_changed().is_ok() {
+        let snapshot = snapshots.borrow_and_update().clone();
+        let target = identity(&snapshot).and_then(|key| {
+            budget.select(key);
+            if !budget.available() {
+                return None;
+            }
+            targets(&snapshot)
+                .into_iter()
+                .find(|(_, id)| budget.take(*id, || store.has_report(*id).unwrap_or(false)))
+                .map(|(player, id)| (key, player, id))
+        });
+        let Some((key, player, match_id)) = target else {
+            if snapshots.changed().await.is_err() {
+                break;
+            }
             continue;
         };
         let request = client.match_report(match_id);
@@ -147,7 +142,8 @@ pub(crate) async fn run(
             tokio::select! {
                 result = &mut request => break Some(result),
                 changed = snapshots.changed() => {
-                    if changed.is_err() || identity(&snapshots.borrow()) != Some(key) { break None; }
+                    if changed.is_err() { return; }
+                    if identity(&snapshots.borrow()) != Some(key) { break None; }
                 }
             }
         };
@@ -179,7 +175,7 @@ pub(crate) async fn run(
             }
             None => {}
         }
-        interval.reset();
+        tokio::time::sleep(REQUEST_INTERVAL).await;
     }
 }
 
@@ -315,7 +311,9 @@ mod tests {
         for p in &mut s.current.as_mut().expect("match").players {
             p.profile.as_mut().expect("profile").recent_matches = vec![MatchId(900100)];
         }
-        let (tx, rx) = watch::channel(Arc::new(s));
+        let mut lobby = s.clone();
+        lobby.current.as_mut().expect("match").roster_known = false;
+        let (tx, rx) = watch::channel(Arc::new(lobby));
         let (events, mut observed) = mpsc::unbounded_channel();
         let dir = tempfile::tempdir().expect("dir");
         let db = dir.path().join("store.db");
@@ -326,6 +324,15 @@ mod tests {
             rx,
             events,
         ));
+        tokio::time::sleep(REQUEST_INTERVAL).await;
+        assert!(
+            server
+                .received_requests()
+                .await
+                .expect("recorded requests")
+                .is_empty()
+        );
+        tx.send_replace(Arc::new(s));
         let event = tokio::time::timeout(Duration::from_secs(3), observed.recv())
             .await
             .expect("event")
@@ -347,16 +354,17 @@ mod tests {
         let mut budget = Budget::default();
         let key = (MatchId(900001), Timestamp::from_millis(1));
         budget.select(key);
-        assert!(!budget.take(MatchId(1), true));
+        assert!(!budget.take(MatchId(1), || true));
+        assert!(!budget.take(MatchId(1), || panic!("already cached")));
         for id in 2..(2 + u64::from(MAX_REQUESTS)) {
-            assert!(budget.take(MatchId(id), false));
+            assert!(budget.take(MatchId(id), || false));
         }
         budget.select(key);
-        assert!(!budget.take(MatchId(2), false));
-        assert!(!budget.take(MatchId(100), false));
+        assert!(!budget.take(MatchId(2), || panic!("already attempted")));
+        assert!(!budget.take(MatchId(100), || panic!("budget exhausted")));
         budget.select((MatchId(900002), Timestamp::from_millis(2)));
-        assert!(budget.take(MatchId(100), false));
+        assert!(budget.take(MatchId(100), || false));
         budget.stopped = true;
-        assert!(!budget.take(MatchId(101), false));
+        assert!(!budget.take(MatchId(101), || panic!("stopped")));
     }
 }

@@ -7,7 +7,7 @@ import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
-import { combatAxes, playerAverages, preferenceAxes } from "../shared/player-analysis";
+import { combatAxes, playerAverages, preferenceAxes, preferredModels } from "../shared/player-analysis";
 import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
@@ -539,6 +539,16 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           ? Object.fromEntries(ids.filter(id => id in sample).map(id => [id, sample[id]])) : {};
       }
       case "lookup_strength": return null;
+      case "player_overview": {
+        const { id } = args as { id: number };
+        const fights = playerFights(id);
+        const { games, efficiencyGames, combat, preferences, preferenceGames } = playerAverages(fights);
+        const percents = Object.fromEntries(preferenceAxes.map((axis, i) => [axis.key, preferences[i]]));
+        const profile = !emptyPlayers || (knownPlayers.has(id) && refreshedAt.has(id)) ? fixtureDetail(id)?.profile : null;
+        return { profile: profile ?? null, games, efficiencyGames, combat,
+          preference: preferenceGames ? { games: preferenceGames, percents } : null,
+          deployed: preferredModels(fights, false), opening: preferredModels(fights, true) };
+      }
       case "player_fights": {
         const id = Number((args as { id: number }).id);
         const at = localStorage.getItem(`bax.dev.fightQuery.${id}`);

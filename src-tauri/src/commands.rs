@@ -65,6 +65,18 @@ pub async fn player_fights(
         .map_err(rejected("player_fights"))
 }
 #[tauri::command]
+pub async fn player_overview(
+    state: State<'_, AppState>,
+    id: PlayerId,
+) -> Result<bax_engine::PlayerOverview, String> {
+    state
+        .engine
+        .player_overview(id)
+        .await
+        .map_err(rejected("player_overview"))
+}
+
+#[tauri::command]
 pub async fn radar_distributions(
     state: State<'_, AppState>,
 ) -> Result<bax_engine::RadarDistributions, String> {

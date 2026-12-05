@@ -147,6 +147,7 @@ export const commands = {
   /** 长期库里没有这名玩家时为 null。 */
   radarDistributions: () => invoke<RadarDistributions>("radar_distributions"),
   playerFights: (id: number) => invoke<import("./bindings/PlayerFightArchive").PlayerFightArchive>("player_fights", { id }),
+  playerOverview: (id: number) => invoke<import("./bindings/PlayerOverview").PlayerOverview>("player_overview", { id }),
   maggotScores: (ids: number[]) => invoke<Partial<Record<number, number>>>("maggot_scores", { ids }),
   strengthRatings: (ids: number[]) => invoke<Partial<Record<number, StrengthRating>>>("strength_ratings", { ids }),
   /** 取这名玩家的比赛摘要并重算评级；之后 strengthRatings 的结果也包含这些摘要。 */

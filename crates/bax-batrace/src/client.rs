@@ -127,8 +127,17 @@ impl BatraceClient {
 
     /// 玩家资料、累计统计和近期比赛 ID。站点没有这名玩家时返回 [`ApiError::NotFound`]。
     pub async fn player_info(&self, id: PlayerId) -> Result<Fetched<PlayerInfoResponse>, ApiError> {
+        self.player_info_with_identity(id, |_| {}).await
+    }
+
+    /// Publish the basic identity as soon as it is validated, before optional supplements finish.
+    pub async fn player_info_with_identity(
+        &self,
+        id: PlayerId,
+        on_identity: impl FnOnce(crate::model::PlayerInfo),
+    ) -> Result<Fetched<PlayerInfoResponse>, ApiError> {
         if self.upstream.is_some() {
-            return self.combined_player(id).await;
+            return self.combined_player(id, on_identity).await;
         }
         let fetched: Fetched<PlayerInfoResponse> = self
             .get(
@@ -137,9 +146,7 @@ impl BatraceClient {
                 Some(self.player_info_timeout),
             )
             .await?;
-        if fetched.data.info.is_none() {
-            return Err(ApiError::NotFound);
-        }
+        on_identity(fetched.data.info.clone().ok_or(ApiError::NotFound)?);
         Ok(fetched)
     }
 

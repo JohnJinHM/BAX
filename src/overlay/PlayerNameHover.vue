@@ -6,7 +6,7 @@ import { commands, useAppStatus, useSnapshot } from "../shared/engine";
 import { percent, rating, ratio } from "../shared/format";
 import HoverTip from "../shared/HoverTip.vue";
 import PlayerRadar from "../shared/PlayerRadar.vue";
-import { calibratedAxes, combatAxes, leadingPreference, playerAverages, preferenceAxes, unitPreferenceSections } from "../shared/player-analysis";
+import { calibratedAxes, combatAxes, leadingPreference, overviewSections, preferenceAxes } from "../shared/player-analysis";
 import { useRadarBaselines } from "../shared/settings";
 import PlayerUnitPreferences from "../main/PlayerUnitPreferences.vue";
 import PlayerBadges from "../shared/PlayerBadges.vue";
@@ -28,16 +28,12 @@ function cardVisibility(open: boolean, focused: boolean) {
   readAfter = open && !focused ? performance.now() + 100 : 0;
   visible.value = open;
 }
-const storedProfile = shallowRef<ProfileSummary | null>(null);
-const profile = computed(() => props.profile ?? storedProfile.value);
-const profileStatus = ref("");
-const archiveStatus = ref("");
-async function readOverview(id: number) {
-  const { fights } = await commands.playerFights(id);
-  return { averages: playerAverages(fights), preferences: unitPreferenceSections(fights) };
-}
+const readOverview = commands.playerOverview;
 const overview = shallowRef<Awaited<ReturnType<typeof readOverview>>>();
-const averages = computed(() => overview.value?.averages);
+const profile = computed(() => props.profile ?? overview.value?.profile);
+const archiveStatus = ref("");
+const preferences = computed(() => preferenceAxes.map(axis => overview.value?.preference?.percents[axis.key] ?? 0));
+const sections = computed(() => overview.value ? overviewSections(overview.value.deployed, overview.value.opening) : []);
 // Keep the small aggregate for this roster entry, including an in-flight read on a quick revisit.
 let archive: { id: number; revision: number | undefined; result: ReturnType<typeof readOverview> } | undefined;
 
@@ -45,8 +41,6 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], async ([open
   if (!open) return;
   let current = true;
   cleanup(() => { current = false; });
-  storedProfile.value = null;
-  profileStatus.value = "";
   if (archive?.id !== id) overview.value = undefined;
   archiveStatus.value = overview.value ? "" : tr("正在读取本地战报…");
   // 先画卡片。指针扫过多行时只为停留的卡片查归档，键盘聚焦和已缓存的结果立即读取。
@@ -54,14 +48,6 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], async ([open
   if (delay > 0 && (archive?.id !== id || archive.revision !== revision)) {
     await new Promise(resolve => window.setTimeout(resolve, delay));
     if (!current) return;
-  }
-  if (!props.profile) {
-    profileStatus.value = tr("正在读取排位资料…");
-    commands.playerDetail(id).then(detail => {
-      if (!current) return;
-      storedProfile.value = detail?.profile ?? null;
-      profileStatus.value = storedProfile.value ? "" : tr("暂无排位资料");
-    }).catch(() => { if (current) profileStatus.value = tr("排位资料读取失败"); });
   }
   if (archive?.id !== id || archive.revision !== revision) {
     archive = { id, revision, result: readOverview(id) };
@@ -96,16 +82,16 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], async ([open
           <div><dt>{{ tr("胜率") }}</dt><dd>{{ percent(profile?.ranked?.winRate) }}</dd></div>
           <div><dt>{{ tr("损毁比") }}</dt><dd>{{ ratio(profile?.ranked?.killLossRatio) }}</dd></div>
         </dl>
-        <p v-if="!profile && profileStatus" role="status">{{ profileStatus }}</p>
+        <p v-if="overview && !profile" role="status">{{ tr("暂无排位资料") }}</p>
         <p v-if="archiveStatus" role="status">{{ archiveStatus }}</p>
-        <div v-else-if="averages" class="radars">
-          <PlayerRadar read-only :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
-          <PlayerRadar read-only :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
-          <p v-if="!averages.games && !averages.preferenceGames">{{ tr("本地暂无有效排位战报。") }}</p>
-          <p v-else-if="Math.min(averages.efficiencyGames, averages.preferenceGames) < 5">{{ tr("部分指标的有效对局不足 5 场。") }}</p>
+        <div v-else-if="overview" class="radars">
+          <PlayerRadar read-only :title="tr('作战效能')" :axes="combatAxes" :values="overview.combat" :games="overview.games" :efficiency-games="overview.efficiencyGames" />
+          <PlayerRadar read-only :title="tr('单位偏好')" :axes="preferenceAxes" :values="preferences" :games="overview.preference?.games ?? 0" />
+          <p v-if="!overview.games && !overview.preference?.games">{{ tr("本地暂无有效排位战报。") }}</p>
+          <p v-else-if="Math.min(overview.efficiencyGames, overview.preference?.games ?? 0) < 5">{{ tr("部分指标的有效对局不足 5 场。") }}</p>
         </div>
         <div v-if="overview" class="unit-lists">
-          <PlayerUnitPreferences compact :sections="overview.preferences" />
+          <PlayerUnitPreferences compact :sections="sections" />
         </div>
       </div>
     </template>

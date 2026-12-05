@@ -82,6 +82,20 @@ pub struct OpeningUnit {
     pub class: bax_core::report::UnitClass,
 }
 
+impl OpeningUnit {
+    pub(super) fn from_catalog(id: i64, kind: Option<&bax_core::report::UnitKind>) -> Self {
+        Self {
+            id,
+            class: kind.map_or(bax_core::report::UnitClass::Other, |k| {
+                bax_core::report::UnitClass::of(k.category, k.role)
+            }),
+            name: kind
+                .and_then(|k| k.name.clone())
+                .unwrap_or_else(|| format!("单位 #{id}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -477,7 +491,7 @@ impl Engine {
 
     /// 立即从接口取一次这名玩家的资料并保存，不管他在不在当前比赛里。
     pub async fn refresh_player(&self, id: PlayerId) -> Result<(), CommandError> {
-        let lookup = ProfileLookup::fetch(&self.client, id, self.clock.now()).await;
+        let lookup = ProfileLookup::fetch(&self.client, id, self.clock.now(), |_| {}).await;
         let (done, wait) = oneshot::channel();
         self.send(Command::SaveProfile {
             id,
@@ -535,6 +549,16 @@ impl Engine {
         Ok(summary)
     }
 
+    pub async fn player_overview(
+        &self,
+        id: PlayerId,
+    ) -> Result<crate::PlayerOverview, CommandError> {
+        self.read(move |store| {
+            crate::player_overview::from_archive(store, id).map_err(|e| e.to_string())
+        })
+        .await
+    }
+
     pub async fn player_fights(&self, id: PlayerId) -> Result<PlayerFightArchive, CommandError> {
         let self_id = self.snapshot().self_id;
         self.read(move |store| {
@@ -563,23 +587,14 @@ impl Engine {
                     let start = row.start.map(|s| s.as_millis() / 1000);
                     let mut timed = false;
                     for (unit, n, spawned) in row.deployment {
-                        let kind = catalog.get(&unit);
-                        let class = kind.map_or(bax_core::report::UnitClass::Other, |k| {
-                            bax_core::report::UnitClass::of(k.category, k.role)
-                        });
+                        let model = OpeningUnit::from_catalog(unit, catalog.get(&unit));
+                        let class = model.class;
                         let share = composition.entry(class).or_insert(FightClass {
                             class,
                             count: 0,
                             value: values.as_ref().and_then(|v| v.get(&class).copied()),
                         });
                         share.count += n;
-                        let model = OpeningUnit {
-                            id: unit,
-                            class,
-                            name: kind
-                                .and_then(|k| k.name.clone())
-                                .unwrap_or_else(|| format!("单位 #{unit}")),
-                        };
                         if let Some((at, begin)) = spawned.zip(start) {
                             timed = true;
                             if at < begin + 180 {

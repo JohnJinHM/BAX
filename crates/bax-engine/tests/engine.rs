@@ -748,6 +748,81 @@ async fn cached_profiles_show_first_and_failures_are_retried() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn roster_publishes_identity_before_slow_supplements_and_saves_only_the_full_profile() {
+    let fx = Fixture::new().await;
+    let mut config = fx.config();
+    config.api.upstream = Some(bax_batrace::client::UpstreamConfig {
+        api_url: fx.server.uri(),
+        reports_url: fx.server.uri(),
+    });
+    for (route, body, delay) in [
+        (
+            "/user/101",
+            serde_json::json!({"id":101,"name":"New Ash","rt":1900,"marketId":"market101"}),
+            0,
+        ),
+        ("/user/101/last_fights", serde_json::json!(["21"]), 300),
+        (
+            "/statistic/personal/market101",
+            serde_json::json!({"statisticByLobbyType":{"Rating":{"winsCount":3,"losesCount":1}}}),
+            800,
+        ),
+        (
+            "/api/players/101/trace",
+            serde_json::json!({"traceCount":2}),
+            800,
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(body)
+                    .set_delay(Duration::from_millis(delay)),
+            )
+            .expect(1)
+            .mount(&fx.server)
+            .await;
+    }
+    let engine = fx.start_with(config);
+    wait_for(&engine, "日志就绪", |s| s.log.ready).await;
+    fx.append(
+        &(waiting_room(9_000_001, "18:52:05.318")
+            + &game_room(9_000_001, "18:53:01.979", &[(101, "Ash", "Alpha")])),
+    );
+    let early = wait_for(&engine, "补充请求期间已显示身份", |s| {
+        player(s, 101).is_some_and(|p| {
+            p.fetch == FetchState::Fetching && p.name.as_deref() == Some("New Ash")
+        })
+    })
+    .await;
+    let ash = player(&early, 101).expect("名单");
+    assert_eq!(ash.profile.as_ref().and_then(|p| p.rating), Some(1900.));
+    assert!(!ash.profile_current);
+    assert!(
+        Store::open(&fx.store_path())
+            .expect("reader")
+            .player(PlayerId(101))
+            .expect("player")
+            .and_then(|p| p.fetched_at)
+            .is_none()
+    );
+    let full = wait_for(&engine, "完整资料已入库", |s| {
+        is_current_profile(s, 101)
+    })
+    .await;
+    let ash = player(&full, 101).expect("名单");
+    assert_eq!(
+        ash.profile
+            .as_ref()
+            .and_then(|p| p.ranked.as_ref()?.win_rate),
+        Some(0.75)
+    );
+    assert_eq!(ash.trace_count, Some(2));
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn results_for_a_previous_match_do_not_leak_into_the_next() {
     let fx = Fixture::new().await;
     Mock::given(method("GET"))

@@ -84,7 +84,7 @@ fn normalize_report(value: &mut Value) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn profile(user: &Value, id: PlayerId) -> Result<Value, ApiError> {
+fn profile(user: &Value, id: PlayerId) -> Result<(Value, crate::model::PlayerInfo), ApiError> {
     if user.as_object().is_some_and(|o| o.is_empty()) {
         return Err(ApiError::NotFound);
     }
@@ -106,9 +106,9 @@ fn profile(user: &Value, id: PlayerId) -> Result<Value, ApiError> {
         }
     }
     // Reject wrong field types before accepting the upstream as a successful profile.
-    let _: crate::model::PlayerInfo =
+    let identity =
         serde_json::from_value(info.clone()).map_err(|e| ApiError::Decode(e.to_string()))?;
-    Ok(json!({"info": info}))
+    Ok((json!({"info": info}), identity))
 }
 
 fn statistics(value: &Value) -> Value {
@@ -336,6 +336,7 @@ impl BatraceClient {
     pub(super) async fn combined_player(
         &self,
         id: PlayerId,
+        on_identity: impl FnOnce(crate::model::PlayerInfo),
     ) -> Result<Fetched<PlayerInfoResponse>, ApiError> {
         let upstream = self.upstream.as_ref().expect("upstream enabled");
         let primary = self
@@ -348,7 +349,7 @@ impl BatraceClient {
             )
             .await
             .and_then(|u| profile(&u.data, id).map(|p| (u.data, p)));
-        let (user, mut primary) = match primary {
+        let (user, (mut primary, identity)) = match primary {
             Ok(value) => value,
             Err(err) => {
                 self.shared
@@ -362,6 +363,7 @@ impl BatraceClient {
                 return Err(err);
             }
         };
+        on_identity(identity);
         let stats_path = user.get("marketId").and_then(Value::as_str).map(|market| {
             let mut url = reqwest::Url::parse("https://localhost").expect("static URL");
             url.path_segments_mut()

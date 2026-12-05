@@ -124,6 +124,12 @@ pub(crate) enum Command {
 }
 
 #[derive(Debug)]
+enum FetchEvent {
+    Identity(PlayerId, u64, bax_batrace::model::PlayerInfo),
+    Complete(Box<FetchResult>),
+}
+
+#[derive(Debug)]
 struct FetchResult {
     player: PlayerId,
     /// 发起请求时的比赛代次。比赛换了之后到达的结果不再更新界面。
@@ -168,6 +174,31 @@ struct Slot {
 impl Slot {
     fn fetched_at(&self) -> Option<Timestamp> {
         self.record.as_ref().and_then(|r| r.fetched_at)
+    }
+
+    /// An unchanged name and ELO are already visible from the archive. Publish other fields on completion.
+    fn preview_identity(&mut self, info: bax_batrace::model::PlayerInfo) -> bool {
+        let name = info.name.filter(|name| !name.trim().is_empty());
+        let cached = self.profile.as_ref();
+        let new_name = name.filter(|value| cached.and_then(|p| p.name.as_ref()) != Some(value));
+        let new_rating = info
+            .rating
+            .filter(|value| cached.and_then(|p| p.rating) != Some(*value));
+        if new_name.is_none() && new_rating.is_none() {
+            return false;
+        }
+        let profile = self.profile.get_or_insert_with(Default::default);
+        if let Some(name) = new_name {
+            profile.name = Some(name);
+        }
+        profile.rating = new_rating.or(profile.rating);
+        profile.level = info
+            .level
+            .or(profile.level)
+            .or_else(|| self.record.as_ref()?.level);
+        profile.rank = info.rank.or(profile.rank);
+        profile.rating_games = info.rating_games.or(profile.rating_games);
+        true
     }
 
     /// 资料不是在 `since` 之后取得的，而且没有请求在排队或进行。
@@ -256,8 +287,8 @@ pub(crate) struct Session {
     log_thread: Option<LogThread>,
     log_rx: mpsc::Receiver<LogMsg>,
 
-    fetch_tx: mpsc::UnboundedSender<FetchResult>,
-    fetch_rx: mpsc::UnboundedReceiver<FetchResult>,
+    fetch_tx: mpsc::UnboundedSender<FetchEvent>,
+    fetch_rx: mpsc::UnboundedReceiver<FetchEvent>,
     generation: u64,
     slots: Vec<Slot>,
     queue: VecDeque<PlayerId>,
@@ -375,7 +406,7 @@ impl Session {
                     None => break,
                 },
                 Some(msg) = self.log_rx.recv() => Input::Log(msg),
-                Some(result) = self.fetch_rx.recv() => Input::Fetched(Box::new(result)),
+                Some(event) = self.fetch_rx.recv() => Input::Fetched(event),
                 Some(Ok((name, generation, result))) = name_tasks.join_next(), if !name_tasks.is_empty() => Input::Named(name, generation, result),
                 Some(update) = label_rx.recv() => Input::Labels(update),
                 Some(_) = label_tasks.join_next(), if !label_tasks.is_empty() => Input::Tick,
@@ -434,7 +465,17 @@ impl Session {
                     active_names.remove(&name);
                     self.on_name(name, generation, result);
                 }
-                Input::Fetched(result) => self.on_fetched(*result),
+                Input::Fetched(FetchEvent::Complete(result)) => self.on_fetched(*result),
+                Input::Fetched(FetchEvent::Identity(id, generation, info)) => {
+                    if generation != self.generation
+                        || !self.slot_mut(id).is_some_and(|slot| {
+                            slot.fetch == FetchState::Fetching && slot.preview_identity(info)
+                        })
+                    {
+                        continue;
+                    }
+                    self.dirty = true;
+                }
                 Input::Report(event) => self.on_report_event(event),
                 Input::Tick => self.on_tick(),
             }
@@ -1673,14 +1714,17 @@ impl Session {
             let generation = self.generation;
             tokio::spawn(async move {
                 let started = Instant::now();
-                let lookup = ProfileLookup::fetch(&client, id, clock.now()).await;
-                let _ = tx.send(FetchResult {
+                let lookup = ProfileLookup::fetch(&client, id, clock.now(), |info| {
+                    let _ = tx.send(FetchEvent::Identity(id, generation, info));
+                })
+                .await;
+                let _ = tx.send(FetchEvent::Complete(Box::new(FetchResult {
                     player: id,
                     generation,
                     at: clock.now(),
                     elapsed_ms: started.elapsed().as_millis() as u64,
                     lookup,
-                });
+                })));
             });
         }
     }
@@ -1848,7 +1892,7 @@ enum Input {
     Command(Command),
     Log(LogMsg),
     // 资料结果比其他输入大得多，装箱避免每次循环都搬动整块内存
-    Fetched(Box<FetchResult>),
+    Fetched(FetchEvent),
     Report(ReportEvent),
     Tick,
 }

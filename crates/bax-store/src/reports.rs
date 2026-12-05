@@ -216,20 +216,53 @@ fn first_fight_query_key(id: PlayerId) -> String {
     format!("players.firstFightQueryPending.{}", id.get())
 }
 
+/// (Model ID, deployment count, first spawn in Unix seconds).
+pub type ModelDeployment = (i64, u32, Option<i64>);
+
 impl Store {
-    /// Scan the same ranked participants as player_fights, without reading full reports or rosters.
+    /// Scan ranked participants without reading the original reports or their rosters.
     pub fn visit_radar_games(&self, mut visit: impl FnMut(RadarGame)) -> Result<()> {
-        let mut stmt = self.conn.prepare_cached(
+        self.scan_radar_games(None, |game, _, _| visit(game))
+    }
+
+    /// One player's games, newest first. Only the recent model rankings need the deployment details.
+    pub fn visit_player_overview_games(
+        &self,
+        id: PlayerId,
+        visit: impl FnMut(RadarGame, Option<Timestamp>, &[ModelDeployment]),
+    ) -> Result<()> {
+        self.scan_radar_games(Some(id), visit)
+    }
+
+    fn scan_radar_games(
+        &self,
+        player: Option<PlayerId>,
+        mut visit: impl FnMut(RadarGame, Option<Timestamp>, &[ModelDeployment]),
+    ) -> Result<()> {
+        let (deployment_column, scope) = if player.is_some() {
+            (
+                "i.deployment",
+                "AND i.player_id=?1 ORDER BY i.start_time DESC, i.match_id DESC",
+            )
+        } else {
+            (
+                "(SELECT COALESCE(SUM(json_extract(value, '$[1]')), 0) FROM json_each(i.deployment))",
+                "",
+            )
+        };
+        let sql = format!(
             "SELECT i.player_id, i.match_id, i.kills, i.objectives, i.losses, i.spawned_score,
-                    r.duration_secs, i.model_values,
-                    (SELECT COALESCE(SUM(json_extract(value, '$[1]')), 0) FROM json_each(i.deployment))
+                    r.duration_secs, i.model_values, {deployment_column}, r.start_time
              FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
              WHERE c.mode='ranked' AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha'
-                       WHEN 1 THEN 'bravo' END) IN ('alpha','bravo')",
-        )?;
-        let mut rows = stmt.query([])?;
+                       WHEN 1 THEN 'bravo' END) IN ('alpha','bravo') {scope}"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(
+            player.map(|id| id_to_db(id.get())),
+        ))?;
         while let Some(row) = rows.next()? {
             let models: Option<String> = row.get(7)?;
             let model_values = models
@@ -237,17 +270,29 @@ impl Store {
                 .map(serde_json::from_str)
                 .transpose()
                 .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
-            visit(RadarGame {
-                player: PlayerId(id_from_db(row.get(0)?)),
-                match_id: MatchId(id_from_db(row.get(1)?)),
-                kills: row.get(2)?,
-                objectives: row.get(3)?,
-                losses: row.get(4)?,
-                spawned_score: row.get(5)?,
-                duration_secs: row.get(6)?,
-                model_values,
-                deployed: row.get(8)?,
-            });
+            let mut deployments: Vec<ModelDeployment> = Vec::new();
+            let deployed = if player.is_some() {
+                deployments = serde_json::from_str(&row.get::<_, String>(8)?)
+                    .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
+                deployments.iter().map(|d| i64::from(d.1)).sum()
+            } else {
+                row.get(8)?
+            };
+            visit(
+                RadarGame {
+                    player: PlayerId(id_from_db(row.get(0)?)),
+                    match_id: MatchId(id_from_db(row.get(1)?)),
+                    kills: row.get(2)?,
+                    objectives: row.get(3)?,
+                    losses: row.get(4)?,
+                    spawned_score: row.get(5)?,
+                    duration_secs: row.get(6)?,
+                    model_values,
+                    deployed,
+                },
+                row.get::<_, Option<i64>>(9)?.map(Timestamp::from_millis),
+                &deployments,
+            );
         }
         Ok(())
     }
