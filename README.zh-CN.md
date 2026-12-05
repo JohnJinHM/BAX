@@ -4,7 +4,7 @@
 
 《Broken Arrow／断箭》的对局辅助工具。通过本机游戏日志识别对局，优先从游戏数据源获取玩家基础资料与战报，由 BATrace 补充缺失功能，并保存为本地长期记录。
 
-**当前版本 0.5.3。** 包含对局悬浮窗、主窗口、托盘、计时提醒、玩家档案和战后分析。从 [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest) 下载 Windows x64 安装包或便携版。
+**当前版本 0.6.0。** 包含对局悬浮窗、主窗口、托盘、计时提醒、玩家档案和战后分析。从 [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest) 下载 Windows x64 安装包或便携版。
 
 从当前源码构建的版本可在「设置 → 语言」中切换简体中文和 English。首次使用跟随系统语言，之后记住本机选择。主窗口、悬浮窗和回放一起切换。
 
