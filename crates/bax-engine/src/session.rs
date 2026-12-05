@@ -611,6 +611,7 @@ impl Session {
             }
             Command::ReloadArchive => {
                 self.archive.seq += 1;
+                self.archive.context_seq += 1;
                 self.refresh_report_specs(None);
                 let current = self.tracker.current().map(|m| m.match_id);
                 for index in 0..self.slots.len() {
@@ -1115,7 +1116,15 @@ impl Session {
         let archive = &mut self.archive;
         archive.pending = event.pending;
         archive.seq += 1;
+        if event.catalog_changed {
+            archive.context_seq += 1;
+        }
         if let Some((match_id, affected)) = event.archived {
+            archive.report_seq += 1;
+            if archive.recent_reports.len() == 32 {
+                archive.recent_reports.remove(0);
+            }
+            archive.recent_reports.push(match_id);
             archive.last_archived = Some(match_id);
             self.refresh_report_specs(Some(&affected));
         }
@@ -1770,7 +1779,7 @@ impl Session {
         });
         Snapshot {
             replay: self.replay.clone(),
-            archive: self.archive,
+            archive: self.archive.clone(),
             revision: self.revision,
             log: self.log.clone(),
             persona: self.tracker.persona().map(str::to_owned),

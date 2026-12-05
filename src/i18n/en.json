@@ -481,6 +481,8 @@
   "数据源": "Data sources",
   "玩家资料、近期比赛和战报来自 STB。BATrace 提供社区标记、昵称搜索和单位目录。": "STB provides player profiles, recent matches and reports. BATrace supplies community tags, nickname search and the unit catalog.",
   "优先复用缓存。服务异常时暂停重试，已保存的资料与战报仍可查看。": "Saved profiles and reports are available during outages. BAX uses cached data first and pauses retries if a service fails.",
+  "请求过于频繁，被站点限流": "The provider has rate limited requests",
+  "查询时还需等待 {0} 秒": "{0} seconds remaining at the time of this check",
   "查询数据源状态": "Check data sources",
   "尚未查询。手动检查会请求少量公开样本，结果保留 30 秒。": "Not checked yet. A manual check requests small public samples and caches results for 30 seconds.",
   "正在分别检查各接口，通常需要几秒钟…": "Checking each endpoint. This usually takes a few seconds…",

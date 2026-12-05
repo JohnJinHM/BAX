@@ -16,4 +16,4 @@ lastArchived: MatchId | null,
 /**
  * 归档的情况每变一次加一，界面看到它变了就重新读取比赛列表。
  */
-seq: number, };
+seq: number, reportSeq: number, recentReports: Array<MatchId>, contextSeq: number, };

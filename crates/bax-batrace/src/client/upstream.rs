@@ -41,11 +41,73 @@ pub struct SourceCheck {
     pub message: String,
     pub latency_ms: u64,
     pub checked_at: u64,
+    pub retry_after_secs: Option<u64>,
+    #[serde(skip)]
+    source: &'static str,
+    #[serde(skip)]
+    endpoint: &'static str,
 }
 
 pub(super) type CheckCache = Arc<tokio::sync::Mutex<Option<(Instant, Vec<SourceCheck>)>>>;
 
-pub(super) type CacheSlot = Arc<tokio::sync::Mutex<Option<(Instant, String)>>>;
+pub(super) const GAME_API: &str = "upstream";
+const MAX_CACHED_BYTES: usize = 512 * 1024;
+pub(super) type ResponseSlot = tokio::sync::Mutex<Option<Arc<String>>>;
+
+#[derive(Debug)]
+pub(super) struct CachedResponse {
+    raw: Arc<String>,
+    expires: Instant,
+    used: Instant,
+}
+
+enum Lookup {
+    Hit(Arc<String>),
+    Pending(Arc<ResponseSlot>),
+}
+
+impl SharedRequests {
+    fn lookup(&mut self, url: &str) -> Lookup {
+        let now = Instant::now();
+        if let Some(entry) = self.cache.get_mut(url)
+            && entry.expires > now
+        {
+            entry.used = now;
+            return Lookup::Hit(entry.raw.clone());
+        }
+        if let Some(slot) = self.in_flight.get(url).and_then(|weak| weak.upgrade()) {
+            return Lookup::Pending(slot);
+        }
+        self.in_flight.retain(|_, weak| weak.strong_count() > 0);
+        let slot = Arc::new(ResponseSlot::default());
+        self.in_flight.insert(url.to_owned(), Arc::downgrade(&slot));
+        Lookup::Pending(slot)
+    }
+
+    fn remember(&mut self, url: String, raw: Arc<String>, ttl: Duration) {
+        let now = Instant::now();
+        if self.cache.len() >= 128 && !self.cache.contains_key(&url) {
+            self.cache.retain(|_, entry| entry.expires > now);
+            if self.cache.len() >= 128
+                && let Some(oldest) = self
+                    .cache
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.used)
+                    .map(|(key, _)| key.clone())
+            {
+                self.cache.remove(&oldest);
+            }
+        }
+        self.cache.insert(
+            url,
+            CachedResponse {
+                raw,
+                expires: now + ttl,
+                used: now,
+            },
+        );
+    }
+}
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<Fetched<T>, ApiError> {
     let raw = value.to_string();
@@ -180,51 +242,80 @@ impl BatraceClient {
             _ => 60,
         };
         let slot = if self.upstream.is_some() {
-            let mut state = self.shared.lock().expect("request state");
-            if state.cache.len() >= 128 {
-                state.cache.retain(|_, slot| Arc::strong_count(slot) > 1);
+            let lookup = self.shared.lock().expect("request state").lookup(&url);
+            match lookup {
+                Lookup::Hit(raw) => {
+                    return Ok(Fetched {
+                        data: parse(&raw)?,
+                        raw: (*raw).clone(),
+                    });
+                }
+                Lookup::Pending(slot) => Some(slot),
             }
-            Some(state.cache.entry(url.clone()).or_default().clone())
         } else {
             None
         };
-        // Coalesce concurrent requests for the same object; unrelated players run independently.
-        let mut cached = match &slot {
+        let mut pending = match &slot {
             Some(slot) => Some(slot.lock().await),
             None => None,
         };
-        if let Some(guard) = &cached
-            && let Some((at, raw)) = &**guard
-            && at.elapsed() < Duration::from_secs(ttl)
-        {
-            let data = parse(raw)?;
+        if let Some(raw) = pending.as_deref().and_then(Option::as_ref) {
             return Ok(Fetched {
-                data,
-                raw: raw.clone(),
+                data: parse(raw)?,
+                raw: (**raw).clone(),
             });
         }
-        // 只有站点限流才应阻止其他端点的请求。
-        let cooldown_key = format!("{source}:{endpoint}");
-        {
-            let state = self.shared.lock().expect("request state");
-            for key in [source, cooldown_key.as_str()] {
-                if let Some((until, err)) = state.cooldowns.get(key)
-                    && *until > Instant::now()
-                {
-                    return Err(err.clone());
-                }
+        let raw = self
+            .read_raw(source, endpoint, &url, timeout.unwrap_or(self.timeout))
+            .await?;
+        let data = parse(&raw)?;
+        if let (Some(slot), Some(guard)) = (&slot, &mut pending) {
+            let mut state = self.shared.lock().expect("request state");
+            // Close admission before counting waiters. A lone caller can move a large body
+            // straight to the archive without making a second copy.
+            state.in_flight.remove(&url);
+            if raw.len() <= MAX_CACHED_BYTES {
+                let shared = Arc::new(raw.clone());
+                state.remember(url, shared.clone(), Duration::from_secs(ttl));
+                **guard = Some(shared);
+            } else if Arc::strong_count(slot) > 1 {
+                **guard = Some(Arc::new(raw.clone()));
             }
         }
+        Ok(Fetched { raw, data })
+    }
+
+    fn cooldown(&self, source: &str, endpoint: &str) -> Option<(ApiError, Duration)> {
+        let state = self.shared.lock().expect("request state");
+        let now = Instant::now();
+        [source, &format!("{source}:{endpoint}")]
+            .into_iter()
+            .find_map(|key| {
+                let (until, err) = state.cooldowns.get(key)?;
+                (*until > now).then(|| (err.clone(), *until - now))
+            })
+    }
+
+    async fn read_raw(
+        &self,
+        source: &str,
+        endpoint: &str,
+        url: &str,
+        timeout: Duration,
+    ) -> Result<String, ApiError> {
         let result = async {
             tracing::debug!(endpoint, source, "API 请求开始");
-            let deadline = Instant::now() + timeout.unwrap_or(self.timeout);
+            let deadline = Instant::now() + timeout;
             let read = || async {
+                if let Some((error, _)) = self.cooldown(source, endpoint) {
+                    return Err(error);
+                }
                 let remaining = deadline
                     .checked_duration_since(Instant::now())
                     .ok_or(ApiError::Timeout)?;
                 let response = self
                     .http
-                    .get(&url)
+                    .get(url)
                     .timeout(remaining)
                     .send()
                     .await
@@ -235,79 +326,75 @@ impl BatraceClient {
                     .and_then(|h| h.to_str().ok())
                     .is_some_and(|h| h.to_ascii_lowercase().contains("json"));
                 let status = response.status();
-                if !status.is_success() {
-                    // Legacy host's plain 404 indicates a missing route, not a missing player/report.
+                let error = if !status.is_success() {
                     if self.upstream.is_some()
                         && source == "batrace"
                         && status == StatusCode::NOT_FOUND
                         && !is_json
                     {
-                        return Err(ApiError::Server { status: 404 });
+                        Some(ApiError::Server { status: 404 })
+                    } else {
+                        Some(status_error(status, &response))
                     }
-                    return Err(status_error(status, &response));
-                }
-                if !is_json {
-                    return Err(ApiError::Challenge);
+                } else if !is_json {
+                    Some(ApiError::Challenge)
+                } else {
+                    None
+                };
+                if let Some(err) = error {
+                    self.record_failure(source, endpoint, &err);
+                    return Err(err);
                 }
                 response.text().await.map_err(transport_error)
             };
-            let raw = match read().await {
+            match read().await {
                 Err(ApiError::Network(_))
                     if deadline.saturating_duration_since(Instant::now())
                         > Duration::from_millis(250) =>
                 {
                     tracing::debug!(endpoint, source, "连接中断，重试一次");
                     tokio::time::sleep(Duration::from_millis(200)).await;
-                    read().await?
+                    read().await
                 }
-                result => result?,
-            };
-            let data = parse(&raw)?;
-            Ok(Fetched { data, raw })
+                result => result,
+            }
         }
         .await;
-        match &result {
-            Ok(fetched) => {
-                if let Some(guard) = &mut cached {
-                    // Bound memory for large reports. Persistent archives remain in bax-store.
-                    if fetched.raw.len() <= 512 * 1024 {
-                        **guard = Some((Instant::now(), fetched.raw.clone()));
-                    }
-                }
-            }
-            Err(err) => {
-                let delay = if let ApiError::RateLimited { retry_after } = err {
-                    Some(
-                        retry_after
-                            .unwrap_or(Duration::from_secs(30))
-                            .max(Duration::from_secs(30)),
-                    )
-                } else if self.upstream.is_some()
-                    && matches!(
-                        err,
-                        ApiError::Rejected { .. } | ApiError::Challenge | ApiError::Server { .. }
-                    )
-                {
-                    Some(Duration::from_secs(60))
-                } else {
-                    None
-                };
-                if let Some(delay) = delay {
-                    let key = if matches!(err, ApiError::RateLimited { .. }) {
-                        source
-                    } else {
-                        cooldown_key.as_str()
-                    };
-                    self.shared
-                        .lock()
-                        .expect("request state")
-                        .cooldowns
-                        .insert(key.into(), (Instant::now() + delay, err.clone()));
-                }
-                tracing::debug!(endpoint, source, error = %err, "API 请求失败");
-            }
+        if let Err(err) = &result {
+            tracing::debug!(endpoint, source, error = %err, "API 请求失败");
         }
         result
+    }
+
+    fn record_failure(&self, source: &str, endpoint: &str, err: &ApiError) {
+        let delay = if let ApiError::RateLimited { retry_after } = err {
+            Some(
+                retry_after
+                    .unwrap_or(Duration::from_secs(30))
+                    .max(Duration::from_secs(30)),
+            )
+        } else if self.upstream.is_some()
+            && matches!(
+                err,
+                ApiError::Rejected { .. } | ApiError::Challenge | ApiError::Server { .. }
+            )
+        {
+            Some(Duration::from_secs(60))
+        } else {
+            None
+        };
+        if let Some(delay) = delay {
+            let key = if matches!(err, ApiError::RateLimited { .. }) {
+                source
+            } else {
+                &format!("{source}:{endpoint}")
+            };
+            let mut state = self.shared.lock().expect("request state");
+            let until = Instant::now() + delay;
+            if state.cooldowns.get(key).is_none_or(|(old, _)| *old < until) {
+                state.cooldowns.insert(key.into(), (until, err.clone()));
+            }
+        }
     }
 
     pub async fn recent_fights(&self, id: PlayerId) -> Result<Vec<MatchId>, ApiError> {
@@ -317,7 +404,7 @@ impl BatraceClient {
             .ok_or_else(|| ApiError::Config("未配置 STB 数据源".into()))?;
         let raw = self
             .fetch_at::<Vec<String>>(
-                "upstream",
+                GAME_API,
                 &upstream.api_url,
                 "players.recent",
                 &format!("/user/{id}/last_fights"),
@@ -338,30 +425,22 @@ impl BatraceClient {
         id: PlayerId,
     ) -> Result<Fetched<PlayerInfoResponse>, ApiError> {
         let upstream = self.upstream.as_ref().expect("upstream enabled");
-        let primary = self
-            .fetch_at::<Value>(
-                "upstream",
+        let (user, mut primary) = self
+            .fetch_parsed(
+                GAME_API,
                 &upstream.api_url,
                 "players.info",
                 &format!("/user/{id}"),
                 Some(self.player_info_timeout),
+                |raw| {
+                    let user =
+                        serde_json::from_str(raw).map_err(|e| ApiError::Decode(e.to_string()))?;
+                    let primary = profile(&user, id)?;
+                    Ok((user, primary))
+                },
             )
-            .await
-            .and_then(|u| profile(&u.data, id).map(|p| (u.data, p)));
-        let (user, mut primary) = match primary {
-            Ok(value) => value,
-            Err(err) => {
-                self.shared
-                    .lock()
-                    .expect("request state")
-                    .cache
-                    .remove(&format!(
-                        "{}/user/{id}",
-                        upstream.api_url.trim_end_matches('/')
-                    ));
-                return Err(err);
-            }
-        };
+            .await?
+            .data;
         let stats_path = user.get("marketId").and_then(Value::as_str).map(|market| {
             let mut url = reqwest::Url::parse("https://localhost").expect("static URL");
             url.path_segments_mut()
@@ -373,7 +452,7 @@ impl BatraceClient {
             match stats_path {
                 Some(path) => self
                     .fetch_at::<Value>(
-                        "upstream",
+                        GAME_API,
                         &upstream.api_url,
                         "players.stats",
                         &path,
@@ -427,6 +506,18 @@ impl BatraceClient {
         })
     }
 
+    fn with_cooldowns(&self, mut rows: Vec<SourceCheck>) -> Vec<SourceCheck> {
+        for row in &mut rows {
+            if let Some((error, remaining)) = self.cooldown(row.source, row.endpoint) {
+                row.available = false;
+                row.message = error.to_string();
+                row.retry_after_secs =
+                    Some(remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0));
+            }
+        }
+        rows
+    }
+
     /// Manual, endpoint-specific checks. Fresh requests, shared 30s cooldown between button presses.
     /// A report object may expire: its absence is shown as a sample failure, not a global outage.
     pub async fn check_sources(&self) -> Vec<SourceCheck> {
@@ -434,91 +525,87 @@ impl BatraceClient {
         if let Some((at, checks)) = &*last
             && at.elapsed() < Duration::from_secs(30)
         {
-            return checks.clone();
+            return self.with_cooldowns(checks.clone());
         }
-        let mut targets = vec![
+        let mut targets = Vec::new();
+        if let Some(upstream) = &self.upstream {
+            let api = upstream.api_url.trim_end_matches('/');
+            let reports = upstream.reports_url.trim_end_matches('/');
+            targets.extend([
+                (
+                    "主源 · 玩家资料",
+                    GAME_API,
+                    "players.info",
+                    format!("{api}/user/367171"),
+                ),
+                (
+                    "主源 · 战报样本",
+                    "reports",
+                    "match",
+                    format!("{reports}/fights/fight_9845804.json"),
+                ),
+                (
+                    "主源 · 近期对局",
+                    GAME_API,
+                    "players.recent",
+                    format!("{api}/user/367171/last_fights"),
+                ),
+            ]);
+        }
+        let base = &self.base_url;
+        targets.extend([
             (
                 "BATrace · 社区标记",
-                format!("{}/api/players/367171/trace", self.base_url),
-                2,
+                "batrace",
+                "players.trace",
+                format!("{base}/api/players/367171/trace"),
             ),
             (
                 "BATrace · 昵称搜索",
-                format!("{}/api/players/search?q=JohnLemon&limit=1", self.base_url),
-                3,
+                "batrace",
+                "players.search",
+                format!("{base}/api/players/search?q=JohnLemon&limit=1"),
             ),
             (
                 "BATrace · 单位目录",
-                format!("{}/api/units", self.base_url),
-                4,
+                "batrace",
+                "units",
+                format!("{base}/api/units"),
             ),
-        ];
-        if let Some(upstream) = &self.upstream {
-            targets.insert(
-                0,
-                (
-                    "主源 · 玩家资料",
-                    format!("{}/user/367171", upstream.api_url.trim_end_matches('/')),
-                    0,
-                ),
-            );
-            targets.insert(
-                1,
-                (
-                    "主源 · 战报样本",
-                    format!(
-                        "{}/fights/fight_9845804.json",
-                        upstream.reports_url.trim_end_matches('/')
-                    ),
-                    1,
-                ),
-            );
-            targets.insert(
-                2,
-                (
-                    "主源 · 近期对局",
-                    format!(
-                        "{}/user/367171/last_fights",
-                        upstream.api_url.trim_end_matches('/')
-                    ),
-                    5,
-                ),
-            );
-        }
+        ]);
         let mut jobs = tokio::task::JoinSet::new();
-        for (index, (name, url, kind)) in targets.into_iter().enumerate() {
-            let http = self.http.clone();
+        for (index, (name, source, endpoint, url)) in targets.into_iter().enumerate() {
+            let client = self.clone();
             jobs.spawn(async move {
                 let started = Instant::now();
                 let result = async {
-                    let response = http
-                        .get(url)
-                        .timeout(Duration::from_secs(8))
-                        .send()
-                        .await
-                        .map_err(transport_error)?;
-                    if !response.status().is_success() {
-                        return Err(status_error(response.status(), &response));
-                    }
-                    let mut value: Value = response
-                        .json()
-                        .await
+                    let raw = client
+                        .read_raw(source, endpoint, &url, Duration::from_secs(8))
+                        .await?;
+                    let mut value: Value = serde_json::from_str(&raw)
                         .map_err(|_| ApiError::Decode("返回内容不是有效 JSON".into()))?;
-                    let valid = match kind {
-                        0 => profile(&value, PlayerId(367171)).is_ok(),
-                        1 => {
-                            normalize_report(&mut value).is_ok()
-                                && decode::<MatchInfo>(value.clone())
-                                    .is_ok_and(|r| !r.data.is_empty())
-                        }
-                        2 => value.get("traceCount").and_then(Value::as_u64).is_some(),
-                        3 => value.get("players").is_some_and(Value::is_array),
-                        5 => serde_json::from_value::<Vec<String>>(value).is_ok_and(|ids| {
-                            ids.iter()
-                                .all(|id| id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0))
-                        }),
-                        _ => decode::<UnitsResponse>(value).is_ok_and(|r| !r.data.units.is_empty()),
-                    };
+                    let valid =
+                        match endpoint {
+                            "players.info" => profile(&value, PlayerId(367171)).is_ok(),
+                            "match" => {
+                                normalize_report(&mut value).is_ok()
+                                    && decode::<MatchInfo>(value.clone())
+                                        .is_ok_and(|r| !r.data.is_empty())
+                            }
+                            "players.trace" => {
+                                value.get("traceCount").and_then(Value::as_u64).is_some()
+                            }
+                            "players.search" => value.get("players").is_some_and(Value::is_array),
+                            "players.recent" => serde_json::from_value::<Vec<String>>(value)
+                                .is_ok_and(|ids| {
+                                    ids.iter().all(|id| {
+                                        id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0)
+                                    })
+                                }),
+                            "units" => decode::<UnitsResponse>(value)
+                                .is_ok_and(|r| !r.data.units.is_empty()),
+                            _ => false,
+                        };
                     if valid {
                         Ok(())
                     } else {
@@ -533,12 +620,15 @@ impl BatraceClient {
                         available: result.is_ok(),
                         message: match result {
                             Ok(()) => "样本查询成功".into(),
-                            Err(ApiError::NotFound) if kind == 1 => {
+                            Err(ApiError::NotFound) if endpoint == "match" => {
                                 "样本战报不存在或已过期，服务状态未确认".into()
                             }
                             Err(ApiError::NotFound) => "接口返回 HTTP 404，未通过样本检查".into(),
                             Err(e) => e.to_string(),
                         },
+                        source,
+                        endpoint,
+                        retry_after_secs: None,
                         latency_ms: started.elapsed().as_millis() as u64,
                         checked_at: std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
@@ -555,6 +645,6 @@ impl BatraceClient {
         checks.sort_by_key(|(index, _)| *index);
         let checks: Vec<_> = checks.into_iter().map(|(_, row)| row).collect();
         *last = Some((Instant::now(), checks.clone()));
-        checks
+        self.with_cooldowns(checks)
     }
 }

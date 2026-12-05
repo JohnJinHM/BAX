@@ -2,6 +2,7 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import type { Ref } from "vue";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { MatchReportView } from "./bindings/MatchReportView";
+import { reportChanged } from "./report-refresh";
 import { commands, errorText } from "./engine";
 
 export function useCurrentReport(snapshot: Ref<Snapshot | null>, selectId = () => {
@@ -11,7 +12,12 @@ export function useCurrentReport(snapshot: Ref<Snapshot | null>, selectId = () =
   const report = ref<MatchReportView | null>(null);
   const failure = ref<string | null>(null);
   let ticket = 0;
-  watch([selectId, () => snapshot.value?.archive.seq], async ([id]) => {
+  watch([
+    selectId,
+    () => snapshot.value?.archive.reportSeq ?? 0,
+    () => snapshot.value?.archive.contextSeq ?? 0,
+  ], async ([id, , context], [oldId, oldSeq, oldContext]) => {
+    if (id != null && id === oldId && context === oldContext && !reportChanged(snapshot.value?.archive, oldSeq ?? 0, id)) return;
     const request = ++ticket;
     if (report.value?.matchId !== id) report.value = null;
     failure.value = null;

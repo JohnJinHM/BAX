@@ -30,7 +30,7 @@ impl BatraceClient {
         let api = self.upstream.as_ref().ok_or("未配置摧毁列表数据源")?;
         match self
             .fetch_at(
-                "stb",
+                super::upstream::GAME_API,
                 &api.api_url,
                 "replay-meta",
                 &format!("/replay/{id}/meta"),
@@ -48,7 +48,7 @@ impl BatraceClient {
         let api = self.upstream.as_ref().ok_or("未配置游戏回放数据源")?;
         let summary = self
             .fetch_at::<Availability>(
-                "stb",
+                super::upstream::GAME_API,
                 &api.api_url,
                 "replay",
                 &format!("/replay/{id}"),

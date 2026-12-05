@@ -66,7 +66,7 @@
 
 3. `export_buildings.py` 按场景读取其余正式地图的建筑和大型地物，在每张图的 `buildings.glb` 中按模板打包实例，`buildings.json` 记录模板、实例数和面数。
 
-这些文件都输出到 `.local/replay-maps/`。`export_terrain.py` 再烘焙地表分类与高度网格，`pack_maps.py` 把结果打包成 `public/replay-maps/`，应用、预览页和 BA-Replay 都读这里。命令见[开发指南](development.md#回放的地图资源与数据表)。
+这些文件都输出到 `.local/replay-maps/`。`export_terrain.py` 再烘焙地表分类与高度网格，`pack_maps.py` 把结果打包成 `public/replay-maps/`，应用和预览页读取该目录，BA-Briefing 通过同步脚本复制这些资源。命令见[开发指南](development.md#回放的地图资源与数据表)。
 
 每个模板取游戏的几何 LOD；超过 96 个三角面的模板由 [`building_blocks.py`](../../tools/replay-maps/building_blocks.py) 简化成几个体块：大多是一个长方体，复杂的楼两到四个，塔保留自己的高度，圆形的用八棱柱。地物位置库里只挑出高度不低于 10 米、俯视覆盖面积不低于 100 平方米的大型地物（油罐、球罐、炼油塔等），和建筑同样处理。做法、取值、效果和限制见[建筑与大型地物](../reference/replay-visuals.md#建筑与大型地物)。这一步全自动，不需要手工处理。
 

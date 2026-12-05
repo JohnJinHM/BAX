@@ -219,17 +219,14 @@ async fn expired_cache_is_refreshed_and_primary_recovers_after_cooldown() {
             .rating,
         Some(2000.0)
     );
-    let slot = client
+    client
         .shared
         .lock()
-        .expect("valid fixture or successful mock response")
-        .cache[&format!("{}/user/12", primary.uri())]
-        .clone();
-    slot.lock()
-        .await
-        .as_mut()
-        .expect("valid fixture or successful mock response")
-        .0 = Instant::now() - Duration::from_secs(61);
+        .expect("request state")
+        .cache
+        .get_mut(&format!("{}/user/12", primary.uri()))
+        .expect("cached profile")
+        .expires = Instant::now();
     assert_eq!(
         client
             .player_info(PlayerId(12))
@@ -454,5 +451,110 @@ async fn source_checks_validate_payloads_and_throttle_button_presses() {
             && !a[3].available
             && a[4].available
             && a[5].available
+    );
+}
+
+#[tokio::test]
+async fn full_cache_keeps_hot_urls_and_evicts_only_one_when_inserting() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(["100"])))
+        .mount(&server)
+        .await;
+    let client = client(&server, &server);
+    for pass in 1..=2 {
+        for id in 1..=128 {
+            client
+                .recent_fights(PlayerId(id))
+                .await
+                .expect("cached recent fights");
+        }
+        let requests = server.received_requests().await.expect("requests").len();
+        println!("128 URLs, pass {pass}, cumulative HTTP = {requests}");
+        assert_eq!(requests, 128);
+    }
+    client
+        .recent_fights(PlayerId(1))
+        .await
+        .expect("touch oldest");
+    client
+        .recent_fights(PlayerId(129))
+        .await
+        .expect("insert one");
+    client.recent_fights(PlayerId(1)).await.expect("still hot");
+    assert_eq!(
+        server.received_requests().await.expect("requests").len(),
+        129
+    );
+    assert_eq!(client.shared.lock().expect("state").cache.len(), 128);
+}
+
+#[tokio::test]
+async fn large_reports_share_the_download_only_while_in_flight() {
+    let s = MockServer::start().await;
+    let c = client(&s, &s);
+    for (id, size) in [(1, 32), (2, 520 * 1024)] {
+        let before = s.received_requests().await.expect("requests").len();
+        let mut value = report();
+        value["padding"] = json!("x".repeat(size));
+        Mock::given(path(format!("/fights/fight_{id}.json")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(value)
+                    .set_delay(Duration::from_millis(75)),
+            )
+            .mount(&s)
+            .await;
+        let (a, b) = tokio::join!(c.match_report(MatchId(id)), c.match_report(MatchId(id)));
+        assert_eq!(a.expect("first").raw, b.expect("second").raw);
+        let count = s.received_requests().await.expect("requests").len() - before;
+        println!("{size} bytes padding, two concurrent report calls, HTTP = {count}");
+        assert_eq!(count, 1);
+        c.match_report(MatchId(id)).await.expect("later fetch");
+        assert_eq!(
+            s.received_requests().await.expect("requests").len() - before,
+            if id == 1 { 1 } else { 2 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn game_api_cooldown_covers_replays_and_probes_but_leaves_other_sources_available() {
+    let game = MockServer::start().await;
+    let other = MockServer::start().await;
+    let c = BatraceClient::new(ClientConfig {
+        base_url: other.uri(),
+        upstream: Some(UpstreamConfig {
+            api_url: game.uri(),
+            reports_url: other.uri(),
+        }),
+        ..Default::default()
+    })
+    .expect("client");
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "120"))
+        .expect(1)
+        .mount(&game)
+        .await;
+    assert!(c.recent_fights(PlayerId(1)).await.is_err());
+    let deadline = c.shared.lock().expect("state").cooldowns[GAME_API].0;
+    assert!(c.recent_fights(PlayerId(2)).await.is_err());
+    assert!(c.replay_meta::<Value>(MatchId(15)).await.is_err());
+    assert!(
+        c.download_replay(MatchId(15), &mut Vec::new())
+            .await
+            .is_err()
+    );
+    let checks = c.check_sources().await;
+    assert_eq!(checks.len(), 6);
+    assert!(matches!(checks[0].retry_after_secs, Some(119..=120)));
+    assert_eq!(checks[0].retry_after_secs, checks[2].retry_after_secs);
+    assert_eq!(game.received_requests().await.expect("requests").len(), 1);
+    let other_calls = other.received_requests().await.expect("requests").len();
+    println!("HTTP during STB cooldown: game API = 0; checks on other sources = {other_calls}");
+    assert_eq!(other_calls, 4);
+    assert_eq!(
+        c.shared.lock().expect("state").cooldowns[GAME_API].0,
+        deadline
     );
 }

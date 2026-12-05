@@ -1,6 +1,6 @@
 # 开发指南
 
-状态：生效 · 更新：2026-12-03
+状态：生效 · 更新：2026-12-05
 
 本文说明如何在本机构建、测试和运行 BAX。分支与提交约定见 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
 
@@ -91,7 +91,7 @@ npx vite                          # 然后打开下面的地址
 # http://localhost:1420/dev/replay.html            回放画面与单位模型，见下
 ```
 
-`dev/replay.html` 只预览回放渲染器（[回放画面](../reference/replay-visuals.md)），不接 `mockIPC`。地址参数：`?tab=models` 打开单位与射弹图鉴；`?scenario=lineup` 或 `stress` 换场景；`?theme=thermal` 换主题；`?t=42&paused` 停在第 42 秒；`?map=airbase` 读取本机 `.local/replay-maps/airbase/` 的导出地形，没有这份文件时退回程序地形。补充单位模型或建筑模型的流程和要准备的信息见[回放建模指南](replay-modeling.md)。
+`dev/replay.html` 只预览回放渲染器（[回放画面](../reference/replay-visuals.md)），不接 `mockIPC`。地址参数：`?tab=models` 打开单位与射弹图鉴；`?scenario=lineup` 或 `stress` 换场景；`?theme=thermal` 换主题；`?t=42&paused` 停在第 42 秒；`?map=airbase` 读取 `public/replay-maps/airbase/` 里随仓库分发的地形。补充单位模型或建筑模型的流程和要准备的信息见[回放建模指南](replay-modeling.md)。
 
 「实际对局」场景（`?match=<比赛号>`，可加 `&observer=<玩家 ID>` 换观察者）读取本机 `.local/replay-scenes/` 里导出的一场真实对局。这些文件含真实玩家名，只放在 `.local/`。用命令行工具导出，整理规则与应用里相同（`bax-engine` 的 `replay_scene`）：
 
@@ -99,7 +99,7 @@ npx vite                          # 然后打开下面的地址
 .\target\debug\bax.exe replay-scene <回放.zip>              # 默认写到 .local/replay-scenes/，并登记进其中的 index.json
 ```
 
-地图从 `public/replay-maps/` 读取，`?map=<目录名>` 只看地图（如 `?map=airbase`）。
+`?map=<目录名>` 只看指定地图。Vite 将 `public/replay-maps/` 发布到 `/replay-maps/`。`.local/replay-maps/` 是导出中间目录；重新导出后，请按下节打包并刷新预览。
 
 主窗口预览也能看嵌在比赛记录里的回放：`/dev/main.html?tab=history&localReplay` 用虚构对局（`src/dev/replay-demo-scene.ts`），再加 `&replayScene=<比赛号>` 改读 `.local/replay-scenes/` 里导出的那一场。
 
@@ -120,11 +120,19 @@ $game = 'C:\Program Files (x86)\Steam\steamapps\common\broken_arrow'
 node scripts/import-replay-tables.mjs <BA-Units 的 output 目录>                       # 单位与弹药表
 ```
 
-导出前确认游戏没有在运行。打包结果约 18.2 MB，进安装包；每张图的内容见[回放场景一致性实测](../validation/replay-scene-parity.md#地图资源包)。
+导出前确认游戏没有在运行。安装包内置 22 张地图。每张图的内容见[回放场景一致性实测](../validation/replay-scene-parity.md#地图资源包)。
 
 单独导出 22 张分层 SVG 时，在 Python 环境安装 `rasterio shapely pillow`，运行 `tools/replay-maps/export_svg.py --maps public/replay-maps --out .local/map-svg`。这些文件用于制图与编辑，回放按每像素 3 米直接采样地表分类。
 
-独立查看器 [BA-Replay](https://github.com/JohnJinHM/BA-Replay) 用同一份渲染器、地图和数据表。改完 `src/replay/`、`public/replay-maps/` 或数据表，并在这里验过之后，到 BA-Replay 里运行 `npm run sync` 同步过去（ADR-0019）。
+独立查看器 [BA-Briefing](https://github.com/JohnJinHM/BA-Briefing) 共用渲染器、地图和数据表。改动在 BAX 验证并提交后，从刚验证的 BAX 工作树运行以下 PowerShell 命令。将第二行的目录换成本机的 BA-Briefing 仓库路径。
+
+```powershell
+$verifiedBax = (git rev-parse --show-toplevel).Trim()
+$briefingRepo = 'C:\Projects\BA-Briefing'
+npm --prefix "$briefingRepo" run sync -- "$verifiedBax"
+```
+
+同步脚本从传入的工作树读取文件，并用该工作树的 HEAD 记录同步基准。
 
 这些页面不进发布包。改了快照结构时，`npm run typecheck` 会检查虚构快照是否还对得上。
 

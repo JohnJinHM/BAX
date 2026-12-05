@@ -221,6 +221,7 @@ pub(crate) async fn run(
                 // 没有新战报入库，只是评级的依据变了：让界面重读一次。
                 let pending = store.pending_reports().unwrap_or(0);
                 let _ = events.send(ReportEvent {
+                    catalog_changed: false,
                     pending,
                     archived: None,
                 });

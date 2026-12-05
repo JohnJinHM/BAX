@@ -308,6 +308,7 @@ pub(crate) async fn scan(
                         ) {
                             Ok(players) => {
                                 let _ = tx.send(Update::Archived(crate::reports::ReportEvent {
+                                    catalog_changed: false,
                                     pending: store.pending_reports().unwrap_or_default(),
                                     archived: Some((id, players)),
                                 }));

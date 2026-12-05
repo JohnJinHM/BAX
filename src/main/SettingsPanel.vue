@@ -255,7 +255,7 @@ async function exportDiag() {
     <div v-if="sourceChecks" class="source-results" aria-live="polite">
       <div v-for="source in sourceChecks" :key="source.name" class="source-result">
         <strong>{{ displayLabel(source.name) }}</strong>
-        <span :class="source.available ? 'hint' : 'error'">{{ source.available ? tr("可用") : tr("未通过") }} · {{ displayLabel(source.message) }}</span>
+        <span :class="source.available ? 'hint' : 'error'">{{ source.available ? tr("可用") : tr("未通过") }} · {{ displayLabel(source.message) }} <template v-if="source.retryAfterSecs != null">· {{ tr("查询时还需等待 {0} 秒", source.retryAfterSecs) }}</template></span>
         <span class="hint num">{{ source.latencyMs }} ms · {{ new Date(source.checkedAt * 1000).toLocaleTimeString(locale) }}</span>
       </div>
       <p class="hint">{{ tr("结果仅代表本机此次样本请求。战报样本可能过期；一个接口可用不代表所有功能正常。") }}</p>

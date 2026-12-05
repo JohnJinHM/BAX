@@ -43,7 +43,7 @@ pub struct Snapshot {
 }
 
 /// 战后归档的情况。战报本身按需另外读取。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ArchiveStatus {
@@ -53,6 +53,11 @@ pub struct ArchiveStatus {
     pub last_archived: Option<MatchId>,
     /// 归档的情况每变一次加一，界面看到它变了就重新读取比赛列表。
     pub seq: u64,
+    // 战报写入次数，以及最近 32 次写入的比赛号（旧到新），用于跨快照刷新单场战报。
+    pub report_seq: u64,
+    pub recent_reports: Vec<MatchId>,
+    // 单位目录或批量导入的本地日志更新时递增。
+    pub context_seq: u64,
 }
 
 impl Snapshot {

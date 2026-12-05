@@ -139,6 +139,7 @@ pub struct Engine {
     client: BatraceClient,
     store_path: PathBuf,
     log_index: Arc<Mutex<crate::match_files::LogIndex>>,
+    replay_availability: Arc<crate::replay::ReplayAvailability>,
     log_zone: LogZone,
     /// 战后归档任务。
     reports: JoinHandle<()>,
@@ -314,6 +315,7 @@ impl Engine {
             spec_reports,
             strength_feeds,
             fight_searches: Mutex::default(),
+            replay_availability: Arc::default(),
             archive_events: report_tx,
             report_notify,
             reader,
@@ -880,7 +882,13 @@ impl Engine {
     }
 
     pub async fn has_match_replay(&self, id: MatchId) -> bool {
-        matches!(self.match_replay(id).await, Ok(Some(_)))
+        let cache = self.store_path.with_file_name("replays");
+        let index = Arc::clone(&self.replay_availability);
+        tokio::task::spawn_blocking(move || {
+            index.has_local(&cache, crate::replay::game_dir().as_deref(), id)
+        })
+        .await
+        .unwrap_or(false)
     }
 
     pub async fn download_replay(&self, id: MatchId) -> Result<crate::replay::MatchReplay, String> {
@@ -972,6 +980,7 @@ impl Engine {
                     .map_err(|e| e.to_string())?;
                 Ok((
                     crate::reports::ReportEvent {
+                        catalog_changed: false,
                         pending: store.pending_reports().map_err(|e| e.to_string())?,
                         archived: Some((id, players)),
                     },

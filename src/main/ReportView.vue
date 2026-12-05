@@ -12,6 +12,7 @@ import type { ScenePlayer } from "../shared/bindings/ScenePlayer";
 import type { Team } from "../shared/bindings/Team";
 import { archivedReplay, commands, errorText, useSnapshot } from "../shared/engine";
 import { colors, axisCommon, tooltipCommon, escapeChartText, useReportPalette } from "./report-chart";
+import { reportChanged } from "../shared/report-refresh";
 import { reportPalette } from "../shared/report-player-colors";
 import {
   count,
@@ -93,26 +94,33 @@ async function load(refreshDestructions = true) {
 }
 
 watch(
-  [() => props.id, () => props.row?.report.state],
-  () => {
-    view.value = null;
-    expanded.value = null;
-    selectedRange.value = null;
-    void load();
+  [
+    () => props.id,
+    () => props.row?.report.state,
+    () => snapshot.value?.archive.reportSeq ?? 0,
+    () => snapshot.value?.archive.contextSeq ?? 0,
+  ],
+  ([id, state, , context], [oldId, oldState, oldSeq, oldContext]) => {
+    if (oldId !== id || oldState !== state) {
+      view.value = null;
+      expanded.value = null;
+      selectedRange.value = null;
+      void load();
+    } else if (reportChanged(snapshot.value?.archive, oldSeq ?? 0, id)) {
+      void load();
+    } else if (context !== oldContext) {
+      void load(false);
+    }
   },
   { immediate: true },
 );
 watch(destructions, list => {
   if (list && "updatedUnitValues" in list && list.updatedUnitValues && list.matchId === props.id) void load(false);
 });
-// 归档情况变了（新战报、单位目录更新）就重新读
+// 刚导入或下载的本场录像会改变存续时间和摧毁明细。
 watch(archivedReplay, (file) => {
   if (file?.matchId === props.id) void load();
 });
-watch(
-  () => snapshot.value?.archive.seq,
-  () => void load(),
-);
 
 async function requestNow() {
   if (props.row?.report.state === "cancelled") return;

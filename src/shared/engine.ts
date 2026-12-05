@@ -104,6 +104,7 @@ export interface SourceCheck {
   message: string;
   latencyMs: number;
   checkedAt: number;
+  retryAfterSecs: number | null;
 }
 
 export const commands = {

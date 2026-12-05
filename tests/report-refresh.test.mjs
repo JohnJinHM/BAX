@@ -11,6 +11,7 @@ import { createRenderer, h, nextTick, ref, shallowRef } from 'vue';
 const require = createRequire(import.meta.url);
 const vue = require('vue');
 const i18n = loadTs('../src/i18n/vue.ts');
+const reportRefresh = loadTs('../src/shared/report-refresh.ts');
 const format = loadTs('../src/shared/format.ts');
 const renderer = createRenderer({
   createComment: () => ({}), insert() {}, remove() {}, parentNode() {}, nextSibling() {},
@@ -21,7 +22,7 @@ function component(file, engine, extra = {}) {
   const script = compileScript(parse(source).descriptor, { id: file }).content;
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
-  const modules = { '../i18n/vue': i18n, ...extra };
+  const modules = { '../i18n/vue': i18n, '../shared/report-refresh': reportRefresh, ...extra };
   const composable = { ReportView: 'useMatchReplay', HistoryPanel: 'useHistoryReplayStatus', PlayerDetailView: 'player-fight-sync' }[file];
   if (composable) {
     const replay = {};
@@ -233,7 +234,16 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     assert.equal(state.view, initialView);
     assert.deepEqual(state.selectedRange, [60, 600]);
     assert.equal(state.expanded, 999);
-    snapshot.value = { ...snapshot.value, archive: { seq: 2 } };
+    for (let seq = 2; seq <= 21; seq++) {
+      snapshot.value = { ...snapshot.value, archive: { seq, contextSeq: 0, reportSeq: seq - 1, recentReports: [999] } };
+      await flush();
+    }
+    assert.equal(loads, 1, 'unrelated reports leave the selected match alone');
+    assert.equal(listLoads, 1);
+    snapshot.value = { ...snapshot.value, archive: { seq: 22, contextSeq: 0, reportSeq: 20, recentReports: [999] } };
+    await flush();
+    assert.equal(loads, 1, 'a queue retry leaves the report alone');
+    snapshot.value = { ...snapshot.value, archive: { seq: 24, contextSeq: 0, reportSeq: 22, recentReports: [123, 999] } };
     await flush();
     assert.equal(loads, 2);
     assert.deepEqual(state.selectedRange, [60, 600]);
@@ -264,6 +274,10 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     await state.loadDestructions(); await flush();
     assert.equal(loads, 5, 'newly archived unit prices refresh the report');
     assert.equal(listLoads, 5, 'refreshing prices does not fetch metadata again');
+    snapshot.value = { ...snapshot.value, archive: { ...snapshot.value.archive, contextSeq: 1 } };
+    await flush();
+    assert.equal(loads, 6, 'catalog change refreshes local analysis');
+    assert.equal(listLoads, 5, 'catalog change does not reload destruction metadata');
     await state.revealReplay();
     assert.equal(state.replayError, '本机未找到本场回放。');
     assert.deepEqual(revealedPaths, []);

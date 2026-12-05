@@ -69,7 +69,8 @@ pub struct Fetched<T> {
 #[derive(Debug, Default)]
 struct SharedRequests {
     cooldowns: HashMap<String, (Instant, ApiError)>,
-    cache: HashMap<String, upstream::CacheSlot>,
+    cache: HashMap<String, upstream::CachedResponse>,
+    in_flight: HashMap<String, std::sync::Weak<upstream::ResponseSlot>>,
 }
 
 /// BATrace 客户端。克隆的代价很低，内部共用同一个连接池。

@@ -290,7 +290,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     fixtureSnapshot.current = null;
     fixtureSnapshot.selfId = null;
     fixtureSnapshot.api = { inFlight: 0, queued: 0, pausedUntil: null, lastError: null };
-    fixtureSnapshot.archive = { pending: 0, lastArchived: null, seq: 0 };
+    fixtureSnapshot.archive = { pending: 0, lastArchived: null, seq: 0, recentReports: [], reportSeq: 0, contextSeq: 0 };
     fixtureSnapshot.alert = null;
   }
   const previewLogDir = fixtureSnapshot.log.dir;
@@ -405,6 +405,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "import_history": {
         const count = (args as { files?: string[] }).files?.length ?? 3;
         fixtureSnapshot.archive.seq++;
+        fixtureSnapshot.archive.contextSeq++;
         void emit("bax://snapshot", structuredClone(fixtureSnapshot));
         return { files: count, matches: count, failed: 0 };
       }

@@ -5,10 +5,12 @@ use bax_core::MatchId;
 pub(crate) use lifetimes::UnitLifetimes;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_with::{DisplayFromStr, PickFirst, serde_as};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
@@ -347,9 +349,7 @@ impl Model {
             })
             .collect();
         for (net_id, unit) in details.units {
-            if unit.net_id.is_some_and(|inner| inner != net_id) {
-                return Err("回放中的单位实例号与索引不一致".into());
-            }
+            validate_net_id(net_id, &unit)?;
             let player = players
                 .entry(unit.client_id)
                 .or_insert_with(|| ReplayPlayer {
@@ -422,6 +422,10 @@ fn member_bytes(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<Ve
 
 fn open_model(path: &Path, id: MatchId) -> Result<(ZipArchive<File>, Manifest, Model), String> {
     let file = File::open(path).map_err(|e| format!("打开回放失败：{e}"))?;
+    read_model(file, id)
+}
+
+fn read_model(file: File, id: MatchId) -> Result<(ZipArchive<File>, Manifest, Model), String> {
     if file.metadata().map_err(|e| e.to_string())?.len() > MAX_ARCHIVE_BYTES {
         return Err("回放文件超过 256 MiB".into());
     }
@@ -471,6 +475,61 @@ pub fn game_dir() -> Option<PathBuf> {
 
 fn filename(id: MatchId) -> String {
     format!("fight_{id}.replay.zip")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct VerifiedFile {
+    path: PathBuf,
+    id: MatchId,
+    bytes: u64,
+    modified: SystemTime,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ReplayAvailability(Mutex<VecDeque<VerifiedFile>>);
+
+impl ReplayAvailability {
+    pub(crate) fn has_local(&self, cache: &Path, game: Option<&Path>, id: MatchId) -> bool {
+        local_with(cache, game, id, |path, id| self.verify(path, id))
+            .is_ok_and(|file| file.is_some())
+    }
+
+    fn verify(&self, path: &Path, id: MatchId) -> Result<(), String> {
+        let file = File::open(path).map_err(|e| e.to_string())?;
+        let metadata = file.metadata().map_err(|e| e.to_string())?;
+        let stamp = metadata.modified().ok().map(|modified| VerifiedFile {
+            path: path.to_owned(),
+            id,
+            bytes: metadata.len(),
+            modified,
+        });
+        if let Some(stamp) = &stamp
+            && self.0.lock().expect("replay index").contains(stamp)
+        {
+            return Ok(());
+        }
+        // Check the same model invariants as the detail view, without building the kill lists.
+        let (_, _, model) = read_model(file, id)?;
+        for (net_id, unit) in &model.details.units {
+            validate_net_id(*net_id, unit)?;
+        }
+        if let Some(stamp) = stamp {
+            let mut files = self.0.lock().expect("replay index");
+            files.retain(|old| old.path != stamp.path);
+            if files.len() == 256 {
+                files.pop_front();
+            }
+            files.push_back(stamp);
+        }
+        Ok(())
+    }
+}
+
+fn validate_net_id(net_id: i64, unit: &Instance) -> Result<(), String> {
+    if unit.net_id.is_some_and(|inner| inner != net_id) {
+        return Err("回放中的单位实例号与索引不一致".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn local(
@@ -667,6 +726,30 @@ mod tests {
 
     fn fixture(path: &Path, id: MatchId, version: u32) {
         fixture_with_stream(path, id, version, &[]);
+    }
+
+    #[test]
+    fn availability_rechecks_replaced_or_removed_files_and_falls_back_to_the_game_copy() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let game = dir.path().join("game");
+        fs::create_dir(&game).expect("game dir");
+        let id = MatchId(91);
+        let local = dir.path().join(filename(id));
+        let downloaded = game.join(format!("download_{}", filename(id)));
+        let index = ReplayAvailability::default();
+        let available = || index.has_local(dir.path(), Some(&game), id);
+        assert!(!available());
+        fixture_with_stream(&local, id, 1, &[]);
+        assert!(available());
+        assert!(available());
+        fs::write(&local, b"invalid zip").expect("corrupt copy");
+        assert!(!available());
+        fixture_with_stream(&downloaded, MatchId(92), 1, &[]);
+        assert!(!available());
+        fixture_with_stream(&downloaded, id, 1, &[]);
+        assert!(available());
+        fs::remove_file(&downloaded).expect("remove");
+        assert!(!available());
     }
 
     fn fixture_with_stream(path: &Path, id: MatchId, version: u32, stream: &[u8]) {
