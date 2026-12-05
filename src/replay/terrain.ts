@@ -165,6 +165,7 @@ class BuildingSet {
     });
     if (!matrices.length) return;
     const geometry = flatNormals(template);
+    geometry.boundingBox = box.clone();
     const garrison = new InstancedBufferAttribute(new Float32Array(matrices.length * 4), 4).setUsage(DynamicDrawUsage);
     const destroyedAt = new InstancedBufferAttribute(new Float32Array(matrices.length).fill(Infinity), 1);
     geometry.setAttribute("garrison", garrison);
