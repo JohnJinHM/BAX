@@ -55,11 +55,22 @@ export interface AppStatus {
 const snapshot = shallowRef<Snapshot | null>(null);
 const appStatus = shallowRef<AppStatus | null>(null);
 export const archivedReplay = shallowRef<{ matchId: number } | null>(null);
+const replayFileDownloads = new Map<number, Promise<void>>();
 let subscribed: Promise<void> | null = null;
 
-function replayArchived<T extends MatchReplay | null>(replay: T): T {
-  if (replay) archivedReplay.value = { matchId: replay.matchId };
+function replayArchived<T extends ReplaySceneFile | null>(replay: T): T {
+  if (replay) archivedReplay.value = { matchId: replay.match };
   return replay;
+}
+
+function downloadReplayFile(id: number): Promise<void> {
+  const pending = replayFileDownloads.get(id);
+  if (pending) return pending;
+  const download = invoke<void>("download_replay_file", { id })
+    .then(() => { archivedReplay.value = { matchId: id }; })
+    .finally(() => { replayFileDownloads.delete(id); });
+  replayFileDownloads.set(id, download);
+  return download;
 }
 
 function acceptSnapshot(next: Snapshot) {
@@ -173,9 +184,14 @@ export const commands = {
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
   hasMatchReplay: (id: number) => invoke<boolean>("has_match_replay", { id }),
   /** 本场回放整理成的场景，供回放查看器播放；本机没有回放时为 null。 */
-  replayScene: (id: number) => invoke<ReplaySceneFile | null>("replay_scene", { id }),
-  importReplay: (id: number) => invoke<MatchReplay | null>("import_replay", { id, english: getLocale() === "en" }).then(replayArchived),
-  downloadReplay: (id: number) => invoke<MatchReplay>("download_replay", { id }).then(replayArchived),
+  async replayScene(id: number) {
+    // 从正在下载的战报直接进入回放页时，等同一份文件归档后再读。
+    await replayFileDownloads.get(id);
+    return invoke<ReplaySceneFile | null>("replay_scene", { id });
+  },
+  importReplay: () => invoke<ReplaySceneFile | null>("import_replay", { english: getLocale() === "en" }).then(replayArchived),
+  downloadReplay: (id: number) => invoke<ReplaySceneFile>("download_replay", { id }).then(replayArchived),
+  downloadReplayFile,
   locateMatchFile: (id: number) => invoke<{ kind: "gameLog" | "report"; path: string }>("locate_match_file", { id }),
   revealFileLocation: (path: string) => invoke<void>("reveal_file_location", { path }),
   openMatchReportFile: (id: number) => invoke<string>("open_match_report_file", { id }),

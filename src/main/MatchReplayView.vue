@@ -1,19 +1,17 @@
 <script setup lang="ts">
 import { tr } from "../i18n/vue";
-// 比赛记录页里的对局回放：Rust 一侧把本机回放整理成场景（bax-engine replay_scene），这里交给回放查看器播放。
-// 查看器和 three.js 较大，由 ReportView 按需加载。观察者跟随战报，回放选项放在画面右上角。
+// 独立回放页取得场景后才加载查看器和 three.js。
 // 界面配色跟随当前皮肤：replay-skin.css 把查看器的 --rv-* 变量接到皮肤上，地图主题由皮肤的 --bax-replay-theme 指定。
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { briefingTheme, replayThemes } from "../replay/theme";
 import { ReplayViewer, type ViewerPalette } from "../replay/viewer";
-import { commands, errorText } from "../shared/engine";
+import { errorText } from "../shared/engine";
 import { appearanceRevision } from "../shared/skin";
-import type { ScenePlayer } from "../shared/bindings/ScenePlayer";
+import type { ReplaySceneFile } from "../shared/bindings/ReplaySceneFile";
 import "./replay-skin.css";
 
-const props = defineProps<{ matchId: number; observer: number | null; palette: ViewerPalette }>();
-const emit = defineEmits<{ roster: [players: ScenePlayer[]] }>();
+const props = defineProps<{ scene: ReplaySceneFile; observer: number | null; palette: ViewerPalette }>();
 
 const host = ref<HTMLDivElement | null>(null);
 const error = ref("");
@@ -55,14 +53,8 @@ async function load() {
   error.value = "";
   viewer.clear("正在整理回放…");
   try {
-    const scene = await commands.replayScene(props.matchId);
-    if (request !== revision || !viewer) return;
-    if (!scene) {
-      viewer.clear("本机未找到本场回放。");
-      return;
-    }
-    emit("roster", scene.players);
-    await viewer.load(scene, props.observer);
+    await viewer.load(props.scene, props.observer);
+    if (request === revision) viewer?.setPlaying(true);
   } catch (e) {
     if (request !== revision || !viewer) return;
     error.value = errorText(e);
@@ -87,7 +79,7 @@ onBeforeUnmount(() => {
   viewer?.dispose();
   viewer = null;
 });
-watch(() => props.matchId, () => void load());
+watch(() => props.scene, () => void load());
 watch(() => props.palette, palette => viewer?.setPalette(onMap(palette)));
 watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); });
 // 换皮肤或个人调整后：地图主题与画面上的队伍色可能变了，画布上的读数（击毁报幕、轨迹图图例）要按新配色重画。
@@ -116,7 +108,7 @@ watch(appearanceRevision, () => {
 <style scoped>
 .match-replay { margin-top: 10px; }
 .viewer {
-  height: clamp(380px, 60vh, 660px);
+  height: max(380px, calc(100dvh - 200px));
   border-radius: var(--bax-radius-sm);
   overflow: hidden;
   border: 1px solid var(--bax-border);

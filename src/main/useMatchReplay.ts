@@ -1,6 +1,6 @@
 import { tr } from "../i18n/vue";
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
-import { commands, errorText } from "../shared/engine";
+import { archivedReplay, commands, errorText } from "../shared/engine";
 import type { MatchDestructions } from "../shared/bindings/MatchDestructions";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { ReplayPlayer } from "../shared/bindings/ReplayPlayer";
@@ -11,6 +11,7 @@ export function replayPlayerName(player: ReplayPlayer): string {
 
 export function useMatchReplay(selected: () => number | null) {
   const replay = shallowRef<MatchReplay | null>(null);
+  const available = ref<boolean | null>(null);
   const busy = ref("");
   const error = ref("");
   let revision = 0;
@@ -35,24 +36,24 @@ export function useMatchReplay(selected: () => number | null) {
       if (request === listRevision) {
         listLoading.value = false;
         // Offline scoreboards can use the local destruction list without opening the 3D viewer.
-        if (!remote.value && !replay.value) void read("local");
+        if (!remote.value && !replay.value) void readLocal();
       }
     }
   }
 
-  async function read(action: "local" | "import" | "download") {
+  async function readLocal() {
     const id = selected();
     if (id == null || busy.value) return;
     const request = ++revision;
-    const previousError = error.value;
-    busy.value = { local: tr("正在查找本机回放…"), import: tr("正在选择并读取回放…"), download: tr("正在下载回放…") }[action];
+    busy.value = tr("正在查找本机回放…");
     error.value = "";
     try {
-      const command = { local: commands.matchReplay, import: commands.importReplay, download: commands.downloadReplay }[action];
-      const result = await command(id);
+      const result = await commands.matchReplay(id);
       if (request !== revision) return;
-      if (result?.matchId === id) replay.value = result;
-      else if (action === "import" && !result) error.value = previousError;
+      if (result?.matchId === id) {
+        replay.value = result;
+        available.value = true;
+      }
     } catch (e) {
       if (request === revision) error.value = errorText(e);
     } finally {
@@ -60,7 +61,7 @@ export function useMatchReplay(selected: () => number | null) {
     }
   }
 
-  watch(selected, () => {
+  watch(selected, async (id, _, onCleanup) => {
     revision++;
     listRevision++;
     remote.value = null;
@@ -69,7 +70,23 @@ export function useMatchReplay(selected: () => number | null) {
     busy.value = "";
     error.value = "";
     replay.value = null;
+    available.value = null;
+    if (id == null) return;
+    let current = true;
+    onCleanup(() => { current = false; });
+    try {
+      const found = await commands.hasMatchReplay(id);
+      if (current && available.value === null) available.value = found;
+    } catch (e) {
+      if (current && available.value === null) {
+        available.value = false;
+        error.value = errorText(e);
+      }
+    }
   }, { immediate: true, flush: "sync" });
+  watch(archivedReplay, file => {
+    if (file && file.matchId === selected()) available.value = true;
+  }, { flush: "sync" });
   onScopeDispose(() => { revision++; listRevision++; });
 
   async function reveal() {
@@ -79,11 +96,32 @@ export function useMatchReplay(selected: () => number | null) {
     busy.value = tr("正在定位本机回放…");
     error.value = "";
     try {
-      const local = replay.value ?? await commands.matchReplay(id);
+      const local = await commands.matchReplay(id);
       if (request !== revision) return;
-      if (local?.matchId !== id) { error.value = tr("本机未找到本场回放。"); return; }
+      if (local?.matchId !== id) {
+        replay.value = null;
+        available.value = false;
+        error.value = tr("本机未找到本场回放。");
+        return;
+      }
       replay.value = local;
+      available.value = true;
       await commands.revealFileLocation(local.path);
+    } catch (e) {
+      if (request === revision) error.value = errorText(e);
+    } finally {
+      if (request === revision) busy.value = "";
+    }
+  }
+
+  async function download() {
+    const id = selected();
+    if (id == null || busy.value || available.value !== false) return;
+    const request = ++revision;
+    busy.value = tr("正在下载回放…");
+    error.value = "";
+    try {
+      await commands.downloadReplayFile(id);
     } catch (e) {
       if (request === revision) error.value = errorText(e);
     } finally {
@@ -101,5 +139,5 @@ export function useMatchReplay(selected: () => number | null) {
     }
     return units;
   });
-  return { replay, destructions, listError, listLoading, loadDestructions, busy, error, read, reveal, byPlayer, targets };
+  return { replay, available, destructions, listError, listLoading, loadDestructions, busy, error, reveal, download, byPlayer, targets };
 }

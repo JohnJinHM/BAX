@@ -1,5 +1,6 @@
 //! 比赛记录的回放文件。按需读取战报模型或单位离场事件。
 mod lifetimes;
+use crate::replay_scene::{self, ReplaySceneFile};
 use bax_batrace::client::replay::MAX_ARCHIVE_BYTES;
 use bax_core::MatchId;
 pub(crate) use lifetimes::UnitLifetimes;
@@ -509,10 +510,7 @@ impl ReplayAvailability {
             return Ok(());
         }
         // Check the same model invariants as the detail view, without building the kill lists.
-        let (_, _, model) = read_model(file, id)?;
-        for (net_id, unit) in &model.details.units {
-            validate_net_id(*net_id, unit)?;
-        }
+        verify_model(file, id)?;
         if let Some(stamp) = stamp {
             let mut files = self.0.lock().expect("replay index");
             files.retain(|old| old.path != stamp.path);
@@ -532,12 +530,28 @@ fn validate_net_id(net_id: i64, unit: &Instance) -> Result<(), String> {
     Ok(())
 }
 
+fn verify_model(file: File, id: MatchId) -> Result<(), String> {
+    let (_, _, model) = read_model(file, id)?;
+    for (net_id, unit) in &model.details.units {
+        validate_net_id(*net_id, unit)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn local(
     cache: &Path,
     game: Option<&Path>,
     id: MatchId,
 ) -> Result<Option<MatchReplay>, String> {
     local_with(cache, game, id, decode)
+}
+
+pub(crate) fn local_scene(
+    cache: &Path,
+    game: Option<&Path>,
+    id: MatchId,
+) -> Result<Option<ReplaySceneFile>, String> {
+    local_with(cache, game, id, replay_scene::build)
 }
 
 fn local_with<T>(
@@ -585,18 +599,22 @@ pub(crate) fn stage(cache: &Path) -> Result<NamedTempFile, String> {
 pub(crate) fn publish(
     staged: NamedTempFile,
     cache: &Path,
-    id: MatchId,
-) -> Result<MatchReplay, String> {
-    let mut view = decode(staged.path(), id)?;
-    let path = cache.join(filename(id));
+    expected: Option<MatchId>,
+) -> Result<ReplaySceneFile, String> {
+    let scene = match expected {
+        Some(id) => replay_scene::build(staged.path(), id)?,
+        None => replay_scene::read(staged.path())?,
+    };
+    // The same archive also supplies the report's unit and destruction lists.
+    verify_model(staged.reopen().map_err(|e| e.to_string())?, scene.match_id)?;
+    let path = cache.join(filename(scene.match_id));
     staged
         .persist(&path)
         .map_err(|e| format!("保存回放失败：{e}"))?;
-    view.path = path;
-    Ok(view)
+    Ok(scene)
 }
 
-pub(crate) fn import(cache: &Path, id: MatchId, path: &Path) -> Result<MatchReplay, String> {
+pub(crate) fn import(cache: &Path, path: &Path) -> Result<ReplaySceneFile, String> {
     let source = File::open(path).map_err(|e| format!("打开回放失败：{e}"))?;
     let mut staged = stage(cache)?;
     let length = io::copy(
@@ -607,7 +625,7 @@ pub(crate) fn import(cache: &Path, id: MatchId, path: &Path) -> Result<MatchRepl
     if length > MAX_ARCHIVE_BYTES {
         return Err("回放文件超过 256 MiB".into());
     }
-    publish(staged, cache, id)
+    publish(staged, cache, None)
 }
 
 #[cfg(test)]
@@ -755,7 +773,7 @@ mod tests {
     fn fixture_with_stream(path: &Path, id: MatchId, version: u32, stream: &[u8]) {
         let mut zip = ZipWriter::new(File::create(path).expect("文件"));
         let model = json!({
-            "Id":id, "Summary":{"Participants":[{"Id":11,"Name":"Ash"},{"Id":12,"Name":"Birch"}]},
+            "Id":id, "Date":"1970-01-01T00:16:40Z", "Summary":{"Participants":[{"Id":11,"Name":"Ash"},{"Id":12,"Name":"Birch"}]},
             "Details":{"FightStatistic":{"StartTime":1000},"UnitInfos":[{"UnitId":3,"Options":[471]}],
             "Units":{"20":{"NetId":20,"ClientId":11,"InfoIndex":0},"21":{"ClientId":11,"InfoIndex":0},
                      "22":{"ClientId":12,"InfoIndex":9}},"UnitDeaths":[
@@ -765,9 +783,15 @@ mod tests {
         for (name, json) in [
             (
                 "manifest.json",
-                json!({"formatVersion":version,"replayModelPath":"nested/model.json","streamPath":"nested/game.bin"}),
+                json!({"formatVersion":version,"replayModelPath":"nested/model.json","streamPath":"nested/game.bin",
+                    "metadataPath":"meta.json","playersPath":"players.json"}),
             ),
             ("nested/model.json", model),
+            (
+                "meta.json",
+                json!({"mapName":"Testland","matchDurationSeconds":120}),
+            ),
+            ("players.json", json!({"players":[]})),
         ] {
             zip.start_file(name, SimpleFileOptions::default())
                 .expect("成员");
@@ -859,15 +883,32 @@ mod tests {
         assert_eq!(unknown.units[0].net_id, Some(404));
         assert_eq!(unknown.units[0].kills[0].seconds, None);
         for _ in 0..2 {
-            assert_eq!(import(&cache, id, &original).expect("导入").death_count, 3);
+            assert_eq!(import(&cache, &original).expect("导入").match_id, id);
         }
         let saved = fs::read(cache.join(filename(id))).expect("归档");
-        for (other, version) in [(MatchId(42), 1), (id, 2)] {
-            fixture(&original, other, version);
-            assert!(import(&cache, id, &original).is_err());
-        }
+        // A user-selected file is identified by its contents even if named after another match.
+        let other = MatchId(42);
+        fixture(&original, other, 1);
+        assert_eq!(
+            import(&cache, &original).expect("另一场回放").match_id,
+            other
+        );
+        assert_eq!(
+            local_scene(&cache, None, other)
+                .expect("查找")
+                .expect("已归档")
+                .match_id,
+            other
+        );
+        let staged = stage(&cache).expect("下载暂存");
+        fs::copy(&original, staged.path()).expect("复制");
+        assert!(publish(staged, &cache, Some(id)).is_err());
+        fixture(&original, id, 2);
+        assert!(import(&cache, &original).is_err());
+        fixture_with_stream(&original, id, 1, &[10, 10]);
+        assert!(import(&cache, &original).is_err());
         fs::write(&original, b"partial").expect("部分下载");
-        assert!(import(&cache, id, &original).is_err());
+        assert!(import(&cache, &original).is_err());
         assert_eq!(fs::read(cache.join(filename(id))).expect("已有归档"), saved);
         assert_eq!(
             local(&cache, None, id)
@@ -876,6 +917,6 @@ mod tests {
                 .death_count,
             3
         );
-        assert_eq!(fs::read_dir(cache).expect("目录").count(), 1);
+        assert_eq!(fs::read_dir(cache).expect("目录").count(), 2);
     }
 }

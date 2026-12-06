@@ -86,7 +86,7 @@ npm run bindings                  # Rust 一侧改了快照类型之后，重新
 ```powershell
 npx vite                          # 然后打开下面的地址
 # http://localhost:1420/dev/overlay.html           悬浮窗（加 ?locked 看锁定状态，?collapsed 看收起状态）
-# http://localhost:1420/dev/main.html?tab=reminders 主窗口，tab 可为 match、history、players、reminders、settings
+# http://localhost:1420/dev/main.html?tab=reminders 主窗口，tab 可为 match、history、replay、players、reminders、settings
 # http://localhost:1420/dev/main.html?tab=history&match=8999927 战后分析（虚构战报）
 # http://localhost:1420/dev/replay.html            回放画面与单位模型，见下
 ```
@@ -101,7 +101,7 @@ npx vite                          # 然后打开下面的地址
 
 `?map=<目录名>` 只看指定地图。Vite 将 `public/replay-maps/` 发布到 `/replay-maps/`。`.local/replay-maps/` 是导出中间目录；重新导出后，请按下节打包并刷新预览。
 
-主窗口预览也能看嵌在比赛记录里的回放：`/dev/main.html?tab=history&localReplay` 用虚构对局（`src/dev/replay-demo-scene.ts`），再加 `&replayScene=<比赛号>` 改读 `.local/replay-scenes/` 里导出的那一场。
+在 `/dev/main.html?tab=history&localReplay` 的战报中点击「播放回放」，可进入独立回放页查看虚构对局。预览缺少本机回放时的下载流程可省略 `localReplay`。直接查看已导出的真实场景可用 `/dev/main.html?tab=replay&replay=<比赛号>&replayScene=<比赛号>`，从 `.local/replay-scenes/` 读取。
 
 ### 回放的地图资源与数据表
 

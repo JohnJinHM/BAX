@@ -112,7 +112,13 @@ input[type="search"]:focus {
   border-color: var(--bax-accent);
 }
 
-button {
+.button-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+.button-link {
   padding: 5px 12px;
   border: 1px solid var(--bax-border);
   border-radius: var(--bax-radius-sm);
@@ -120,7 +126,8 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+.button-link:hover {
   border-color: var(--bax-accent);
 }
 

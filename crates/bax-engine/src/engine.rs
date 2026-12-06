@@ -854,17 +854,14 @@ impl Engine {
         .map_err(|e| e.to_string())?
     }
 
-    /// 本场回放整理成的场景，供比赛记录页播放；本机没有回放时为 `None`。
+    /// 本场回放整理成的场景；本机没有回放时为 `None`。
     pub async fn replay_scene(
         &self,
         id: MatchId,
     ) -> Result<Option<crate::replay_scene::ReplaySceneFile>, String> {
         let cache = self.store_path.with_file_name("replays");
         tokio::task::spawn_blocking(move || {
-            let found = crate::replay::local(&cache, crate::replay::game_dir().as_deref(), id)?;
-            found
-                .map(|replay| crate::replay_scene::build(&replay.path, id))
-                .transpose()
+            crate::replay::local_scene(&cache, crate::replay::game_dir().as_deref(), id)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -872,11 +869,10 @@ impl Engine {
 
     pub async fn import_replay(
         &self,
-        id: MatchId,
         path: PathBuf,
-    ) -> Result<crate::replay::MatchReplay, String> {
+    ) -> Result<crate::replay_scene::ReplaySceneFile, String> {
         let cache = self.store_path.with_file_name("replays");
-        tokio::task::spawn_blocking(move || crate::replay::import(&cache, id, &path))
+        tokio::task::spawn_blocking(move || crate::replay::import(&cache, &path))
             .await
             .map_err(|e| e.to_string())?
     }
@@ -891,13 +887,16 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    pub async fn download_replay(&self, id: MatchId) -> Result<crate::replay::MatchReplay, String> {
+    pub async fn download_replay(
+        &self,
+        id: MatchId,
+    ) -> Result<crate::replay_scene::ReplaySceneFile, String> {
         let cache = self.store_path.with_file_name("replays");
         let staged = crate::replay::stage(&cache)?;
         let mut file = tokio::fs::File::from_std(staged.reopen().map_err(|e| e.to_string())?);
         self.client.download_replay(id, &mut file).await?;
         drop(file);
-        tokio::task::spawn_blocking(move || crate::replay::publish(staged, &cache, id))
+        tokio::task::spawn_blocking(move || crate::replay::publish(staged, &cache, Some(id)))
             .await
             .map_err(|e| e.to_string())?
     }

@@ -187,7 +187,10 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   const snapshot = shallowRef(snapshotData());
   const row = ref({ matchId: 123, report: { state: 'ready' } });
   let loads = 0;
-  let finishDownload;
+  let finishReveal;
+  let finishAvailability;
+  let failDownload = true;
+  let downloads = 0;
   let localReads = 0;
   let localReplay = null;
   const revealedPaths = [];
@@ -195,7 +198,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   const archivedReplay = shallowRef(null);
   let listLoads = 0;
   let finishList;
-  const report = component('ReportView', { useSnapshot: () => snapshot, archivedReplay, commands: {
+  const report = component('ReportView', { useSnapshot: () => snapshot, archivedReplay, errorText: String, commands: {
     matchReport: async id => {
       loads++;
       if (loads === 2) await new Promise(resolve => { finishOlderLoad = resolve; });
@@ -206,9 +209,18 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
       if (listLoads === 3) await new Promise(resolve => { finishList = resolve; });
       return {matchId:id, players:[], deathCount:2, updatedUnitValues:listLoads === 5};
     },
-    matchReplay: async () => { localReads++; return localReplay; },
+    hasMatchReplay: id => id === 123 ? new Promise(resolve => { finishAvailability = resolve; }) : Promise.resolve(false),
+    downloadReplayFile: async id => {
+      downloads++;
+      if (failDownload) throw '下载失败';
+      archivedReplay.value = { matchId: id };
+    },
+    matchReplay: async id => {
+      localReads++;
+      if (id === 123) await new Promise(resolve => { finishReveal = resolve; });
+      return localReplay;
+    },
     revealFileLocation: async path => { revealedPaths.push(path); },
-    downloadReplay: id => new Promise(resolve => { finishDownload = () => resolve({matchId: id, players: []}); }),
   } }, { './report-chart': { useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
     '../shared/usePlayerValues': { usePlayerValues: () => ref({}) },
     '../shared/usePlayerRatings': { usePlayerRatings: () => ref({}) } });
@@ -219,12 +231,7 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     const state = app._instance.subTree.component.setupState;
     const initialView = state.view;
     assert.equal(state.destructions.deathCount, 2);
-    assert.equal(state.replayOpen, false);
     assert.equal(localReads, 0);
-    state.toggleReplay();
-    await flush();
-    assert.equal(state.replayOpen, true);
-    assert.equal(localReads, 1);
     assert.equal(state.replay, null);
     state.selectedRange = [60, 600];
     state.expanded = 999;
@@ -249,23 +256,26 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     assert.deepEqual(state.selectedRange, [60, 600]);
     archivedReplay.value = { matchId: 123 };
     await flush();
+    finishAvailability(false);
+    await flush();
+    assert.equal(state.replayAvailable, true, 'an archived file takes precedence over an older probe');
     assert.equal(loads, 3);
     assert.deepEqual(state.selectedRange, [60, 600]);
     const viewWithReplay = state.view;
     finishOlderLoad();
     await flush();
     assert.equal(state.view, viewWithReplay);
-    const download = state.readReplay('download');
+    const reveal = state.revealReplay();
     row.value = { matchId: 124, report: { state: 'ready' } };
     await flush();
-    finishDownload();
-    await download;
+    finishReveal();
+    await reveal;
     archivedReplay.value = { matchId: 123 };
     await flush();
     assert.equal(state.replay, null);
+    assert.equal(state.replayAvailable, false, 'another match has its own file status');
     finishList(); await flush();
     assert.equal(listLoads, 4);
-    assert.equal(state.replayOpen, false);
     assert.equal(state.destructions.matchId, 124);
     assert.equal(loads, 4);
     assert.equal(state.selectedRange, null);
@@ -281,10 +291,62 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
     await state.revealReplay();
     assert.equal(state.replayError, '本机未找到本场回放。');
     assert.deepEqual(revealedPaths, []);
+    await state.downloadReplay();
+    assert.equal(state.replayAvailable, false);
+    assert.equal(state.replayBusy, '');
+    assert.equal(state.replayError, '下载失败');
+    failDownload = false;
+    await Promise.all([state.downloadReplay(), state.downloadReplay()]);
+    assert.equal(downloads, 2, 'one failed download and one successful retry');
+    assert.equal(state.replayAvailable, true);
+    assert.equal(state.replayError, '');
     localReplay = { matchId: 124, players: [], path: '124.replay.zip' };
     await state.revealReplay();
     assert.deepEqual(revealedPaths, ['124.replay.zip']);
-    assert.equal(state.replayOpen, false, 'locating the replay leaves the viewer collapsed');
+  } finally { app.unmount(); }
+});
+
+test('replay page opens the embedded file ID and ignores stale reads and downloads', async () => {
+  const selectedReplay = shallowRef({ id: 10, observer: 123 });
+  const reads = [], downloads = [], picks = [];
+  const pending = calls => new Promise((resolve, reject) => calls.push({resolve, reject}));
+  const panel = component('ReplayPanel', {
+    useSnapshot: () => shallowRef({ selfId: 456 }), errorText: String,
+    commands: {
+      replayScene: id => { assert.equal(id, selectedReplay.value.id); return pending(reads); },
+      downloadReplay: id => { assert.equal(id, selectedReplay.value.id); return pending(downloads); },
+      importReplay: (...args) => { assert.equal(args.length, 0); return pending(picks); },
+    },
+  }, {
+    './navigation': { currentTab: ref('replay'), selectedReplay, openReplay: target => { selectedReplay.value = target; } },
+    './report-chart': { useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
+  });
+  const app = renderer.createApp(panel);
+  app.mount({});
+  try {
+    const state = app._instance.setupState;
+    assert.equal(state.observer, 123);
+    selectedReplay.value = { id: 20 };
+    reads[1].resolve(null); reads[0].resolve({ match: 10 });
+    await flush();
+    assert.equal(state.scene, null);
+    const stale = state.openFile('download');
+    selectedReplay.value = { id: 30 };
+    reads[2].resolve(null); downloads[0].resolve({ match: 20 }); await stale;
+    assert.equal(state.scene, null);
+    const play = state.openFile('download');
+    downloads[1].resolve({ match: 30 }); await play;
+    assert.equal(state.scene.match, 30);
+    const cancel = state.openFile('file'); picks[0].resolve(null); await cancel;
+    const invalid = state.openFile('file'); picks[1].reject('invalid ZIP'); await invalid;
+    assert.equal(state.error, 'invalid ZIP');
+    assert.equal(state.scene.match, 30);
+    const imported = state.openFile('file'); picks[2].resolve({ match: 40 }); await imported;
+    assert.equal(state.error, '');
+    assert.equal(selectedReplay.value.id, 40);
+    assert.equal(state.scene.match, 40);
+    assert.equal(state.observer, 456);
+    assert.equal(reads.length, 3, 'a newly imported scene is already decoded');
   } finally { app.unmount(); }
 });
 

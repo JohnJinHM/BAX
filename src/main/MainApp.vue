@@ -11,6 +11,7 @@ import MatchPanel from "./MatchPanel.vue";
 import { canGoBack, currentTab as tab, goBack, openTab, tabs, type Tab } from "./navigation";
 import PlayersPanel from "./PlayersPanel.vue";
 import RemindersPanel from "./RemindersPanel.vue";
+import ReplayPanel from "./ReplayPanel.vue";
 import SettingsPanel from "./SettingsPanel.vue";
 
 const snapshot = useSnapshot();
@@ -27,11 +28,12 @@ async function openUpdate() {
   await nextTick();
   document.getElementById("app-update")?.focus();
 }
-const panels = { match: MatchPanel, history: HistoryPanel, players: PlayersPanel, reminders: RemindersPanel, settings: SettingsPanel };
+const panels = { match: MatchPanel, history: HistoryPanel, replay: ReplayPanel, players: PlayersPanel, reminders: RemindersPanel, settings: SettingsPanel };
 /** 导航与刊头上的页名；英文代号只在皮肤打开刊头时显示 */
 const pages: Record<Tab, { title: string; code: string }> = {
   match: { get title() { return tr("当前对局"); }, code: "LIVE MATCH" },
   history: { get title() { return tr("比赛记录"); }, code: "MATCH LOG" },
+  replay: { get title() { return tr("对局回放"); }, code: "REPLAY" },
   players: { get title() { return tr("玩家"); }, code: "PLAYER FILES" },
   reminders: { get title() { return tr("提醒与计时"); }, code: "TIMERS" },
   settings: { get title() { return tr("设置"); }, code: "CONFIGURATION" },

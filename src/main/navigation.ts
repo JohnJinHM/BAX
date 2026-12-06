@@ -1,14 +1,20 @@
 // 主窗口里的页面、所选记录和玩家战报预览共用一个回退栈。
 import { computed, shallowRef } from "vue";
+import type { Team } from "../shared/bindings/Team";
 
-export type Tab = "match" | "history" | "players" | "reminders" | "settings";
-export const tabs: Tab[] = ["match", "history", "players", "reminders", "settings"];
+export type Tab = "match" | "history" | "replay" | "players" | "reminders" | "settings";
+export const tabs: Tab[] = ["match", "history", "replay", "players", "reminders", "settings"];
 type Source = "local" | "batrace";
 type PlayerScope = { id: number; name: string };
 type Preview = { id: number; map: string | null };
+export type ReplayTarget = {
+  id: number; observer?: number | null; selfId?: number | null; team?: Team | null;
+  roster?: { id: number; team: Team | null }[];
+};
 type Page = {
   tab: Tab; source: Source; player: number | null; preview: Preview | null;
   match: number | null; scope: PlayerScope | null; query: string; historyLimit: number;
+  replay: ReplayTarget | null;
 };
 
 const params = new URLSearchParams(location.search);
@@ -18,9 +24,11 @@ function requestedId(key: string) {
 }
 
 export const historyPageSize = 100;
+const replayId = requestedId("replay");
 const page = shallowRef<Page>({
   tab: tabs.find(t => t === params.get("tab")) ?? "match", source: "local", player: requestedId("player"),
   preview: null, match: requestedId("match"), scope: null, query: "", historyLimit: historyPageSize,
+  replay: replayId == null ? null : { id: replayId, observer: requestedId("observer") },
 });
 const visits = shallowRef<Page[]>([]);
 export const canGoBack = computed(() => visits.value.length > 0);
@@ -29,6 +37,7 @@ export const selectedPlayer = computed(() => page.value.player);
 export const playerSource = computed(() => page.value.source);
 export const playerPreview = computed(() => page.value.preview);
 export const historyPlayer = computed(() => page.value.scope);
+export const selectedReplay = computed(() => page.value.replay);
 // 自动选中第一场、输入搜索和加载下一页只更新当前页面。
 export const selectedMatch = computed({
   get: () => page.value.match,
@@ -73,6 +82,9 @@ export function selectMatch(match: number) {
 }
 export function openMatch(id: number) {
   visit({ tab: "history", scope: null, query: "", match: id, historyLimit: historyPageSize });
+}
+export function openReplay(replay: ReplayTarget) {
+  visit({ tab: "replay", replay, preview: null });
 }
 export function openPlayer(player: number, source: Source = "local") {
   visit({ tab: "players", source, player, preview: null });

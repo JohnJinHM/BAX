@@ -554,18 +554,17 @@ pub async fn has_match_replay(state: State<'_, AppState>, id: MatchId) -> Result
 pub async fn import_replay(
     window: Window,
     state: State<'_, AppState>,
-    id: MatchId,
     english: Option<bool>,
-) -> Result<Option<bax_engine::replay::MatchReplay>, String> {
+) -> Result<Option<bax_engine::replay_scene::ReplaySceneFile>, String> {
     #[cfg(windows)]
     {
         let path = tauri::async_runtime::spawn_blocking(move || {
             let mut dialog = rfd::FileDialog::new()
                 .set_parent(&window)
                 .set_title(if english.unwrap_or(false) {
-                    "Choose a replay for this match"
+                    "Open a Broken Arrow replay"
                 } else {
-                    "选择本场比赛的回放"
+                    "打开 Broken Arrow 回放"
                 })
                 .add_filter(
                     if english.unwrap_or(false) {
@@ -583,13 +582,13 @@ pub async fn import_replay(
         .await
         .map_err(|err| format!("打开回放选择器失败：{err}"))?;
         match path {
-            Some(path) => state.engine.import_replay(id, path).await.map(Some),
+            Some(path) => state.engine.import_replay(path).await.map(Some),
             None => Ok(None),
         }
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, state, id);
+        let _ = (window, state, english);
         Err("回放选择器仅支持 Windows".into())
     }
 }
@@ -598,8 +597,14 @@ pub async fn import_replay(
 pub async fn download_replay(
     state: State<'_, AppState>,
     id: MatchId,
-) -> Result<bax_engine::replay::MatchReplay, String> {
+) -> Result<bax_engine::replay_scene::ReplaySceneFile, String> {
     state.engine.download_replay(id).await
+}
+
+/// 战报只需确认回放已归档，无需向 WebView 传输整场的播放数据。
+#[tauri::command]
+pub async fn download_replay_file(state: State<'_, AppState>, id: MatchId) -> CommandResult {
+    state.engine.download_replay(id).await.map(|_| ())
 }
 
 #[tauri::command]

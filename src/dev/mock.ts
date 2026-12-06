@@ -252,6 +252,16 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   mockWindows("main");
   const params = new URLSearchParams(location.search);
   const replayFiles = new Map<number, MatchReplay>();
+  async function replayScene(id: number) {
+    const real = params.get("replayScene");
+    if (real) {
+      const response = await fetch(`/.local/replay-scenes/${Number(real)}.json`);
+      if (!response.ok) throw new Error(`没有 .local/replay-scenes/${real}.json`);
+      return { ...await response.json(), match: id };
+    }
+    const players = fixtureReport(id)?.analysis?.players ?? [];
+    return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? `玩家 #${p.id}`, team: p.team === "bravo" ? "bravo" : "alpha" })));
+  }
   const reportMode = params.has("pve") ? "pve" : params.has("custom") ? "custom" : "ranked";
   function playerFights(id: number): PlayerFight[] {
     const player = fixtureDetail(id);
@@ -592,22 +602,17 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "replay_scene": {
         // ?replayScene=<比赛编号> 读本机 .local/replay-scenes 里 bax replay-scene 导出的真实对局，否则用虚构场景
         const { id } = args as { id: number };
-        const real = params.get("replayScene");
-        if (real) {
-          return fetch(`/.local/replay-scenes/${Number(real)}.json`).then(async r => {
-            if (!r.ok) throw new Error(`没有 .local/replay-scenes/${real}.json`);
-            return { ...await r.json(), match: id };
-          });
-        }
-        const players = fixtureReport(id)?.analysis?.players ?? [];
-        if (!players.length) return null;
-        return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? `玩家 #${p.id}`, team: p.team === "bravo" ? "bravo" : "alpha" })));
+        const local = replayFiles.has(id) || params.has("replayScene") || (params.has("localReplay") && fixtureReport(id));
+        return local ? replayScene(id) : null;
       }
       case "match_destructions":
       case "match_replay":
       case "download_replay":
+      case "download_replay_file":
       case "import_replay": {
-        const { id } = args as { id: number };
+        const id = cmd === "import_replay"
+          ? Number(params.get("importReplay") ?? fixtureMatches[4].matchId)
+          : (args as { id: number }).id;
         if (cmd === "match_replay" && !params.has("localReplay")) return replayFiles.get(id) ?? null;
         const roster = fixtureReport(id)?.analysis?.players ?? [];
         if (!roster.length && cmd === "match_destructions") return null;
@@ -623,7 +628,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         };
         if (cmd === "match_destructions") return { updatedUnitValues: false, matchId: id, deathCount: replay.deathCount, players: replay.players };
         replayFiles.set(id, replay);
-        return replay;
+        if (cmd === "download_replay_file") return null;
+        return cmd === "match_replay" ? replay : replayScene(id);
       }
       case "match_report": {
         const report = fixtureReport(Number((args as { id?: number } | undefined)?.id));
