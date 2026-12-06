@@ -1,4 +1,4 @@
-; Only manage the watcher registered for this installation. Portable copies share the value.
+; Uninstall only owns this installation's watcher. Portable copies share the value.
 !define BAX_RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !macro BAX_ReadWatcher
   ReadRegStr $R0 HKCU "${BAX_RUN_KEY}" "BAX.GameWatch"
@@ -14,6 +14,48 @@
     Pop $R0
   ${EndIf}
 !macroend
+
+Function BAX_RestoreWatcher
+  !insertmacro BAX_ReadWatcher
+  ${If} $R1 == $R2
+    Exec '$R0'
+    Return
+  ${EndIf}
+
+  ; Registration::command writes '"watcher" "data dir"'. Keep the data argument
+  ; verbatim, including its Windows escaping for paths ending in a backslash.
+  ${StrLoc} $R2 $R0 '" "' '>'
+  ${If} $R2 == ""
+    Return
+  ${EndIf}
+  IntOp $R3 $R2 - 1
+  StrCpy $R3 $R0 $R3 1
+  ${GetFileName} "$R3" $R4
+  ${If} $R4 != "bax-game-watch.exe"
+    Return
+  ${EndIf}
+  ${GetParent} "$R3" $R3
+  ${GetFileName} "$R3" $R4
+  ${If} $R4 != "debug"
+  ${OrIf} ${FileExists} "$R3\bax.portable"
+  ${OrIf} ${FileExists} "$R3\data\bax.db"
+    Return
+  ${EndIf}
+  IntOp $R2 $R2 + 2
+  StrCpy $R2 $R0 "" $R2
+  StrCpy $R1 "$R1$R2"
+  StrLen $R2 $R1
+  ${If} $R2 < 260
+    ClearErrors
+    WriteRegStr HKCU "${BAX_RUN_KEY}" "BAX.GameWatch" "$R1"
+    ${IfNot} ${Errors}
+      Exec '$R1'
+      ${If} ${Errors}
+        WriteRegStr HKCU "${BAX_RUN_KEY}" "BAX.GameWatch" "$R0"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
   ; Let the old shell finish flushing its database and window state before replacing files.
@@ -33,10 +75,7 @@
   !insertmacro BAX_StopWatcher
 !macroend
 !macro NSIS_HOOK_POSTINSTALL
-  !insertmacro BAX_ReadWatcher
-  ${If} $R1 == $R2
-    Exec '$R0'
-  ${EndIf}
+  Call BAX_RestoreWatcher
   ; This current-user installer inherits BAX_DATA_DIR. Relaunch in the same environment.
   ClearErrors
   ${GetOptions} $CMDLINE "/BAXRELAUNCH" $R0
