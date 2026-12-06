@@ -4,7 +4,7 @@
 
 BAX is a Windows overlay for *Broken Arrow*. It detects matches from your game logs, looks up player profiles and match reports, and keeps a local history of the people you play with. It uses the game's own data services first and supplements them with BATrace.
 
-**Download BAX 0.6.0 for Windows x64** as an installer or a portable ZIP. Both include the overlay, desktop window, system tray controls, match reminders, player profiles and post-match analysis. [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest)
+**Download BAX 0.6.1 for Windows x64** as an installer or a portable ZIP. Both include the overlay, desktop window, system tray controls, match reminders, player profiles and post-match analysis. [GitHub Releases](https://github.com/JohnJinHM/BAX/releases/latest)
 
 If you build from the current source, choose **Settings → Language** to switch between English and Simplified Chinese. BAX starts in your system language and remembers your choice on this computer. The main window, overlay and replay viewer switch together.
 
@@ -13,6 +13,7 @@ If you build from the current source, choose **Settings → Language** to switch
 - **Match detection.** BAX finds the game logs automatically and distinguishes replay playback from reconnecting to a live match in game version 1.3.0. The overlay stays collapsed during anonymous deck selection, shows players as they connect during loading, and groups them by team when the roster arrives.
 - **Player ratings.** See both teams' ELO, levels, ranks and ranked records. Cached profiles appear immediately while BAX fetches updates.
 - **Player history.** BAX saves profiles, rating changes and match rosters locally, so you can see how often you've played together. Import older logs to include earlier encounters.
+- **Match replay.** Open a `.replay.zip` file from the Match replay tab, or download and play a match from its report. Opening a replay from a player's profile uses that player's perspective.
 - **Match clock.** BAX estimates when combat begins. In the matches checked, its estimate was within two seconds of the match report. You can also calibrate the clock against the game screen.
 - **In-game overlay.** The translucent, always-on-top overlay shows the clock and both teams. Lock it to pass mouse input through to the game and keep the game in focus.
 - **Timed reminders.** Set reminders relative to the start of combat. Each one chimes and flashes once per match.
