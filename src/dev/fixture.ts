@@ -169,7 +169,7 @@ export const fixtureSnapshot: Snapshot = {
     players,
     teams: [average("alpha"), average("bravo")],
   },
-  archive: { pending: 1, lastArchived: 8999963, seq: 3, recentReports: [8999963], reportSeq: 1, contextSeq: 0 },
+  archive: { pending: 1, lastArchived: 8999963, seq: 3, recentReports: [8999963], reportSeq: 1, contextSeq: 0, resetSeq: 0, playerRevisions: {} },
 };
 
 /** 玩家档案：用快照里的玩家拼一份，加上虚构的历史与同场记录。 */

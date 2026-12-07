@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { locale, specializationName, tr } from "../i18n/vue";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
+import { playerArchiveRevision } from "../shared/player-archive";
+import type { FightSyncState } from "../shared/bindings/FightSyncState";
 import type { EncounterRow } from "../shared/bindings/EncounterRow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import { active, stopping, messages, syncFights, DEFAULT_FIGHT_LIMIT } from "./player-fight-sync";
@@ -11,7 +13,7 @@ import FightRoster from "./FightRoster.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import MatchTag from "../shared/MatchTag.vue";
 
-const props = defineProps<{id: number; encounters: EncounterRow[]}>();
+const props = defineProps<{id: number; encounters: EncounterRow[]; pageActive: boolean}>();
 const emit = defineEmits<{preview: [value: {id: number; map: string | null}]}>();
 const snapshot = useSnapshot();
 const limit = ref<number | string>(DEFAULT_FIGHT_LIMIT);
@@ -28,6 +30,29 @@ const loading = ref(false);
 let sequence = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let mounted = true;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let checkFreshness = false;
+let stoppedForVisit = false;
+function clearTimers() {
+  clearTimeout(timer);
+  clearTimeout(retryTimer);
+  timer = retryTimer = undefined;
+}
+
+function planSync(id: number, state: FightSyncState) {
+  clearTimeout(retryTimer);
+  if (active.has(id) || stoppedForVisit) return;
+  const now = Date.now();
+  if (state.retryAt != null && state.retryAt > now) {
+    retryTimer = setTimeout(() => {
+      checkFreshness = true;
+      void load();
+    }, Math.min(state.retryAt - now, 2_147_483_647));
+  } else if (checkFreshness && (state.retryAt != null || state.completedAt == null || now - state.completedAt >= 86_400_000)) {
+    void syncFights(id).catch(() => {});
+  }
+  checkFreshness = false;
+}
 
 function outcome(report?: PlayerFight, encounter?: EncounterRow): "spectator" | "draw" | "unknown" | "win" | "loss" {
   if ((report?.team ?? encounter?.team) === "spectators") return "spectator";
@@ -75,6 +100,9 @@ watch(pages, count => { page.value = Math.min(page.value, Math.max(0, count - 1)
 const time = computed(() => new Intl.DateTimeFormat(locale.value, {year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false}));
 
 async function load() {
+  if (!mounted || !props.pageActive) return;
+  clearTimeout(timer);
+  timer = undefined;
   const id = props.id;
   const seq = ++sequence;
   try {
@@ -85,6 +113,7 @@ async function load() {
       lastQueriedAt.value = archive.lastQueriedAt;
       hasSynced.value = archive.hasSyncedFights;
       failure.value = "";
+      planSync(id, archive.sync);
     }
   } catch (e) {
     if (mounted && props.id === id && sequence === seq) failure.value = errorText(e);
@@ -93,8 +122,7 @@ async function load() {
   }
 }
 watch(() => props.id, () => {
-  clearTimeout(timer);
-  timer = undefined;
+  clearTimers();
   fights.value = [];
   ready.value = false;
   lastQueriedAt.value = null;
@@ -104,17 +132,29 @@ watch(() => props.id, () => {
   page.value = 0;
   failure.value = "";
   loading.value = true;
-  void load();
 }, { immediate:true });
-watch([() => snapshot.value?.archive.seq, () => snapshot.value?.selfId], () => {
-  // Coalesce bursts of archive notifications while still showing new rows during a search.
-  if (timer == null) timer = setTimeout(() => { timer = undefined; void load(); }, 350);
+watch([() => props.id, () => props.pageActive], () => {
+  ++sequence;
+  clearTimers();
+  checkFreshness = true;
+  stoppedForVisit = false;
+  void load();
+}, { immediate: true });
+watch([() => props.id, () => playerArchiveRevision(snapshot.value?.archive, props.id), () => snapshot.value?.selfId], ([id], [previousId]) => {
+  if (id !== previousId || !props.pageActive || timer != null) return;
+  timer = setTimeout(() => void load(), 350);
 });
 watch(() => active.has(props.id), (running, wasRunning) => {
-  if (running) lastQueriedAt.value = Date.now();
-  else if (wasRunning) void load();
+  if (running) {
+    clearTimeout(retryTimer);
+    stoppedForVisit = false;
+    lastQueriedAt.value = Date.now();
+  } else if (wasRunning) {
+    checkFreshness = false;
+    void load();
+  }
 });
-onBeforeUnmount(() => { mounted = false; clearTimeout(timer); });
+onBeforeUnmount(() => { mounted = false; clearTimers(); });
 
 async function search() {
   const id = props.id;
@@ -124,6 +164,7 @@ async function search() {
 }
 async function stop() {
   const id = props.id;
+  stoppedForVisit = true;
   stopping.add(id);
   try { await commands.stopPlayerFights(id); }
   catch (error) { stopping.delete(id); messages.set(id, errorText(error)); }

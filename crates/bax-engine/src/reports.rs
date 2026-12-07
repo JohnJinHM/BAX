@@ -28,6 +28,7 @@ use crate::postmatch::{UNITS_KEY, report_meta};
 pub(crate) struct ReportEvent {
     pub catalog_changed: bool,
     pub pending: u32,
+
     /// 刚刚存进来的战报及需要刷新专精统计的玩家。
     pub archived: Option<(MatchId, BTreeSet<PlayerId>)>,
 }
@@ -251,12 +252,10 @@ impl ReportWorker {
         let has_reports = self.store.report_count().unwrap_or(0) > 0;
         let fresh = self
             .store
-            .reference(UNITS_KEY)
+            .reference_time(UNITS_KEY)
             .ok()
             .flatten()
-            .is_some_and(|c| {
-                now.millis_since(c.fetched_at) < self.timing.catalog_max_age.as_millis() as i64
-            });
+            .is_some_and(|c| now.millis_since(c) < self.timing.catalog_max_age.as_millis() as i64);
         if !has_reports || fresh {
             return None;
         }

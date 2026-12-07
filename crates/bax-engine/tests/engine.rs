@@ -748,6 +748,81 @@ async fn cached_profiles_show_first_and_failures_are_retried() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn roster_publishes_identity_before_slow_supplements_and_saves_only_the_full_profile() {
+    let fx = Fixture::new().await;
+    let mut config = fx.config();
+    config.api.upstream = Some(bax_batrace::client::UpstreamConfig {
+        api_url: fx.server.uri(),
+        reports_url: fx.server.uri(),
+    });
+    for (route, body, delay) in [
+        (
+            "/user/101",
+            serde_json::json!({"id":101,"name":"New Ash","rt":1900,"marketId":"market101"}),
+            0,
+        ),
+        ("/user/101/last_fights", serde_json::json!(["21"]), 300),
+        (
+            "/statistic/personal/market101",
+            serde_json::json!({"statisticByLobbyType":{"Rating":{"winsCount":3,"losesCount":1}}}),
+            800,
+        ),
+        (
+            "/api/players/101/trace",
+            serde_json::json!({"traceCount":2}),
+            800,
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(body)
+                    .set_delay(Duration::from_millis(delay)),
+            )
+            .expect(1)
+            .mount(&fx.server)
+            .await;
+    }
+    let engine = fx.start_with(config);
+    wait_for(&engine, "日志就绪", |s| s.log.ready).await;
+    fx.append(
+        &(waiting_room(9_000_001, "18:52:05.318")
+            + &game_room(9_000_001, "18:53:01.979", &[(101, "Ash", "Alpha")])),
+    );
+    let early = wait_for(&engine, "补充请求期间已显示身份", |s| {
+        player(s, 101).is_some_and(|p| {
+            p.fetch == FetchState::Fetching && p.name.as_deref() == Some("New Ash")
+        })
+    })
+    .await;
+    let ash = player(&early, 101).expect("名单");
+    assert_eq!(ash.profile.as_ref().and_then(|p| p.rating), Some(1900.));
+    assert!(!ash.profile_current);
+    assert!(
+        Store::open(&fx.store_path())
+            .expect("reader")
+            .player(PlayerId(101))
+            .expect("player")
+            .and_then(|p| p.fetched_at)
+            .is_none()
+    );
+    let full = wait_for(&engine, "完整资料已入库", |s| {
+        is_current_profile(s, 101)
+    })
+    .await;
+    let ash = player(&full, 101).expect("名单");
+    assert_eq!(
+        ash.profile
+            .as_ref()
+            .and_then(|p| p.ranked.as_ref()?.win_rate),
+        Some(0.75)
+    );
+    assert_eq!(ash.trace_count, Some(2));
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn results_for_a_previous_match_do_not_leak_into_the_next() {
     let fx = Fixture::new().await;
     Mock::given(method("GET"))
@@ -1900,9 +1975,21 @@ async fn stb_player_history_archives_once_and_keeps_partial_results_after_restar
             .expect("sync")
             .contains("本次收录 1 场")
     );
+    let snapshot = wait_for(&engine, "归档玩家已标记", |s| {
+        s.archive.player_revisions.contains_key(&id)
+    })
+    .await;
+    let revisions = &snapshot.archive.player_revisions;
+    assert_eq!(revisions[&id], revisions[&PlayerId(102)]);
+    assert!(!revisions.contains_key(&PlayerId(404)));
     engine.shutdown().await;
     let engine = fx.start_with(config);
     let archive = engine.player_fights(id).await.expect("persisted list");
+    assert_eq!(
+        archive.sync.completed_at, None,
+        "partial history does not start the 24-hour window"
+    );
+    assert!(archive.sync.retry_at > Some(bax_engine::Clock::now(&fx.clock)));
     assert_eq!(
         archive.last_queried_at,
         Some(bax_engine::Clock::now(&fx.clock))
@@ -1963,6 +2050,106 @@ async fn stb_player_history_archives_once_and_keeps_partial_results_after_restar
             .iter()
             .all(|r| r.url.path() == "/api/units")
     );
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn archive_freshness_tracks_the_recent_twenty_across_custom_query_limits() {
+    let fx = Fixture::new().await;
+    let server = MockServer::start().await;
+    let mut config = fx.config();
+    config.api.upstream = Some(bax_batrace::client::UpstreamConfig {
+        api_url: server.uri(),
+        reports_url: server.uri(),
+    });
+    let player = PlayerId(101);
+    let now = bax_engine::Clock::now(&fx.clock);
+    {
+        let mut store = Store::open(&fx.store_path()).expect("store");
+        for id in 1..=20 {
+            store
+                .save_report_with_players(
+                    MatchId(id),
+                    r#"{"matchInfo":{"Data":{"101":{"Id":101}}}}"#,
+                    Default::default(),
+                    now,
+                )
+                .expect("seed");
+        }
+    }
+    let ids: Vec<_> = (1..=21).map(|i| i.to_string()).collect();
+    Mock::given(path("/user/101/last_fights"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ids))
+        .mount(&server)
+        .await;
+    Mock::given(path("/fights/fight_21.json"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let engine = fx.start_with(config);
+    engine
+        .sync_player_fights(player, 1)
+        .await
+        .expect("narrow sync");
+    assert_eq!(
+        engine
+            .player_fights(player)
+            .await
+            .expect("archive")
+            .sync
+            .completed_at,
+        None
+    );
+    engine
+        .sync_player_fights(player, 21)
+        .await
+        .expect("extended sync");
+    let state = engine.player_fights(player).await.expect("archive").sync;
+    assert_eq!(state.completed_at, Some(now));
+    assert_eq!(
+        state.retry_at, None,
+        "a missing older report does not invalidate the recent twenty"
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn archive_success_and_rate_limit_survive_restart_independently_of_profile() {
+    let fx = Fixture::new().await;
+    let stb = MockServer::start().await;
+    let mut config = fx.config();
+    config.api.upstream = Some(bax_batrace::client::UpstreamConfig {
+        api_url: stb.uri(),
+        reports_url: stb.uri(),
+    });
+    let id = PlayerId(101);
+    let now = bax_engine::Clock::now(&fx.clock);
+    Mock::given(path("/user/101/last_fights"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "600"))
+        .mount(&stb)
+        .await;
+    let engine = fx.start_with(config.clone());
+    assert!(engine.sync_player_fights(id, 20).await.is_err());
+    engine.shutdown().await;
+    let engine = fx.start_with(config.clone());
+    let state = engine.player_fights(id).await.expect("archive").sync;
+    assert_eq!(state.completed_at, None);
+    assert_eq!(state.retry_at, Some(now.plus_millis(600_000)));
+    fx.clock.advance_millis(600_000);
+    stb.reset().await;
+    Mock::given(path("/user/101/last_fights"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+        .mount(&stb)
+        .await;
+    engine
+        .sync_player_fights(id, 20)
+        .await
+        .expect("empty history is complete");
+    engine.shutdown().await;
+    let engine = fx.start_with(config);
+    let state = engine.player_fights(id).await.expect("archive").sync;
+    assert_eq!(state.completed_at, Some(bax_engine::Clock::now(&fx.clock)));
+    assert_eq!(state.retry_at, None);
     engine.shutdown().await;
 }
 
@@ -2044,6 +2231,10 @@ async fn archive_search_can_stop_an_inflight_report_and_restart_with_a_limit() {
     assert_eq!(partial.fights.len(), 1);
     assert!(partial.last_queried_at.is_some());
     assert!(partial.has_synced_fights);
+    assert_eq!(
+        partial.sync.completed_at, None,
+        "cancellation preserves progress without marking the recent 20 complete"
+    );
     assert!(
         engine
             .sync_player_fights(id, 1)

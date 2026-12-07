@@ -31,12 +31,43 @@ pub struct RadarDistributions {
 }
 
 #[derive(Default)]
-struct PlayerTotals {
-    combat: [f64; 3],
-    combat_games: u32,
-    efficiency: f64,
-    efficiency_games: u32,
-    preference: Shares,
+pub(super) struct PlayerTotals {
+    pub(super) combat: [f64; 3],
+    pub(super) combat_games: u32,
+    pub(super) efficiency: f64,
+    pub(super) efficiency_games: u32,
+    pub(super) preference: Shares,
+}
+
+impl PlayerTotals {
+    /// Return whether this game contributed an efficiency sample and a unit-preference sample.
+    pub(super) fn add(
+        &mut self,
+        game: &bax_store::RadarGame,
+        catalog: &std::collections::HashMap<i64, bax_core::report::UnitKind>,
+    ) -> (bool, bool) {
+        let mut efficiency = false;
+        if game.deployed > 0 {
+            self.combat_games += 1;
+            self.combat[0] += game.kills as f64;
+            self.combat[1] += game.objectives as f64;
+            self.combat[2] += 100. * (1. - game.losses as f64 / game.deployed as f64).max(0.);
+            if let (Some(score), Some(seconds)) = (
+                game.spawned_score.filter(|s| *s >= 0),
+                game.duration_secs.filter(|s| *s > 0),
+            ) {
+                self.efficiency_games += 1;
+                self.efficiency += score as f64 * 60. / seconds as f64;
+                efficiency = true;
+            }
+        }
+        let preference = game
+            .model_values
+            .as_ref()
+            .and_then(|models| unit_preferences::class_values(catalog, models))
+            .is_some_and(|values| self.preference.add_game(values.into_iter()));
+        (efficiency, preference)
+    }
 }
 
 pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistributions> {
@@ -47,28 +78,15 @@ pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistribution
     let mut preference_matches = HashSet::new();
     store.visit_radar_games(|game| {
         let player = totals.entry(game.player).or_default();
+        let (efficiency, preference) = player.add(&game, &catalog);
         if game.deployed > 0 {
-            player.combat_games += 1;
-            player.combat[0] += game.kills as f64;
-            player.combat[1] += game.objectives as f64;
-            player.combat[2] += 100. * (1. - game.losses as f64 / game.deployed as f64).max(0.);
             combat_matches.insert(game.match_id);
-            if let (Some(score), Some(seconds)) = (
-                game.spawned_score.filter(|s| *s >= 0),
-                game.duration_secs.filter(|s| *s > 0),
-            ) {
-                player.efficiency_games += 1;
-                player.efficiency += score as f64 * 60. / seconds as f64;
-                efficiency_matches.insert(game.match_id);
-            }
         }
-        if let Some(values) = game
-            .model_values
-            .and_then(|m| unit_preferences::class_values(&catalog, &m))
-        {
-            if player.preference.add_game(values.into_iter()) {
-                preference_matches.insert(game.match_id);
-            }
+        if efficiency {
+            efficiency_matches.insert(game.match_id);
+        }
+        if preference {
+            preference_matches.insert(game.match_id);
         }
     })?;
     let mut result = RadarDistributions::default();

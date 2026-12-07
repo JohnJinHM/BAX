@@ -58,6 +58,26 @@ pub struct ArchiveStatus {
     pub recent_reports: Vec<MatchId>,
     // 单位目录或批量导入的本地日志更新时递增。
     pub context_seq: u64,
+    // Revision of the last import, catalog replacement or journal reset.
+    pub reset_seq: u64,
+    pub player_revisions: BTreeMap<PlayerId, u64>,
+}
+
+impl ArchiveStatus {
+    pub(crate) fn reset_players(&mut self) {
+        self.reset_seq = self.seq;
+        self.player_revisions.clear();
+    }
+
+    pub(crate) fn mark_players(&mut self, players: &std::collections::BTreeSet<PlayerId>) {
+        for id in players {
+            self.player_revisions.insert(*id, self.seq);
+        }
+        // Keep snapshots bounded; lagging readers still see the reset after coalesced updates.
+        if self.player_revisions.len() > 256 {
+            self.reset_players();
+        }
+    }
 }
 
 impl Snapshot {

@@ -13,7 +13,7 @@ mod palette;
 mod supply;
 
 /// 参考数据里单位目录的键。
-pub(crate) const UNITS_KEY: &str = "batrace.units";
+pub(crate) use bax_store::UNIT_CATALOG_KEY as UNITS_KEY;
 
 /// 一场比赛的战后分析，界面按需读取。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -202,12 +202,18 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
     }
 }
 
-pub(crate) fn cached_catalog(store: &Store) -> bax_store::Result<HashMap<i64, UnitKind>> {
-    Ok(store
-        .reference(UNITS_KEY)?
-        .and_then(|r| serde_json::from_str(&r.raw).ok())
-        .map(|units| catalog(&units))
-        .unwrap_or_default())
+fn stored_catalog(store: &Store) -> bax_store::Result<(bax_store::UnitCatalog, Option<Timestamp>)> {
+    store.unit_catalog(|raw| match serde_json::from_str::<UnitsResponse>(raw) {
+        Ok(units) => Some(catalog(&units)),
+        Err(err) => {
+            tracing::warn!(error = %err, "单位目录无法解析");
+            None
+        }
+    })
+}
+
+pub(crate) fn cached_catalog(store: &Store) -> bax_store::Result<bax_store::UnitCatalog> {
+    stored_catalog(store).map(|(kinds, _)| kinds)
 }
 
 pub(crate) fn catalog(units: &UnitsResponse) -> HashMap<i64, UnitKind> {
@@ -304,17 +310,7 @@ pub(crate) fn load_view(
     if !matches!(mode, crate::MatchMode::Ranked | crate::MatchMode::Custom) {
         return Ok(Some(view));
     }
-    let units = store.reference(UNITS_KEY).map_err(|e| e.to_string())?;
-    let (kinds, catalog_fetched_at) = match &units {
-        Some(stored) => match serde_json::from_str::<UnitsResponse>(&stored.raw) {
-            Ok(parsed) => (catalog(&parsed), Some(stored.fetched_at)),
-            Err(err) => {
-                tracing::warn!(error = %err, "单位目录无法解析");
-                (HashMap::new(), None)
-            }
-        },
-        None => (HashMap::new(), None),
-    };
+    let (kinds, catalog_fetched_at) = stored_catalog(store).map_err(|e| e.to_string())?;
 
     let mut input = report_input(id, &info);
     let online = crate::replay::cached_unit_values(store, id)?;
@@ -402,6 +398,31 @@ mod tests {
 
     const REPORT: &str = include_str!("../../../fixtures/batrace/match_report.json");
     const UNITS: &str = include_str!("../../../fixtures/batrace/units.json");
+
+    #[test]
+    fn catalog_is_reused_until_replaced_even_at_the_same_time() -> bax_store::Result<()> {
+        let dir = tempfile::tempdir().expect("temp");
+        let path = dir.path().join("archive.db");
+        let reader = Store::open(&path)?;
+        let mut writer = Store::open(&path)?;
+        let at = Timestamp::from_secs(10);
+        assert!(cached_catalog(&reader)?.is_empty());
+        writer.set_reference(UNITS_KEY, UNITS, at)?;
+        let first = cached_catalog(&reader)?;
+        assert!(!first.is_empty());
+        writer.set_reference("unrelated", "{}", at)?;
+        assert!(std::sync::Arc::ptr_eq(&first, &cached_catalog(&reader)?));
+        writer.set_reference(
+            UNITS_KEY,
+            r#"{"units":[{"id":123456,"name":"Replacement"}]}"#,
+            at,
+        )?;
+        let next = cached_catalog(&reader)?;
+        assert!(!std::sync::Arc::ptr_eq(&first, &next));
+        assert_eq!(next[&123456].name.as_deref(), Some("Replacement"));
+        assert_eq!(next.len(), 1);
+        Ok(())
+    }
 
     #[test]
     fn report_end_times_distinguish_refunds_deaths_and_missing_values() {

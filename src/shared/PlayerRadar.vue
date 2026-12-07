@@ -43,7 +43,7 @@ const combatHints: Record<string,string> = {
 };
 const tips = computed(() => [
   ...axes.value.map((axis,i) => {
-    const rule = combatHints[axis.key] ?? tr("每场用{0}的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再对有效排位取平均。", axis.label);
+    const rule = combatHints[axis.key] ?? tr("仅统计出兵价值可核对的排位对局。每场用{0}的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再取场均。", axis.label);
     const reference = referenceValue(axis).toLocaleString(locale.value, { maximumFractionDigits: 3 });
     const withUnit = (n: string) => n + " " + axis.unit;
     const range = tr("参考基准 {0}（低值 {1} · 高值 {2}）", withUnit(reference), withUnit(format(axis.low)), withUnit(format(axis.base)));

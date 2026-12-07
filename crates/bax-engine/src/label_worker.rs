@@ -6,7 +6,7 @@ use crate::{
 };
 use bax_batrace::{
     BatraceClient,
-    model::{MatchInfo, MatchReportResponse, UnitsResponse},
+    model::{MatchInfo, MatchReportResponse},
 };
 use bax_core::{Connection, MatchId, Phase, Team, Timestamp, report::UnitKind};
 use bax_store::Store;
@@ -192,14 +192,10 @@ pub(crate) async fn scan(
     online: bool,
 ) {
     let Ok(mut store) = Store::open(&path) else {
+        let _ = tx.send(Update::Labels(seq, Labels::new(), Vec::new()));
         return;
     };
-    let units = store
-        .reference(postmatch::UNITS_KEY)
-        .ok()
-        .flatten()
-        .and_then(|r| serde_json::from_str::<UnitsResponse>(&r.raw).ok());
-    let mut catalog = units.as_ref().map(postmatch::catalog).unwrap_or_default();
+    let mut catalog = postmatch::cached_catalog(&store).unwrap_or_default();
     let mut local = BTreeMap::new();
     for m in &req.members {
         let ids = if m.recent.is_empty() {
@@ -221,7 +217,7 @@ pub(crate) async fn scan(
         .filter(|id| *id != req.id)
         .collect();
     let mut facts = FactsMap::new();
-    let load = |facts: &mut FactsMap, store: &mut Store, catalog: &HashMap<i64, UnitKind>| {
+    let load = async |facts: &mut FactsMap, store: &mut Store, catalog: &HashMap<i64, UnitKind>| {
         let mut visited = BTreeSet::new();
         for list in local.values() {
             let mut possible = 0;
@@ -230,10 +226,12 @@ pub(crate) async fn scan(
                 if *id == req.id || !seen.insert(*id) {
                     continue;
                 }
-                if visited.insert(*id)
-                    && let Some(f) = local_facts(store, req.cooldown_window, *id, catalog)
-                {
-                    facts.insert(*id, f);
+                if visited.insert(*id) {
+                    // 名单还在陆续到达；已取消的旧扫描最多再解析一份本地战报。
+                    tokio::task::yield_now().await;
+                    if let Some(f) = local_facts(store, req.cooldown_window, *id, catalog) {
+                        facts.insert(*id, f);
+                    }
                 }
                 if !matches!(facts.get(id), Some(None)) {
                     possible += 1;
@@ -244,7 +242,7 @@ pub(crate) async fn scan(
             }
         }
     };
-    load(&mut facts, &mut store, &catalog);
+    load(&mut facts, &mut store, &catalog).await;
     let publish = |facts: &FactsMap| {
         let h = histories(&req, &local, facts);
         let (labels, inferred) = labels::evaluate_roster(&req.members, &h, facts);
@@ -257,9 +255,18 @@ pub(crate) async fn scan(
     if catalog.is_empty()
         && let Ok(r) = client.units().await
     {
-        catalog = postmatch::catalog(&r.data);
-        let _ = store.set_reference(postmatch::UNITS_KEY, &r.raw, clock.now());
-        load(&mut facts, &mut store, &catalog);
+        catalog = Arc::new(postmatch::catalog(&r.data));
+        if store
+            .set_reference(postmatch::UNITS_KEY, &r.raw, clock.now())
+            .is_ok()
+        {
+            let _ = tx.send(Update::Archived(crate::reports::ReportEvent {
+                pending: store.pending_reports().unwrap_or_default(),
+                archived: None,
+                catalog_changed: true,
+            }));
+        }
+        load(&mut facts, &mut store, &catalog).await;
         publish(&facts);
     }
     // Round robin across players. Only IDs from STB history are fetched.

@@ -33,6 +33,7 @@ mod maggot;
 mod match_files;
 mod match_mode;
 mod player;
+mod player_overview;
 mod postmatch;
 mod profile;
 mod radar_distribution;
@@ -62,6 +63,7 @@ pub use engine::{
 };
 pub use match_files::MatchFile;
 pub use player::PlayerDetail;
+pub use player_overview::PlayerOverview;
 pub use postmatch::MatchReportView;
 pub use profile::{ProfileSummary, RankedStats};
 pub use radar_distribution::RadarDistributions;

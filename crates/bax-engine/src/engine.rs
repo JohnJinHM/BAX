@@ -82,6 +82,20 @@ pub struct OpeningUnit {
     pub class: bax_core::report::UnitClass,
 }
 
+impl OpeningUnit {
+    pub(super) fn from_catalog(id: i64, kind: Option<&bax_core::report::UnitKind>) -> Self {
+        Self {
+            id,
+            class: kind.map_or(bax_core::report::UnitClass::Other, |k| {
+                bax_core::report::UnitClass::of(k.category, k.role)
+            }),
+            name: kind
+                .and_then(|k| k.name.clone())
+                .unwrap_or_else(|| format!("单位 #{id}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -113,9 +127,40 @@ pub struct PlayerFight {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct PlayerFightArchive {
+    pub sync: FightSyncState,
     pub has_synced_fights: bool,
     pub last_queried_at: Option<bax_core::Timestamp>,
     pub fights: Vec<PlayerFight>,
+}
+
+/// Successful coverage of the recent 20, independent of the last query attempt.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FightSyncState {
+    pub completed_at: Option<bax_core::Timestamp>,
+    pub retry_at: Option<bax_core::Timestamp>,
+}
+
+impl FightSyncState {
+    fn key(id: PlayerId) -> String {
+        format!("players.recentFightSync.{id}")
+    }
+    fn read(store: &Store, id: PlayerId) -> Result<Self, StoreError> {
+        Ok(store.setting(&Self::key(id))?.unwrap_or_default())
+    }
+}
+
+fn fight_retry_ms(err: &ApiError) -> i64 {
+    let delay = if err.is_transient() {
+        60_000
+    } else {
+        30 * 60_000
+    };
+    let requested = err
+        .retry_after()
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    requested.max(delay)
 }
 
 type FightSearches = Mutex<BTreeMap<PlayerId, watch::Sender<bool>>>;
@@ -479,7 +524,7 @@ impl Engine {
 
     /// 立即从接口取一次这名玩家的资料并保存，不管他在不在当前比赛里。
     pub async fn refresh_player(&self, id: PlayerId) -> Result<(), CommandError> {
-        let lookup = ProfileLookup::fetch(&self.client, id, self.clock.now()).await;
+        let lookup = ProfileLookup::fetch(&self.client, id, self.clock.now(), |_| {}).await;
         let (done, wait) = oneshot::channel();
         self.send(Command::SaveProfile {
             id,
@@ -537,6 +582,16 @@ impl Engine {
         Ok(summary)
     }
 
+    pub async fn player_overview(
+        &self,
+        id: PlayerId,
+    ) -> Result<crate::PlayerOverview, CommandError> {
+        self.read(move |store| {
+            crate::player_overview::from_archive(store, id).map_err(|e| e.to_string())
+        })
+        .await
+    }
+
     pub async fn player_fights(&self, id: PlayerId) -> Result<PlayerFightArchive, CommandError> {
         let self_id = self.snapshot().self_id;
         self.read(move |store| {
@@ -565,23 +620,14 @@ impl Engine {
                     let start = row.start.map(|s| s.as_millis() / 1000);
                     let mut timed = false;
                     for (unit, n, spawned) in row.deployment {
-                        let kind = catalog.get(&unit);
-                        let class = kind.map_or(bax_core::report::UnitClass::Other, |k| {
-                            bax_core::report::UnitClass::of(k.category, k.role)
-                        });
+                        let model = OpeningUnit::from_catalog(unit, catalog.get(&unit));
+                        let class = model.class;
                         let share = composition.entry(class).or_insert(FightClass {
                             class,
                             count: 0,
                             value: values.as_ref().and_then(|v| v.get(&class).copied()),
                         });
                         share.count += n;
-                        let model = OpeningUnit {
-                            id: unit,
-                            class,
-                            name: kind
-                                .and_then(|k| k.name.clone())
-                                .unwrap_or_else(|| format!("单位 #{unit}")),
-                        };
                         if let Some((at, begin)) = spawned.zip(start) {
                             timed = true;
                             if at < begin + 180 {
@@ -618,6 +664,7 @@ impl Engine {
                 })
                 .collect();
             Ok(PlayerFightArchive {
+                sync: FightSyncState::read(store, id).map_err(|e| e.to_string())?,
                 has_synced_fights: last_queried_at.is_some()
                     && !store
                         .first_fight_query_pending(id)
@@ -696,6 +743,25 @@ impl Engine {
         }
     }
 
+    async fn record_fight_sync(
+        &self,
+        id: PlayerId,
+        retry_ms: Option<i64>,
+    ) -> Result<(), CommandError> {
+        let now = self.clock.now();
+        self.read(move |store| {
+            let mut state = FightSyncState::read(store, id).map_err(|e| e.to_string())?;
+            state.retry_at = retry_ms.map(|ms| now.plus_millis(ms));
+            if retry_ms.is_none() {
+                state.completed_at = Some(now);
+            }
+            store
+                .set_setting(&FightSyncState::key(id), &state)
+                .map_err(|e| e.to_string())
+        })
+        .await
+    }
+
     pub async fn sync_player_fights(
         &self,
         id: PlayerId,
@@ -725,8 +791,15 @@ impl Engine {
         .await?;
         let ids = tokio::select! {biased;
             _=stop.changed()=>return Ok("查询已停止".into()),
-            r=self.client.recent_fights(id)=>r.map_err(|e|CommandError::Rejected(e.to_string()))?,
+            r=self.client.recent_fights(id)=>match r {
+                Ok(ids) => ids,
+                Err(err) => {
+                    self.record_fight_sync(id, Some(fight_retry_ms(&err))).await?;
+                    return Err(CommandError::Rejected(err.to_string()));
+                }
+            },
         };
+        let recent_count = ids.len().min(20);
         let ids: Vec<_> = ids.into_iter().take(limit as usize).collect();
         let total = ids.len();
         let (ids, existing) = self
@@ -743,12 +816,15 @@ impl Engine {
         let mut saved = 0;
         let mut reused = 0;
         let mut failure = None;
-        for mid in ids {
+        let mut retry_ms = 0;
+        let mut recent_complete = 0;
+        for (index, mid) in ids.into_iter().enumerate() {
             if *stop.borrow() {
                 break;
             }
             if existing.contains(&mid) {
                 reused += 1;
+                recent_complete += usize::from(index < recent_count);
                 continue;
             }
             let report = tokio::select! {biased;
@@ -759,9 +835,14 @@ impl Engine {
                 Ok(r) if r.data.players().any(|(player, _)| player == id) => {
                     self.archive_fetched_report(mid, r).await?;
                     saved += 1;
+                    recent_complete += usize::from(index < recent_count);
                 }
-                Ok(_) => failure = Some("战报名单与玩家不符".into()),
+                Ok(_) => {
+                    failure = Some("战报名单与玩家不符".into());
+                    retry_ms = retry_ms.max(30 * 60_000);
+                }
                 Err(e) => {
+                    retry_ms = retry_ms.max(fight_retry_ms(&e));
                     failure = Some(e.to_string());
                     if e.is_transient() {
                         break;
@@ -776,6 +857,11 @@ impl Engine {
         if saved + reused > 0 || (total == 0 && !*stop.borrow()) {
             self.read(move |store| store.confirm_fight_query(id).map_err(|e| e.to_string()))
                 .await?;
+        }
+        if !*stop.borrow() && recent_complete == recent_count {
+            self.record_fight_sync(id, None).await?;
+        } else if failure.is_some() {
+            self.record_fight_sync(id, Some(retry_ms)).await?;
         }
         let finished = if *stop.borrow() {
             "已停止"

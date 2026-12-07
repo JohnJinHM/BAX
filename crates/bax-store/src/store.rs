@@ -286,6 +286,7 @@ pub struct EncounterSummary {
 #[derive(Debug)]
 pub struct Store {
     pub(crate) conn: Connection,
+    pub(crate) unit_catalog: std::cell::RefCell<Option<crate::reports::CatalogEntry>>,
 }
 
 impl Store {
@@ -298,7 +299,7 @@ impl Store {
             return Ok(None);
         }
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Store { conn }.setting(key)
+        Store::from_connection(conn).setting(key)
     }
 
     /// 打开长期库，必要时建库或迁移结构。迁移已有数据之前会在旁边留一份备份。
@@ -327,7 +328,14 @@ impl Store {
             }
             Ok(())
         })?;
-        Ok(Store { conn })
+        Ok(Store::from_connection(conn))
+    }
+
+    fn from_connection(conn: Connection) -> Self {
+        Self {
+            conn,
+            unit_catalog: Default::default(),
+        }
     }
 
     pub fn schema_version(&self) -> Result<u32> {

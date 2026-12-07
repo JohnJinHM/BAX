@@ -9,7 +9,7 @@ import { computed, inject, onBeforeUnmount, ref, shallowRef, useId, watch } from
 import { overlayTooltipKey } from "./overlay-tooltip";
 
 const props = defineProps<{items: {key:string; title:string; detail:string}[]; footer?: string; panelWidth?: number}>();
-const emit = defineEmits<{ visibility: [open: boolean] }>();
+const emit = defineEmits<{ visibility: [open: boolean, focused: boolean] }>();
 const host = inject(overlayTooltipKey, null);
 const tooltipId = useId();
 const key = ref("");
@@ -23,6 +23,7 @@ const portal = shallowRef<HTMLElement | string>("body");
 let anchor: Element | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let frame = 0;
+let hoverFrame = 0;
 
 function place() {
   const el = tooltip.value, body = detail.value;
@@ -80,10 +81,10 @@ function place() {
   el.style.top = `${y}px`;
 }
 function schedule() {
-  cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(place);
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; place(); });
 }
 function open(target: Element, value: string) {
+  cancelAnimationFrame(hoverFrame);
   if (!target.isConnected || target.closest("[inert]")) return;
   if (dismissCurrent && dismissCurrent !== close) dismissCurrent();
   dismissCurrent = close;
@@ -91,12 +92,14 @@ function open(target: Element, value: string) {
   anchor = target;
   portal.value = anchor.closest<HTMLDialogElement>("dialog[open]") ?? "body";
   if (key.value !== value) page.value = 0;
-  key.value = value;
-  schedule();
+  if (key.value === value) schedule();
+  else key.value = value;
 }
 function close() {
   clearTimeout(timer);
+  cancelAnimationFrame(hoverFrame);
   cancelAnimationFrame(frame);
+  frame = 0;
   if (dismissCurrent === close) {
     dismissCurrent = undefined;
     host?.release();
@@ -106,6 +109,7 @@ function close() {
 }
 function leave() {
   clearTimeout(timer);
+  cancelAnimationFrame(hoverFrame);
   timer = setTimeout(close, 180);
 }
 function keepOpen() { clearTimeout(timer); }
@@ -126,8 +130,8 @@ function keydown(event: KeyboardEvent) {
     page.value = Math.max(0, Math.min(pages.value - 1, page.value + (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1)));
   }
 }
-watch(active, (item, _, cleanup) => {
-  emit("visibility", !!item);
+watch(() => active.value?.key, (item, _, cleanup) => {
+  emit("visibility", !!item, !!anchor?.matches(":focus"));
   if (!item) { close(); return; }
   place();
   const observer = new ResizeObserver(schedule);
@@ -143,6 +147,10 @@ watch(active, (item, _, cleanup) => {
     window.removeEventListener("scroll", schedule, true);
   });
 }, { flush: "post" });
+// A snapshot can replace the active label's text without changing its key or its outer size.
+watch(active, (item, previous) => {
+  if (item && item.key === previous?.key) schedule();
+}, { flush: "post" });
 onBeforeUnmount(close);
 function trigger(value: string) {
   return {
@@ -151,8 +159,10 @@ function trigger(value: string) {
     onMouseenter: (event: MouseEvent) => {
       const target = event.currentTarget as Element;
       clearTimeout(timer);
-      if (props.panelWidth && !active.value) timer = setTimeout(() => open(target, value), 140);
-      else open(target, value);
+      if (props.panelWidth && !active.value) {
+        cancelAnimationFrame(hoverFrame);
+        hoverFrame = requestAnimationFrame(() => open(target, value));
+      } else open(target, value);
     },
     onMouseleave: leave,
     onFocus: (event: FocusEvent) => open(event.currentTarget as Element, value),

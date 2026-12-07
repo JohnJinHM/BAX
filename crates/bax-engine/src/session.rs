@@ -124,6 +124,12 @@ pub(crate) enum Command {
 }
 
 #[derive(Debug)]
+enum FetchEvent {
+    Identity(PlayerId, u64, bax_batrace::model::PlayerInfo),
+    Complete(Box<FetchResult>),
+}
+
+#[derive(Debug)]
 struct FetchResult {
     player: PlayerId,
     /// 发起请求时的比赛代次。比赛换了之后到达的结果不再更新界面。
@@ -168,6 +174,31 @@ struct Slot {
 impl Slot {
     fn fetched_at(&self) -> Option<Timestamp> {
         self.record.as_ref().and_then(|r| r.fetched_at)
+    }
+
+    /// An unchanged name and ELO are already visible from the archive. Publish other fields on completion.
+    fn preview_identity(&mut self, info: bax_batrace::model::PlayerInfo) -> bool {
+        let name = info.name.filter(|name| !name.trim().is_empty());
+        let cached = self.profile.as_ref();
+        let new_name = name.filter(|value| cached.and_then(|p| p.name.as_ref()) != Some(value));
+        let new_rating = info
+            .rating
+            .filter(|value| cached.and_then(|p| p.rating) != Some(*value));
+        if new_name.is_none() && new_rating.is_none() {
+            return false;
+        }
+        let profile = self.profile.get_or_insert_with(Default::default);
+        if let Some(name) = new_name {
+            profile.name = Some(name);
+        }
+        profile.rating = new_rating.or(profile.rating);
+        profile.level = info
+            .level
+            .or(profile.level)
+            .or_else(|| self.record.as_ref()?.level);
+        profile.rank = info.rank.or(profile.rank);
+        profile.rating_games = info.rating_games.or(profile.rating_games);
+        true
     }
 
     /// 资料不是在 `since` 之后取得的，而且没有请求在排队或进行。
@@ -256,8 +287,8 @@ pub(crate) struct Session {
     log_thread: Option<LogThread>,
     log_rx: mpsc::Receiver<LogMsg>,
 
-    fetch_tx: mpsc::UnboundedSender<FetchResult>,
-    fetch_rx: mpsc::UnboundedReceiver<FetchResult>,
+    fetch_tx: mpsc::UnboundedSender<FetchEvent>,
+    fetch_rx: mpsc::UnboundedReceiver<FetchEvent>,
     generation: u64,
     slots: Vec<Slot>,
     queue: VecDeque<PlayerId>,
@@ -375,7 +406,7 @@ impl Session {
                     None => break,
                 },
                 Some(msg) = self.log_rx.recv() => Input::Log(msg),
-                Some(result) = self.fetch_rx.recv() => Input::Fetched(Box::new(result)),
+                Some(event) = self.fetch_rx.recv() => Input::Fetched(event),
                 Some(Ok((name, generation, result))) = name_tasks.join_next(), if !name_tasks.is_empty() => Input::Named(name, generation, result),
                 Some(update) = label_rx.recv() => Input::Labels(update),
                 Some(_) = label_tasks.join_next(), if !label_tasks.is_empty() => Input::Tick,
@@ -385,6 +416,7 @@ impl Session {
             // 处理过程中的诊断记录都挂在当前比赛的 span 下
             let span = self.match_span.clone();
             let _entered = span.enter();
+            let clock_tick = matches!(input, Input::Tick);
             let recheck_labels = matches!(
                 &input,
                 Input::Command(Command::ReloadArchive)
@@ -433,7 +465,17 @@ impl Session {
                     active_names.remove(&name);
                     self.on_name(name, generation, result);
                 }
-                Input::Fetched(result) => self.on_fetched(*result),
+                Input::Fetched(FetchEvent::Complete(result)) => self.on_fetched(*result),
+                Input::Fetched(FetchEvent::Identity(id, generation, info)) => {
+                    if generation != self.generation
+                        || !self.slot_mut(id).is_some_and(|slot| {
+                            slot.fetch == FetchState::Fetching && slot.preview_identity(info)
+                        })
+                    {
+                        continue;
+                    }
+                    self.dirty = true;
+                }
                 Input::Report(event) => self.on_report_event(event),
                 Input::Tick => self.on_tick(),
             }
@@ -468,14 +510,26 @@ impl Session {
                     (name, generation, result)
                 });
             }
-            let snapshot = self.build_snapshot();
-            let next_key = crate::label_worker::Request::from_snapshot(&snapshot);
-            if recheck_labels || label_key != next_key {
+            self.dispatch(name_tasks.len());
+            // 空闲 tick 没有改名单；启动时逐行补读日志也不需要为标签组装完整快照。
+            if clock_tick && !self.dirty {
+                continue;
+            }
+            let next_key = if self.log.ready {
+                crate::label_worker::Request::from_snapshot(&self.build_snapshot())
+            } else {
+                None
+            };
+            let roster_changed = label_key != next_key;
+            if recheck_labels || roster_changed {
                 label_tasks.abort_all();
                 label_seq += 1;
-                self.labels.clear();
-                self.inferred_parties.clear();
-                self.dirty = true;
+                // 同一份名单重读归档时，保留已有结果直到新一轮扫描完成。
+                if roster_changed {
+                    self.labels.clear();
+                    self.inferred_parties.clear();
+                    self.dirty = true;
+                }
                 if let Some(key) = next_key.clone() {
                     label_tasks.spawn(crate::label_worker::scan(
                         self.config.store_path.clone(),
@@ -489,7 +543,6 @@ impl Session {
                 }
                 label_key = next_key;
             }
-            self.dispatch(name_tasks.len());
             if self.dirty && self.log.ready {
                 self.publish();
             }
@@ -612,6 +665,7 @@ impl Session {
             Command::ReloadArchive => {
                 self.archive.seq += 1;
                 self.archive.context_seq += 1;
+                self.archive.reset_players();
                 self.refresh_report_specs(None);
                 let current = self.tracker.current().map(|m| m.match_id);
                 for index in 0..self.slots.len() {
@@ -1118,6 +1172,7 @@ impl Session {
         archive.seq += 1;
         if event.catalog_changed {
             archive.context_seq += 1;
+            archive.reset_players();
         }
         if let Some((match_id, affected)) = event.archived {
             archive.report_seq += 1;
@@ -1126,6 +1181,7 @@ impl Session {
             }
             archive.recent_reports.push(match_id);
             archive.last_archived = Some(match_id);
+            archive.mark_players(&affected);
             self.refresh_report_specs(Some(&affected));
         }
         self.dirty = true;
@@ -1670,14 +1726,17 @@ impl Session {
             let generation = self.generation;
             tokio::spawn(async move {
                 let started = Instant::now();
-                let lookup = ProfileLookup::fetch(&client, id, clock.now()).await;
-                let _ = tx.send(FetchResult {
+                let lookup = ProfileLookup::fetch(&client, id, clock.now(), |info| {
+                    let _ = tx.send(FetchEvent::Identity(id, generation, info));
+                })
+                .await;
+                let _ = tx.send(FetchEvent::Complete(Box::new(FetchResult {
                     player: id,
                     generation,
                     at: clock.now(),
                     elapsed_ms: started.elapsed().as_millis() as u64,
                     lookup,
-                });
+                })));
             });
         }
     }
@@ -1845,7 +1904,7 @@ enum Input {
     Command(Command),
     Log(LogMsg),
     // 资料结果比其他输入大得多，装箱避免每次循环都搬动整块内存
-    Fetched(Box<FetchResult>),
+    Fetched(FetchEvent),
     Report(ReportEvent),
     Tick,
 }

@@ -370,18 +370,11 @@ pub fn game_client_screen_rect() -> Option<(i32, i32, i32, i32)> {
 ///
 /// 只向系统要窗口的画面，和截图工具一样，不读写游戏进程。游戏没开、最小化或拷贝失败时返回 `None`。
 pub fn capture_game_top(rows_per_1600: f32) -> Option<GameStrip> {
-    use windows_sys::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
-    };
-    use windows_sys::Win32::Storage::Xps::PrintWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect};
-    // 只画客户区（PW_CLIENTONLY），并要求合成后的完整内容（PW_RENDERFULLCONTENT），否则 D3D 窗口是黑的。
-    const CLIENT_FULL_CONTENT: u32 = 0x1 | 0x2;
 
     let class: Vec<u16> = "UnityWndClass".encode_utf16().chain([0]).collect();
     let title: Vec<u16> = "BrokenArrow".encode_utf16().chain([0]).collect();
-    // SAFETY: 字符串以 NUL 结尾；每个 GDI 对象都在本函数内创建并释放，缓冲区大小与位图头一致。
+    // SAFETY: 字符串以 NUL 结尾；只读取有效窗口的客户区尺寸。
     unsafe {
         let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
         if hwnd.is_null() || IsIconic(hwnd) != 0 {
@@ -399,28 +392,38 @@ pub fn capture_game_top(rows_per_1600: f32) -> Option<GameStrip> {
         let (width, client_height) = (client.right, client.bottom);
         let rows =
             ((rows_per_1600 * client_height as f32 / 1600.0).ceil() as i32).clamp(1, client_height);
+        Some(GameStrip {
+            width: width as usize,
+            height: rows as usize,
+            client_height: client_height as usize,
+            bgra: capture_client_rows(hwnd, width, rows)?,
+        })
+    }
+}
 
+fn capture_client_rows(hwnd: HWND, width: i32, rows: i32) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
+    };
+    use windows_sys::Win32::Storage::Xps::PrintWindow;
+    // PW_CLIENTONLY | PW_RENDERFULLCONTENT：取游戏自己合成的画面，顶部被悬浮窗覆盖时仍可读。
+    const CLIENT_FULL_CONTENT: u32 = 0x1 | 0x2;
+    // SAFETY: 调用者从客户区取得正的尺寸；GDI 目标只容纳所需的顶端行。
+    // 读位图前先从 DC 换出，所有成功创建的句柄均在返回前释放。
+    unsafe {
         let window_dc = GetDC(hwnd);
         if window_dc.is_null() {
             return None;
         }
-        let full_dc = CreateCompatibleDC(window_dc);
-        let full_bitmap = CreateCompatibleBitmap(window_dc, width, client_height);
         let strip_dc = CreateCompatibleDC(window_dc);
         let strip_bitmap = CreateCompatibleBitmap(window_dc, width, rows);
         let mut bgra = vec![0u8; width as usize * rows as usize * 4];
         let mut copied = false;
-        if !full_dc.is_null()
-            && !full_bitmap.is_null()
-            && !strip_dc.is_null()
-            && !strip_bitmap.is_null()
-        {
-            let old_full = SelectObject(full_dc, full_bitmap);
+        if !strip_dc.is_null() && !strip_bitmap.is_null() {
             let old_strip = SelectObject(strip_dc, strip_bitmap);
-            if PrintWindow(hwnd, full_dc, CLIENT_FULL_CONTENT) != 0
-                && BitBlt(strip_dc, 0, 0, width, rows, full_dc, 0, 0, SRCCOPY) != 0
-            {
-                // 位图被选入设备上下文时不能读，先换回去。
+            if !old_strip.is_null() {
+                let printed = PrintWindow(hwnd, strip_dc, CLIENT_FULL_CONTENT) != 0;
                 SelectObject(strip_dc, old_strip);
                 let mut info: BITMAPINFO = std::mem::zeroed();
                 info.bmiHeader = BITMAPINFOHEADER {
@@ -437,39 +440,26 @@ pub fn capture_game_top(rows_per_1600: f32) -> Option<GameStrip> {
                     biClrUsed: 0,
                     biClrImportant: 0,
                 };
-                copied = GetDIBits(
-                    strip_dc,
-                    strip_bitmap,
-                    0,
-                    rows as u32,
-                    bgra.as_mut_ptr().cast(),
-                    &mut info,
-                    DIB_RGB_COLORS,
-                ) == rows;
-            } else {
-                SelectObject(strip_dc, old_strip);
+                copied = printed
+                    && GetDIBits(
+                        strip_dc,
+                        strip_bitmap,
+                        0,
+                        rows as u32,
+                        bgra.as_mut_ptr().cast(),
+                        &mut info,
+                        DIB_RGB_COLORS,
+                    ) == rows;
             }
-            SelectObject(full_dc, old_full);
         }
         if !strip_bitmap.is_null() {
             DeleteObject(strip_bitmap);
         }
-        if !full_bitmap.is_null() {
-            DeleteObject(full_bitmap);
-        }
         if !strip_dc.is_null() {
             DeleteDC(strip_dc);
         }
-        if !full_dc.is_null() {
-            DeleteDC(full_dc);
-        }
         ReleaseDC(hwnd, window_dc);
-        copied.then_some(GameStrip {
-            width: width as usize,
-            height: rows as usize,
-            client_height: client_height as usize,
-            bgra,
-        })
+        copied.then_some(bgra)
     }
 }
 
@@ -510,6 +500,55 @@ mod tests {
                 DestroyWindow(self.0);
             }
         }
+    }
+
+    #[test]
+    fn hud_capture_matches_the_top_rows_of_a_full_capture() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_XVIRTUALSCREEN, WS_VISIBLE,
+        };
+        // 离屏的文本控件提供非纯色的顶部；两种高度都走实际的 PrintWindow。
+        let class = "STATIC\0".encode_utf16().collect::<Vec<_>>();
+        let title = "BAX HUD capture\0".encode_utf16().collect::<Vec<_>>();
+        // SAFETY: 字符串以 NUL 结尾。PrintWindow 需要可见标志，故将窗口置于虚拟桌面以外。
+        let window = TestWindow(unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                class.as_ptr(),
+                title.as_ptr(),
+                WS_POPUP | WS_VISIBLE,
+                GetSystemMetrics(SM_XVIRTUALSCREEN) - 650,
+                0,
+                640,
+                360,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        });
+        assert!(!window.0.is_null());
+        // 窗口刚创建时合成器可能还只有黑帧；等对照画面出现文字再比较。
+        let start = std::time::Instant::now();
+        let full = loop {
+            let frame = capture_client_rows(window.0, 640, 360).expect("完整客户区");
+            if frame[..640 * 39 * 4]
+                .chunks_exact(4)
+                .any(|px| px[..3] != frame[..3])
+            {
+                break frame;
+            }
+            assert!(start.elapsed().as_secs() < 2, "未取得带文字的对照画面");
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        };
+        let top = capture_client_rows(window.0, 640, 39).expect("顶部计分栏");
+        assert_eq!(top.len(), 640 * 39 * 4);
+        assert!(
+            top.chunks_exact(4)
+                .zip(full.chunks_exact(4))
+                .all(|(a, b)| a[..3] == b[..3]),
+            "顶端行的像素和方向应一致"
+        );
     }
 
     fn above(first: HWND, second: HWND) -> bool {

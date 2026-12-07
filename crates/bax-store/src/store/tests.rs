@@ -1086,16 +1086,16 @@ fn version_four_migrates_to_five_and_existing_five_reopens_without_data_loss() {
     let path = dir.path().join("bax.db");
     {
         let conn = db::open(Some(&path), &MIGRATIONS[..4], true).expect("v4");
-        let mut old = Store { conn };
+        let mut old = Store::from_connection(conn);
         old.set_note(PlayerId(101), "保留备注", Timestamp::from_millis(1000))
             .expect("note");
         old.record_match(state(&played(1, 1000, standard_roster())))
             .expect("match");
     }
     {
-        let store = Store {
-            conn: db::open(Some(&path), &MIGRATIONS[..5], true).expect("v4 -> v5"),
-        };
+        let store = Store::from_connection(
+            db::open(Some(&path), &MIGRATIONS[..5], true).expect("v4 -> v5"),
+        );
         assert_eq!(store.schema_version().expect("version"), 5);
         assert!(db::backup_path(&path, 4).exists());
         let _: u32 = store

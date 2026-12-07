@@ -3,7 +3,8 @@
 //! 战报原文按接口返回的样子整份保存，口径变了可以重新解析。待获取队列跨重启保留：
 //! 应用在战报出来之前退出，下次启动接着等。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use bax_core::{MatchId, Phase, PlayerId, Team, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -11,6 +12,16 @@ use serde::Serialize;
 
 use crate::Result;
 use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db, team_to_db};
+
+pub const UNIT_CATALOG_KEY: &str = "batrace.units";
+pub type UnitCatalog = Arc<HashMap<i64, bax_core::report::UnitKind>>;
+
+#[derive(Debug)]
+pub(crate) struct CatalogEntry {
+    stamp: Option<(Timestamp, i64)>,
+    fetched_at: Option<Timestamp>,
+    kinds: UnitCatalog,
+}
 
 /// 归档的一份原文。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,20 +248,53 @@ fn first_fight_query_key(id: PlayerId) -> String {
     format!("players.firstFightQueryPending.{}", id.get())
 }
 
+/// (Model ID, deployment count, first spawn in Unix seconds).
+pub type ModelDeployment = (i64, u32, Option<i64>);
+
 impl Store {
-    /// Scan the same ranked participants as player_fights, without reading full reports or rosters.
+    /// Scan ranked participants without reading the original reports or their rosters.
     pub fn visit_radar_games(&self, mut visit: impl FnMut(RadarGame)) -> Result<()> {
-        let mut stmt = self.conn.prepare_cached(
+        self.scan_radar_games(None, |game, _, _| visit(game))
+    }
+
+    /// One player's games, newest first. Only the recent model rankings need the deployment details.
+    pub fn visit_player_overview_games(
+        &self,
+        id: PlayerId,
+        visit: impl FnMut(RadarGame, Option<Timestamp>, &[ModelDeployment]),
+    ) -> Result<()> {
+        self.scan_radar_games(Some(id), visit)
+    }
+
+    fn scan_radar_games(
+        &self,
+        player: Option<PlayerId>,
+        mut visit: impl FnMut(RadarGame, Option<Timestamp>, &[ModelDeployment]),
+    ) -> Result<()> {
+        let (deployment_column, scope) = if player.is_some() {
+            (
+                "i.deployment",
+                "AND i.player_id=?1 ORDER BY i.start_time DESC, i.match_id DESC",
+            )
+        } else {
+            (
+                "(SELECT COALESCE(SUM(json_extract(value, '$[1]')), 0) FROM json_each(i.deployment))",
+                "",
+            )
+        };
+        let sql = format!(
             "SELECT i.player_id, i.match_id, i.kills, i.objectives, i.losses, i.spawned_score,
-                    r.duration_secs, i.model_values,
-                    (SELECT COALESCE(SUM(json_extract(value, '$[1]')), 0) FROM json_each(i.deployment))
+                    r.duration_secs, i.model_values, {deployment_column}, r.start_time
              FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
              WHERE c.mode='ranked' AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha'
-                       WHEN 1 THEN 'bravo' END) IN ('alpha','bravo')",
-        )?;
-        let mut rows = stmt.query([])?;
+                       WHEN 1 THEN 'bravo' END) IN ('alpha','bravo') {scope}"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(
+            player.map(|id| id_to_db(id.get())),
+        ))?;
         while let Some(row) = rows.next()? {
             let models: Option<String> = row.get(7)?;
             let model_values = models
@@ -258,17 +302,29 @@ impl Store {
                 .map(serde_json::from_str)
                 .transpose()
                 .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
-            visit(RadarGame {
-                player: PlayerId(id_from_db(row.get(0)?)),
-                match_id: MatchId(id_from_db(row.get(1)?)),
-                kills: row.get(2)?,
-                objectives: row.get(3)?,
-                losses: row.get(4)?,
-                spawned_score: row.get(5)?,
-                duration_secs: row.get(6)?,
-                model_values,
-                deployed: row.get(8)?,
-            });
+            let mut deployments: Vec<ModelDeployment> = Vec::new();
+            let deployed = if player.is_some() {
+                deployments = serde_json::from_str(&row.get::<_, String>(8)?)
+                    .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
+                deployments.iter().map(|d| i64::from(d.1)).sum()
+            } else {
+                row.get(8)?
+            };
+            visit(
+                RadarGame {
+                    player: PlayerId(id_from_db(row.get(0)?)),
+                    match_id: MatchId(id_from_db(row.get(1)?)),
+                    kills: row.get(2)?,
+                    objectives: row.get(3)?,
+                    losses: row.get(4)?,
+                    spawned_score: row.get(5)?,
+                    duration_secs: row.get(6)?,
+                    model_values,
+                    deployed,
+                },
+                row.get::<_, Option<i64>>(9)?.map(Timestamp::from_millis),
+                &deployments,
+            );
         }
         Ok(())
     }
@@ -836,12 +892,65 @@ impl Store {
             .optional()?)
     }
 
+    pub fn reference_time(&self, key: &str) -> Result<Option<Timestamp>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT fetched_at FROM reference_data WHERE key=?1")?
+            .query_row([key], |row| row.get::<_, i64>(0))
+            .optional()?
+            .map(Timestamp::from_millis))
+    }
+
+    pub fn unit_catalog(
+        &self,
+        parse: impl FnOnce(&str) -> Option<HashMap<i64, bax_core::report::UnitKind>>,
+    ) -> Result<(UnitCatalog, Option<Timestamp>)> {
+        let mut version = self.conn.prepare_cached(
+            "SELECT fetched_at, COALESCE((SELECT CAST(value AS INTEGER) FROM settings
+                     WHERE key='batrace.units.revision'), 0)
+             FROM reference_data WHERE key=?1",
+        )?;
+        let stamp = version
+            .query_row([UNIT_CATALOG_KEY], |row| {
+                Ok((Timestamp::from_millis(row.get(0)?), row.get(1)?))
+            })
+            .optional()?;
+        let mut cache = self.unit_catalog.borrow_mut();
+        if let Some(entry) = cache.as_ref().filter(|entry| entry.stamp == stamp) {
+            return Ok((entry.kinds.clone(), entry.fetched_at));
+        }
+        let parsed = if stamp.is_some() {
+            self.reference(UNIT_CATALOG_KEY)?
+                .and_then(|stored| parse(&stored.raw).map(|kinds| (kinds, Some(stored.fetched_at))))
+        } else {
+            None
+        };
+        let (kinds, fetched_at) = parsed.unwrap_or_default();
+        let kinds = UnitCatalog::new(kinds);
+        *cache = Some(CatalogEntry {
+            stamp,
+            fetched_at,
+            kinds: kinds.clone(),
+        });
+        Ok((kinds, fetched_at))
+    }
+
     pub fn set_reference(&mut self, key: &str, raw: &str, at: Timestamp) -> Result<()> {
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT INTO reference_data(key, raw, fetched_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET raw = excluded.raw, fetched_at = excluded.fetched_at",
             params![key, raw, at.as_millis()],
         )?;
+        if key == UNIT_CATALOG_KEY {
+            // Cross-connection invalidation also covers two replacements in the same millisecond.
+            tx.execute(
+                "INSERT INTO settings(key,value) VALUES('batrace.units.revision','1')
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",
+                [],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

@@ -7,7 +7,7 @@ import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
-import { combatAxes, playerAverages, preferenceAxes } from "../shared/player-analysis";
+import { combatAxes, playerAverages, preferenceAxes, preferredModels } from "../shared/player-analysis";
 import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
@@ -300,7 +300,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     fixtureSnapshot.current = null;
     fixtureSnapshot.selfId = null;
     fixtureSnapshot.api = { inFlight: 0, queued: 0, pausedUntil: null, lastError: null };
-    fixtureSnapshot.archive = { pending: 0, lastArchived: null, seq: 0, recentReports: [], reportSeq: 0, contextSeq: 0 };
+    fixtureSnapshot.archive = { pending: 0, lastArchived: null, seq: 0, recentReports: [], reportSeq: 0, contextSeq: 0, resetSeq: 0, playerRevisions: {} };
     fixtureSnapshot.alert = null;
   }
   const previewLogDir = fixtureSnapshot.log.dir;
@@ -416,6 +416,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         const count = (args as { files?: string[] }).files?.length ?? 3;
         fixtureSnapshot.archive.seq++;
         fixtureSnapshot.archive.contextSeq++;
+        fixtureSnapshot.archive.resetSeq = fixtureSnapshot.archive.seq;
+        fixtureSnapshot.archive.playerRevisions = {};
         void emit("bax://snapshot", structuredClone(fixtureSnapshot));
         return { files: count, matches: count, failed: 0 };
       }
@@ -550,11 +552,22 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           ? Object.fromEntries(ids.filter(id => id in sample).map(id => [id, sample[id]])) : {};
       }
       case "lookup_strength": return null;
+      case "player_overview": {
+        const { id } = args as { id: number };
+        const fights = playerFights(id);
+        const { games, efficiencyGames, combat, preferences, preferenceGames } = playerAverages(fights);
+        const percents = Object.fromEntries(preferenceAxes.map((axis, i) => [axis.key, preferences[i]]));
+        const profile = !emptyPlayers || (knownPlayers.has(id) && refreshedAt.has(id)) ? fixtureDetail(id)?.profile : null;
+        return { profile: profile ?? null, games, efficiencyGames, combat,
+          preference: preferenceGames ? { games: preferenceGames, percents } : null,
+          deployed: preferredModels(fights, false), opening: preferredModels(fights, true) };
+      }
       case "player_fights": {
         const id = Number((args as { id: number }).id);
         const at = localStorage.getItem(`bax.dev.fightQuery.${id}`);
         const fights = playerFights(id);
-        return { hasSyncedFights: at != null, lastQueriedAt: at == null ? null : Number(at), fights };
+        return { hasSyncedFights: at != null, lastQueriedAt: at == null ? null : Number(at),
+          sync: { completedAt: at == null ? null : Number(at), retryAt: null }, fights };
       }
       case "stop_player_fights": return null;
       case "sync_player_fights":

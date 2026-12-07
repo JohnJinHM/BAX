@@ -1,6 +1,7 @@
 import { compactLabel, tr } from "../i18n/vue";
 import type { PlayerFight } from "./bindings/PlayerFight";
 import type { OpeningUnit } from "./bindings/OpeningUnit";
+import type { ModelRanking } from "./bindings/ModelRanking";
 import type { UnitClass } from "./bindings/UnitClass";
 import type { UnitPreference } from "./bindings/UnitPreference";
 
@@ -202,14 +203,26 @@ export function preferredModels(fights: PlayerFight[], opening: boolean) {
       models.set(unit.id, entry);
     }
   }
-  const top = [...models.values()].sort((a,b) => (opening ? b.games-a.games : b.score-a.score)
+  return { samples, totalScore, top: topModels([...models.values()], opening) };
+}
+
+function topModels(entries: ModelRanking["top"], opening: boolean) {
+  return entries.slice().sort((a,b) => (opening ? b.games-a.games : b.score-a.score)
     || a.unit.name.localeCompare(b.unit.name) || a.unit.id-b.unit.id).slice(0,5);
-  return { samples, totalScore, top };
 }
 
 export function unitPreferenceSections(fights: PlayerFight[]) {
+  return modelSections(preferredModels(fights, false), preferredModels(fights, true));
+}
+
+function modelSections(deployed: ModelRanking, opening: ModelRanking) {
   return [
-    { title: tr("偏好单位"), opening: false, scope: tr("全场"), ...preferredModels(fights, false) },
-    { title: tr("开局偏好"), opening: true, scope: tr("前 3 分钟"), ...preferredModels(fights, true) },
+    { title: tr("偏好单位"), opening: false, scope: tr("全场"), ...deployed },
+    { title: tr("开局偏好"), opening: true, scope: tr("前 3 分钟"), ...opening },
   ];
+}
+
+export function overviewSections(deployed: ModelRanking, opening: ModelRanking) {
+  return modelSections({ ...deployed, top: topModels(deployed.top, false) },
+    { ...opening, top: topModels(opening.top, true) });
 }
