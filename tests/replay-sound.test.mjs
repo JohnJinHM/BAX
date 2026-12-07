@@ -6,12 +6,24 @@ import { createServer } from 'vite';
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
 after(() => vite.close());
 const { soundEvents, firingCue } = await vite.ssrLoadModule('/src/replay/sound-events.ts');
-const { prepareScene, sampleTrack } = await vite.ssrLoadModule('/src/replay/scene.ts');
+const { prepareScene, sampleTrack, shotFlight } = await vite.ssrLoadModule('/src/replay/scene.ts');
+const { smokeEvents } = await vite.ssrLoadModule('/src/replay/smoke-events.ts');
 const ammo = (kind, name = '', trajectory = 10) => ({ kind, name, trajectory, speed: 100, aoe: 12 });
 const unit = (id, x) => ({ id, player: id, unit: id, name: 'Test', kind: 'tank', born: 0, end: null, death: null, track: [0, x, 0, 0, 20, x, 0, 0] });
 const empty = { format: 1, match: 1, map: null, mapName: '', players: [], duration: 20, winner: null,
   units: [unit(1, 0), unit(2, 100)], missiles: [], deaths: [], shots: [], control: [], ammo: {} };
-const events = overrides => soundEvents(prepareScene({ ...empty, ...overrides }), (u,t,p) => sampleTrack(u.track,t,p), () => 0);
+const events = overrides => {
+  const scene = prepareScene({ ...empty, ...overrides }), position = (u,t,p) => sampleTrack(u.track,t,p), ground = () => 0;
+  const smoke = smokeEvents(scene, i => shotFlight(scene, scene.shots[i], position, ground));
+  return soundEvents(scene, position, ground, smoke);
+};
+
+test('smoke shell uses the visual landing instead of a blast; each vehicle activation sounds once', () => {
+  const sounds = events({ shots: [[2,1,136,0,100,0,0]], ammo: {136: ammo('indirect','Obus 82 SMK',30)}, vehicleSmoke:[[3,2]] });
+  assert.deepEqual(sounds.map(e=>e.cue).sort(), ['mortar','smokeShell','smokeVehicle']);
+  for (const cue of ['smokeVehicle','smokeShell']) assert.equal(sounds.find(e=>e.cue===cue).position.x, 100);
+  assert.equal(sounds.find(e=>e.cue==='smokeVehicle').at,3);
+});
 
 test('weapon presets distinguish guns using the same cartridge; older or unknown shell IDs fall back to bore diameter', () => {
   assert.equal(firingCue(9, ammo('bullet', '7.62x54mm')), 'machineGun');

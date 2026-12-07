@@ -24,6 +24,9 @@ export const FLASH_SECONDS = 0.36;
 export const IMPACT_SECONDS = 1.2;
 export const SUPPLY_BLAST_SECONDS = 1.4;
 
+/** Range annotations are composited over the map; only their centre is anchored to terrain. */
+export const groundRingOverlay = { transparent: true, depthWrite: false, depthTest: false } as const;
+
 interface Point3 { x: number; y: number; z: number }
 
 /** 平放在地面的圆形效果：一组实例，progress 为 0–1 的进度；colored 时每个实例带颜色（vColor）。 */
@@ -49,9 +52,7 @@ function groundQuads(scene: Scene, capacity: number, fragment: string, uniforms:
         gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: fragment,
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
+    ...groundRingOverlay,
     blending: AdditiveBlending,
   }), capacity);
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);

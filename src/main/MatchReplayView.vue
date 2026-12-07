@@ -2,9 +2,10 @@
 import { tr } from "../i18n/vue";
 // 独立回放页取得场景后才加载查看器和 three.js。
 // 界面配色跟随当前皮肤：replay-skin.css 把查看器的 --rv-* 变量接到皮肤上，地图主题由皮肤的 --bax-replay-theme 指定。
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 
-import { briefingTheme, replayThemes } from "../replay/theme";
+import { briefingTheme, replayThemes, type ReplayTheme } from "../replay/theme";
+import ReplaySmokeColors from "./ReplaySmokeColors.vue";
 import { ReplayViewer, type ViewerPalette } from "../replay/viewer";
 import { errorText } from "../shared/engine";
 import { appearanceRevision } from "../shared/skin";
@@ -18,7 +19,11 @@ const error = ref("");
 const selectedSupply = ref<string | null>(null);
 let viewer: ReplayViewer | null = null;
 let revision = 0;
-let themeId = "";
+const mapTheme = shallowRef(briefingTheme);
+const colorHost = shallowRef<HTMLElement | null>(null);
+function setSmokeColors(smoke: ReplayTheme["smoke"]) {
+  viewer?.setTheme({ ...mapTheme.value, smoke });
+}
 
 const skinVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -65,9 +70,10 @@ async function load() {
 onMounted(() => {
   try {
     const theme = skinTheme();
-    themeId = theme.id;
+    mapTheme.value = theme;
     viewer = new ReplayViewer(host.value!, { maps: `${import.meta.env.BASE_URL}replay-maps/`, palette: onMap(props.palette), theme });
     viewer.onChange = () => { selectedSupply.value = viewer?.selectedSupplyText ?? null; };
+    colorHost.value = viewer.root.querySelector(".rv-team-controls");
     void load();
   } catch (e) {
     host.value?.replaceChildren();
@@ -88,17 +94,17 @@ watch(appearanceRevision, () => {
   if (!viewer) return;
   viewer.setPalette(onMap(props.palette));
   const theme = skinTheme();
-  if (theme.id === themeId) viewer.refreshStyle();
-  else {
-    themeId = theme.id;
-    viewer.setTheme(theme);
-  }
+  if (theme.id === mapTheme.value.id) viewer.refreshStyle();
+  else mapTheme.value = theme;
 });
 </script>
 
 <template>
   <div class="match-replay">
     <div ref="host" class="viewer bax-replay" />
+    <Teleport v-if="colorHost" :to="colorHost">
+      <ReplaySmokeColors :match="scene.match" :theme="mapTheme" @change="setSmokeColors" />
+    </Teleport>
     <p v-if="selectedSupply" class="hint">{{ selectedSupply }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p class="hint">{{ tr("回放打开时默认总览本局目标区，点击「回到总览」可恢复初始视角。左键拖动旋转，中键或右键拖动平移。默认点选单位或在单位上向上滚轮即可聚焦跟随，向下滚轮或平移可退出。右上角菜单可打开轨迹图，点击底部「返回回放」即可退出。F1 隐藏或显示回放界面。点一下画面后，空格播放暂停，← → 前后五秒。") }}</p>
@@ -114,5 +120,6 @@ watch(appearanceRevision, () => {
   border: 1px solid var(--bax-border);
 }
 .match-replay p { margin: 6px 0 0; }
+.viewer :deep(.rv-legend) { order: 1; }
 .match-replay:has(.rv-ui-hidden) .hint { visibility: hidden; }
 </style>

@@ -14,6 +14,7 @@ import type { ReplayTerrain } from "./terrain";
 import type { PlayerStyle, ReplayTheme } from "./theme";
 import { appendTrail, type TrailLayer } from "./trails";
 import type { UnitLayer } from "./unit-layer";
+import { smokeEvents, isSmokeShell } from "./smoke-events";
 
 export interface MatchLayers {
   units: UnitLayer;
@@ -83,6 +84,8 @@ export class MatchPlayback {
   private ammoKind(id: number): ProjectileKind {
     return this.scene.ammo.get(id)?.kind ?? "missile";
   }
+
+  smokeCues() { return smokeEvents(this.scene, index => this.flight(index)); }
 
   /** 战报使用队伍本身的颜色，独立查看器按观察者所在一方换算。 */
   zoneOwner(zone: number, t: number): ZoneOwner {
@@ -223,7 +226,7 @@ export class MatchPlayback {
         trailFlight = f;
         trailStart = s.t;
         appendTrail(trails, flightTrail, t, Math.min(style.trailSeconds, f.duration), this.kindColors[kind], theme.trail.glowPx * style.width * wpp, style.gain, kind === "bullet" ? 2 : 8);
-      } else if (kind !== "bullet" && age < f.duration + IMPACT_SECONDS) {
+      } else if (kind !== "bullet" && age < f.duration + IMPACT_SECONDS && !isSmokeShell(s.ammo)) {
         effects.impact(f.to, Math.max(f.aoe, 2), age - f.duration);
       }
     }

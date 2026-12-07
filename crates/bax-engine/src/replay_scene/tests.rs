@@ -594,6 +594,41 @@ fn radar_command(cmd_id: u64, data: &[u8]) -> Vec<u8> {
     cmd
 }
 
+#[test]
+fn vehicle_smoke_only_records_live_activations() {
+    let mut s = stream();
+    let mut ability = |t, id, kinds: &[u64], count_only| {
+        let mut update = Vec::new();
+        for &kind in kinds {
+            bytes(1, &unit(kind), &mut update);
+        }
+        if count_only {
+            int(2, 1, &mut update);
+        }
+        let mut body = Vec::new();
+        varint(zigzag(id), &mut body);
+        varint(0, &mut body);
+        varint(update.len() as u64 + 1, &mut body);
+        body.extend(update);
+        record(&mut s, ms(t), &sized(&[2, 0xaa], &body));
+    };
+    ability(42, 20, &[1], true);
+    ability(43, 20, &[2, 4], false);
+    ability(44, 21, &[1], false); // infantry
+    ability(45, 99, &[1], false); // unknown entity
+    ability(46, 20, &[4, 1, 2], false);
+    ability(46, 20, &[1], false);
+    ability(47, 30, &[1], false);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("smoke.replay.zip");
+    archive_with_stream(&path, replay_model(MATCH), s);
+    assert_eq!(
+        build(&path, MATCH).unwrap().vehicle_smoke.unwrap(),
+        vec![(46.5, 20), (47.5, 30)]
+    );
+    assert!(scene().vehicle_smoke.is_none());
+}
+
 type SyncProperty<'a> = (u8, Option<[u8; 2]>, &'a [u8]);
 
 /// 构造 0xd1 0x00（NetworkUnitValuesSync）同步批次：(net_id, [(prop_id, ext_2b, blob)])。

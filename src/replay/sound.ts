@@ -1,5 +1,7 @@
 import bank from "../replay-soundbank/bank.json";
 import bankUrl from "../replay-soundbank/combat.ogg?url";
+import smokeClips from "../replay-soundbank/smoke.json";
+import smokeUrl from "../replay-soundbank/smoke.ogg?url";
 import { lowerBound, type Point3, type SceneUnit } from "./scene";
 import { distanceMix, movementCue, movementSpeed, ReplayListener, type MovementCue, type SpatialMix } from "./sound-space";
 import type { Cue, SoundEvent } from "./sound-events";
@@ -12,7 +14,9 @@ const mix: Record<Cue, [group: string, gap: number, priority: number]> = {
   mainGun: ["gun", .17, 4], artillery: ["gun", .18, 4], mortar: ["gun", .17, 3],
   launch: ["launch", .22, 4], hit: ["hit", .17, 2], ground: ["blast", .22, 3], airburst: ["blast", .22, 3],
   bomb: ["bomb", .22, 5], nuclear: ["nuclear", 1.2, 8], tracks: ["tracks", 0, 0], rotor: ["rotor", 0, 0],
+  smokeShell: ["smoke", .22, 3], smokeVehicle: ["smoke", .22, 3],
 };
+const isSmokeCue = (cue: Cue): cue is keyof typeof smokeClips => cue === "smokeShell" || cue === "smokeVehicle";
 
 interface Voice {
   cue: Cue; source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; stereo: StereoPannerNode;
@@ -25,6 +29,7 @@ export class ReplayAudio {
   private master: GainNode | null = null;
   private volume = 1;
   private buffer: AudioBuffer | null = null;
+  private smokeBuffer: AudioBuffer | null = null;
   private loading: Promise<void> | null = null;
   private voices = new Set<Voice>();
   private loops = new Map<MovementCue, Voice>();
@@ -72,10 +77,13 @@ export class ReplayAudio {
     }
     const ctx = this.ctx;
     const running = ctx.state === "running" ? Promise.resolve() : ctx.resume();
-    this.loading ??= fetch(bankUrl).then(async response => {
+    const decode = async (url: string) => {
+      const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-      if (ctx === this.ctx) this.buffer = buffer;
+      return ctx.decodeAudioData(await response.arrayBuffer());
+    };
+    this.loading ??= Promise.all([decode(bankUrl), decode(smokeUrl)]).then(([combat, smoke]) => {
+      if (ctx === this.ctx) { this.buffer = combat; this.smokeBuffer = smoke; }
     }).catch(error => { this.loading = null; throw error; });
     await Promise.all([this.loading, running]);
   }
@@ -109,7 +117,8 @@ export class ReplayAudio {
 
   private play(cue: Cue, level: number, spatial: SpatialMix, rate: number, position: Point3 | null, loop = false) {
     const ctx = this.ctx;
-    if (!ctx || !this.buffer || !this.output || !this.volume || ctx.state !== "running") return null;
+    const buffer = isSmokeCue(cue) ? this.smokeBuffer : this.buffer;
+    if (!ctx || !buffer || !this.output || !this.volume || ctx.state !== "running") return null;
     const priority = mix[cue][2];
     if (!loop && this.voices.size >= 6) {
       let lowest: Voice | null = null, value = priority;
@@ -121,7 +130,7 @@ export class ReplayAudio {
       this.fade(lowest);
     }
     const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
-    source.buffer = this.buffer;
+    source.buffer = buffer;
     source.playbackRate.value = rate;
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
@@ -134,7 +143,7 @@ export class ReplayAudio {
     const voice = { cue, source, filter, gain, stereo, level, position };
     if (!loop) this.voices.add(voice);
     source.onended = () => { this.voices.delete(voice); source.disconnect(); filter.disconnect(); gain.disconnect(); stereo.disconnect(); };
-    const [offset, duration] = bank.clips[cue];
+    const [offset, duration] = isSmokeCue(cue) ? smokeClips[cue] : bank.clips[cue];
     if (loop) {
       source.loop = true;
       source.loopStart = offset;
@@ -222,6 +231,6 @@ export class ReplayAudio {
     this.output?.disconnect();
     this.master?.disconnect();
     if (this.ctx) void this.ctx.close();
-    this.ctx = this.output = this.master = this.buffer = null;
+    this.ctx = this.output = this.master = this.buffer = this.smokeBuffer = null;
   }
 }

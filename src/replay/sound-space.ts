@@ -9,6 +9,7 @@ const reach: Record<Cue, number> = {
   select: 0, capture: 0, rifle: 770, machineGun: 870, autocannon: 1150, mortar: 1300,
   mainGun: 1500, artillery: 1850, ground: 1500, hit: 980, airburst: 1750,
   launch: 1480, destroy: 1800, bomb: 2400, nuclear: 5700, tracks: 330, rotor: 620,
+  smokeShell: 950, smokeVehicle: 550,
 };
 
 /** Artistic mix in replay map units. Keep close transients, then roll off level and high end together. */

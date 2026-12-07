@@ -32,4 +32,4 @@ zoneCount: number | null, buildingDestructions: Array<[number, number]>, supplie
 /**
  * 至少一个单位有已解码的雷达开关记录。
  */
-hasRadarTelemetry?: boolean, };
+hasRadarTelemetry?: boolean, vehicleSmoke?: Array<[number, number]>, };

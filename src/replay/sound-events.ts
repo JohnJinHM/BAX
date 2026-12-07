@@ -1,7 +1,9 @@
 import bank from "../replay-soundbank/bank.json";
+import type smokeClips from "../replay-soundbank/smoke.json";
+import { isSmokeShell, type SmokeActivation } from "./smoke-events";
 import { lowerBound, sampleTrack, shotFlight, type Point3, type ReplayScene, type SceneAmmo, type SceneMissile, type SceneUnit } from "./scene";
 
-export type Cue = keyof typeof bank.clips;
+export type Cue = keyof typeof bank.clips | keyof typeof smokeClips;
 export type SoundEvent = { at: number; cue: Cue; position: Point3 | null; unit: number; gain: number };
 type Position = (unit: SceneUnit, time: number, out: Point3) => boolean;
 const nuclearAmmo = new Set(bank.nuclear);
@@ -34,7 +36,7 @@ export function firingCue(id: number, ammo: SceneAmmo): Cue | null {
 }
 
 /** 一场生成一次。共享画面的地形高度、示意弹道和导弹轨迹，跳播时可直接二分定位。 */
-export function soundEvents(scene: ReplayScene, position: Position, ground: (x: number, z: number) => number) {
+export function soundEvents(scene: ReplayScene, position: Position, ground: (x: number, z: number) => number, smoke: readonly SmokeActivation[]) {
   const events: SoundEvent[] = [];
   const deathTime = new Map(scene.deaths.map(([at, , victim]) => [victim, at]));
   const missiles = new Map<string, SceneMissile[]>();
@@ -51,6 +53,7 @@ export function soundEvents(scene: ReplayScene, position: Position, ground: (x: 
     sampleTrack(m.track, m.born, from);
     const ammo = scene.ammo.get(m.ammo);
     if (ammo?.kind !== "bomb") events.push({ at: m.born, cue: "launch", position: from, unit: m.source ?? 0, gain: 1 });
+    if (isSmokeShell(m.ammo)) continue; // the screen onset supplies its sound
     const end = { ...from };
     if (!sampleTrack(m.track, m.end, end)) continue;
     const target = m.target ? scene.byId.get(m.target) : undefined;
@@ -94,7 +97,7 @@ export function soundEvents(scene: ReplayScene, position: Position, ground: (x: 
     if (cue && position(shooter, shot.t, p)) {
       events.push({ at: shot.t, cue, position: p, unit: shooter.id, gain: ammo.kind === "rocket" ? .80 : 1 });
     }
-    if (ammo.kind === "bullet") continue;
+    if (ammo.kind === "bullet" || isSmokeShell(shot.ammo)) continue;
     const flight = shotFlight(scene, shot, position, ground);
     if (!flight) continue;
     const quiet = /smoke|illumination/i.test(ammo.name) || cue === "autocannon" || cue === "mortar";
@@ -104,6 +107,10 @@ export function soundEvents(scene: ReplayScene, position: Position, ground: (x: 
     const present = target && arrival <= Math.min(target.death ?? Infinity, target.end ?? Infinity) + .55;
     impact(arrival, flight.to, present ? target.id : 0,
       blastCue(shot.ammo, ammo) ?? (present ? "hit" : target?.air ? "airburst" : "ground"), quiet ? .43 : ammo.kind === "bomb" ? 1 : .90);
+  }
+  for (const { source, start, x, z, unit } of smoke) {
+    events.push({ at: start, cue: source === "shell" ? "smokeShell" : "smokeVehicle",
+      position: { x, y: ground(x, z), z }, unit, gain: 1 });
   }
   for (const [at, , victim] of scene.deaths) {
     const u = scene.byId.get(victim), p = { x: 0, y: 0, z: 0 };

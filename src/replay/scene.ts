@@ -37,6 +37,8 @@ export interface SceneFile {
   missiles: { id: number; player: number; ammo: number; source: number | null; target: number | null; born: number; end: number | null; track: number[] }[];
   /** [时间, 射手, 弹药, 目标单位或 0, 目标点 x, y, z（可无）] */
   shots: number[][];
+  /** [activation time, vehicle instance ID]. Optional in older scene exports. */
+  vehicleSmoke?: [number, number][];
   ammo: Partial<Record<string, { name: string; kind: ProjectileKind; trajectory: number; speed: number; aoe: number }>>;
   /** [开战后的秒数, 游戏建筑编号]，早期场景文件没有这一项。 */
   buildingDestructions?: [number, number][];
@@ -126,6 +128,7 @@ export interface ReplayScene {
   missiles: SceneMissile[];
   /** 按开火时间排序。 */
   shots: SceneShot[];
+  vehicleSmoke: [number, number][];
   ammo: Map<number, SceneAmmo>;
   buildingDestructions: NonNullable<SceneFile["buildingDestructions"]>;
   supplies: SceneSupply[];
@@ -172,6 +175,7 @@ export function prepareScene(file: SceneFile): ReplayScene {
   return {
     match: file.match, map: file.map, mapName: file.mapName, duration: file.duration, players: file.players,
     units, byId: new Map(units.map(u => [u.id, u])), missiles, shots,
+    vehicleSmoke: file.vehicleSmoke ?? [],
     ammo: new Map(Object.entries(file.ammo).flatMap(([k, v]) => (v ? [[Number(k), v] as const] : []))),
     buildingDestructions: file.buildingDestructions ?? [],
     supplies: file.supplies ?? [],

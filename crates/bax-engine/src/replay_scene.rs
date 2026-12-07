@@ -59,6 +59,10 @@ pub struct ReplaySceneFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub has_radar_telemetry: Option<bool>,
+    // [回放秒数, 施放烟幕的载具实例 ID]。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub vehicle_smoke: Option<Vec<(f64, i64)>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -581,6 +585,7 @@ enum EntityKind {
         status: UnitStatusTrack,
         /// 防空雷达开关历史（回放毫秒与 0/1 状态）。
         radar: Vec<(i64, u8)>,
+        last_smoke_ms: Option<i64>,
     },
     Missile {
         ammo: Option<i64>,
@@ -756,6 +761,7 @@ fn assemble(
     let mut shots: Vec<Shot> = Vec::new();
     let mut destroyed_buildings = Vec::new();
     let mut supply_blasts = Vec::new();
+    let mut vehicle_smoke = Vec::new();
     let mut captures: Vec<Capture> = Vec::new();
 
     for (field, value) in Reader::new(stream).fields()?.0 {
@@ -810,6 +816,7 @@ fn assemble(
                         info: instance.info_index,
                         status: UnitStatusTrack::initial(&descriptor, unit, &info.options, ms)?,
                         radar: Vec::new(),
+                        last_smoke_ms: None,
                     }
                 } else if key == b"Supply" {
                     let mut stock = SupplyStock {
@@ -907,6 +914,46 @@ fn assemble(
                         }
                     }
                     entity.end = Some(ms);
+                }
+            }
+            (0x02, 0xaa) => {
+                let mut packet = sized_packet(payload, 2)?;
+                let id = packet.signed()?;
+                let Some(&idx) = index.get(&id) else { continue };
+                let entity = &mut entities[idx];
+                let EntityKind::Unit {
+                    unit,
+                    last_smoke_ms,
+                    ..
+                } = &mut entity.kind
+                else {
+                    continue;
+                };
+                if entity.end.is_some()
+                    || *last_smoke_ms == Some(ms)
+                    || !units_table.get(unit).is_some_and(|r| r.unit_type == 4)
+                {
+                    continue;
+                }
+                packet.varint()?; // component address
+                let size = packet.varint()?;
+                let remaining = packet.data.len() - packet.pos;
+                if remaining == 0 || size != remaining as u64 + 1 {
+                    continue;
+                }
+                let update = packet.fields()?;
+                // OnlySyncCount reports stocks, including resupply. An activation can list several abilities.
+                if update.int(2).unwrap_or(0) != 0 {
+                    continue;
+                }
+                for (tag, value) in update.0 {
+                    if let (1, Value::Bytes(info)) = (tag, value) {
+                        if Fields::parse(info)?.int(1) == Some(1) {
+                            vehicle_smoke.push((ms, id));
+                            *last_smoke_ms = Some(ms);
+                            break;
+                        }
+                    }
                 }
             }
             (0x02, 0x64) => {
@@ -1062,6 +1109,7 @@ fn assemble(
                 info,
                 status,
                 radar,
+                ..
             } => {
                 let row = units_table.get(&unit);
                 let info = info.and_then(|i| details.unit_infos.get(i));
@@ -1272,6 +1320,12 @@ fn assemble(
         units,
         missiles,
         shots: shot_rows,
+        vehicle_smoke: (!vehicle_smoke.is_empty()).then(|| {
+            vehicle_smoke
+                .into_iter()
+                .map(|(ms, id)| (round_to(seconds(ms), 1000.0), id))
+                .collect()
+        }),
         ammo,
         deaths: deaths.into_iter().map(|(t, k, v)| (r2(t), k, v)).collect(),
         control,

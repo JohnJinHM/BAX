@@ -3,6 +3,7 @@
 // 阵营色（Alpha/Bravo）只用于目标区归属。
 
 import type { ProjectileKind } from "./models";
+export type SmokeSource = "shell" | "vehicle";
 
 export interface ReplayTheme {
   id: string;
@@ -55,6 +56,7 @@ export interface ReplayTheme {
   trail: { groundSeconds: number; airSeconds: number; jetSeconds: number; corePx: number; glowPx: number; gain: number; head: number };
   /** 射弹：弹体统一用 body，弹头或尾焰与尾迹按种类取色。 */
   projectile: { body: string } & Record<ProjectileKind, string>;
+  smoke: Record<SmokeSource, string>;
   /** 炮弹、航弹、火箭弹的落点圈。 */
   impact: string;
   flash: string;
@@ -106,6 +108,7 @@ export const briefingTheme: ReplayTheme = {
     shell: "#fff4d6",
     bullet: "#ffd25e",
   },
+  smoke: { shell: "#c4c9cc", vehicle: "#c4c9cc" },
   impact: "#ffa64d",
   flash: "#ffcf8a",
   pulse: { ring: "#ffd9a8", core: "#ff8a3d" },
