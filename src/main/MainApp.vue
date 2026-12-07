@@ -203,6 +203,7 @@ main {
 }
 
 .panel-content {
+  container: workspace / inline-size;
   padding: calc(20px * var(--bax-density)) calc(24px * var(--bax-density));
 }
 

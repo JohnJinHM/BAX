@@ -16,7 +16,7 @@ import type { RosterRow } from "../shared/roster";
 import type { UnitPreference } from "../shared/bindings/UnitPreference";
 
 const props = defineProps<{ id: number; name: string; profile?: ProfileSummary | null; row?: RosterRow;
-  cardPreference?: UnitPreference; cardRating?: PlayerRating }>();
+  cardPreference?: UnitPreference; cardRating?: PlayerRating; airHint?: string }>();
 const snapshot = useSnapshot();
 const baselines = useRadarBaselines(snapshot);
 const preferredClass = computed(() => leadingPreference(props.cardPreference, calibratedAxes(preferenceAxes, baselines.value)));
@@ -73,6 +73,8 @@ watch([visible, () => props.id, () => snapshot.value?.archive.seq], ([open, id, 
     <template #panel>
       <div class="player-overview">
         <header class="identity"><strong>{{ name }}</strong><small>ID {{ id }}</small></header>
+        <p v-if="row?.note" class="player-note">{{ tr("备注：{0}", row.note) }}</p>
+        <p v-if="airHint" class="air-hint">{{ airHint }}</p>
         <PlayerRatingBadge v-if="cardRating" detailed :rating="cardRating" />
         <div v-if="preferredClass" class="class-preference">{{ tr("单位偏好 · {0} {1}%", preferredClass.label, preferredClass.percent.toFixed(1)) }}</div>
         <PlayerBadges v-if="row" page="overlay" :row="row" in-card />
@@ -118,6 +120,8 @@ dl > div:first-child dd { color:var(--bax-accent); }
 .radar :deep(tspan) { font-size:calc(13px * var(--bax-font-scale)); fill:var(--bax-soft); }
 .radar:nth-child(2) { --bax-data:var(--bax-unit-preference); }
 p { margin:8px 0 0; grid-column:1/-1; }
+.player-note, .air-hint { white-space:pre-line; overflow-wrap:anywhere; }
+.player-note { color:var(--bax-warn); }
 /* 窄侧栏内纵向排列雷达图，共用图例，为下方的偏好排行留出空间。 */
 @container (max-width:470px) {
   .player-overview { padding:10px 12px; }

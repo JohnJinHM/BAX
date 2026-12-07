@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { locale, tr } from "../i18n/vue";
+import { unitName } from "./unit-labels";
 import type { unitPreferenceSections } from "../shared/player-analysis";
 import UnitIcon from "./UnitIcon.vue";
 defineProps<{ sections: ReturnType<typeof unitPreferenceSections>; compact?: boolean }>();
@@ -9,8 +10,8 @@ defineProps<{ sections: ReturnType<typeof unitPreferenceSections>; compact?: boo
     <h3>{{ s.title }}</h3><p v-if="!compact" class="hint">{{ tr("{0} · 最近 20 场多人对战中 {1} 场有效记录 · {2}", s.scope, s.samples, s.opening ? tr("按出场率排序") : tr("按累计出兵价值排序")) }}</p>
     <ol v-if="s.top.length">
       <li v-for="{unit,games,score} in s.top" :key="unit.id">
-        <UnitIcon :id="unit.id" :name="unit.name" :kind="unit.class" />
-        <span>{{ unit.name }}</span><b>{{ s.opening ? Math.round(games/s.samples*100)+"%" : score.toLocaleString(locale)+tr(" 分") }}</b>
+        <UnitIcon :id="unit.id" :name="unitName(unit.name)" :kind="unit.class" />
+        <span>{{ unitName(unit.name) }}</span><b>{{ s.opening ? Math.round(games/s.samples*100)+"%" : score.toLocaleString(locale)+tr(" 分") }}</b>
         <small v-if="!compact">{{ s.opening ? games+"/"+s.samples+tr(" 场") : tr("占总出兵价值 ")+(score/s.totalScore*100).toFixed(1)+"%" }}</small>
       </li>
     </ol><p v-else-if="compact" class="hint">{{ tr("暂无数据") }}</p>
@@ -24,8 +25,8 @@ li {display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:3px;align-it
 b,small {font-variant-numeric:tabular-nums;}small {color:var(--bax-muted);}
 .compact { min-width:0; border-top:1px solid var(--bax-border); padding-top:8px; }
 .compact h3 { margin:0 0 4px; font-size:1em; }
-.compact ol { grid-template-columns:minmax(0,1fr); gap:2px; }
-.compact li { grid-row:auto; grid-template: auto / 48px minmax(0,1fr) auto; align-items:center; gap:6px; font-size:inherit; }
+.compact ol { grid-template-columns:max-content minmax(0,1fr) max-content; gap:2px 6px; }
+.compact li { grid-row:auto; grid-column:1/-1; grid-template: auto / subgrid; align-items:center; gap:6px; font-size:inherit; }
 .compact li b { white-space:nowrap; }
 .compact p { margin:0; color:var(--bax-muted); }
 </style>

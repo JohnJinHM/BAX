@@ -6,6 +6,7 @@ body {
 }
 
 body {
+  color-scheme: var(--bax-color-scheme);
   min-height: 100vh;
   background: var(--bax-app-bg);
 }

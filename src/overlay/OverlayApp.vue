@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from "../i18n/vue";
+import { compactLabel, tr } from "../i18n/vue";
 import { overlayTooltipKey } from "../shared/overlay-tooltip";
 import ReplayRoster from "./ReplayRoster.vue";
 import PlayerNameHover from "./PlayerNameHover.vue";
@@ -151,7 +151,7 @@ const pendingLabels: Record<NameStatus, string> = {
 };
 
 /**
- * 行换位时滑过去而不是跳过去：分队、推测同队，或上方多出一行备注，都是同一批行换了位置。
+ * 行换位时滑过去而不是跳过去：分队或推测同队时，已有的玩家可能移到另一组。
  * 每次渲染前后各量一遍相对列表的位置，差值用一段位移动画补上。进出场的行自己有高度过渡，
  * 渲染当下不占位移，所以这里只会动到真正换了位置的行。
  * 没有用 TransitionGroup 自带的换位：它按屏幕坐标算位移，面板缩放不是 100% 时会算偏。
@@ -301,22 +301,25 @@ const playerNames = computed(() => {
 
 // 对手的空军习惯：常带什么飞机、谁可能带核弹。挂在名单里各人的那一行，开局前看。
 const airHabits = computed(() => {
-  const map: Record<number, { games: number; planes: { name: string; seenGames: number }[]; nuke: { planes: string[]; seenGames: number; totalGames: number } | null }> = {};
+  const map: Record<number, { nuke: boolean; summary: string; detail: string }> = {};
   const enemy = air.value?.enemy;
   if (!enemy || !current.value) return map;
-  const entry = (id: number) => (map[id] ??= { games: 0, planes: [], nuke: null });
-  for (const p of enemy.players ?? []) Object.assign(entry(p.playerId), { games: p.games, planes: p.planes });
-  for (const s of enemy.nukeSuspects ?? []) entry(s.playerId).nuke = s;
+  for (const { playerId, games, planes } of enemy.players ?? []) {
+    if (!planes.length) continue;
+    map[playerId] = {
+      nuke: false,
+      summary: planes.map(p => `${shortPlane(p.name)} ${p.seenGames}/${games}`).join(" · "),
+      detail: tr("常带的固定翼（近 {0} 场 1.3 战报里出现的场数）：{1}", games, planes.map(p => tr("{0} {1} 场", p.name, p.seenGames)).join(tr("，"))),
+    };
+  }
+  for (const { playerId, planes, totalGames, seenGames } of enemy.nukeSuspects ?? []) {
+    const common = map[playerId];
+    const summary = `${planes.map(shortPlane).join("/")} ${seenGames}/${totalGames}`;
+    const detail = tr("可能带核弹：{0}（近 {1} 场战报里 {2} 场带了）", planes.join(" / "), totalGames, seenGames);
+    map[playerId] = { nuke: true, summary: [summary, common?.summary].filter(Boolean).join(" · "), detail: [detail, common?.detail].filter(Boolean).join("\n") };
+  }
   return map;
 });
-function habitTitle(id: number): string {
-  const habit = airHabits.value[id];
-  if (!habit) return "";
-  const lines: string[] = [];
-  if (habit.nuke) lines.push(tr("可能带核弹：{0}（近 {1} 场战报里 {2} 场带了）", habit.nuke.planes.join(" / "), habit.nuke.totalGames, habit.nuke.seenGames));
-  if (habit.planes.length) lines.push(tr("常带的固定翼（近 {0} 场 1.3 战报里出现的场数）：{1}", habit.games, habit.planes.map(p => tr("{0} {1} 场", p.name, p.seenGames)).join("，")));
-  return lines.join("\n");
-}
 
 // 开局敌方核弹预警：部署期全程加开战后的头一分钟红字闪烁，提醒谁可能带了核弹。
 // 情报是开局后才读到的（对手的战报还在补取）：从读到起也闪 25 秒，免得错过。
@@ -681,49 +684,41 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="team-count num">{{ tr("{0} 人", item.count) }}</span>
           </div>
           <div v-else class="row-body player">
-            <span class="stats">
-              <Transition name="sweep" appear appear-active-class="sweep-enter-active sweep-appear">
-                <span v-if="item.player && statsReady(item.player)" class="stats-in">
-                  <AnimatedNumber class="elo" :value="beforeRating(item.player)" :enabled="appearance.animations" />
-                  <AnimatedNumber v-if="deltaFor(item.player.id) != null" class="rating-delta" :class="{ gain: deltaFor(item.player.id)! > 0, loss: deltaFor(item.player.id)! < 0 }" :value="deltaFor(item.player.id)" signed :enabled="appearance.animations" />
-                  <span v-else class="lv num">{{ item.player.displayLevel != null ? `Lv${item.player.displayLevel}` : "" }}</span>
-                  <span class="wr num">{{ percent(item.player.profile?.ranked?.winRate) }}</span>
-                  <span class="met num">{{ overlayEncounters(item.player.encounters.total) }}</span>
-                </span>
-              </Transition>
-            </span>
-            <span class="name">
-              <span class="name-line">
-                <template v-if="item.player">
-                  <PlayerNameHover :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
-                    :card-preference="preferencePlace === 'hover' ? preferences[item.player.id] : undefined"
-                    :card-rating="playerDisplay.overlay === 'compact' ? playerRatings[item.player.id] : undefined" v-slot="{ bind }">
-                    <a v-bind="bind" class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" title="" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
-                  </PlayerNameHover>
+            <div class="identity" :class="{ pending: !item.player }">
+              <template v-if="item.player">
+                <PlayerNameHover :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
+                  :air-hint="airHabits[item.player.id]?.detail"
+                  :card-preference="preferencePlace === 'hover' ? preferences[item.player.id] : undefined"
+                  :card-rating="playerDisplay.overlay === 'compact' ? playerRatings[item.player.id] : undefined" v-slot="{ bind }">
+                  <a v-bind="bind" class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" title="" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
+                </PlayerNameHover>
+                <span class="marks">
+                  <span v-if="item.player.fetch.state !== 'idle'" class="fetch" :class="item.player.fetch.state" :title="fetchText(item.player.fetch)">{{ item.player.fetch.state === "failed" ? "!" : "…" }}</span>
+                  <span v-if="airHabits[item.player.id]?.nuke" class="habit-nuke" :title="airHabits[item.player.id].detail" :aria-label="airHabits[item.player.id].detail">☢</span>
                   <UnitPreferenceBadge v-if="preferencePlace === 'row'" :preference="preferences[item.player.id]" />
                   <PlayerBadges page="overlay" :row="item.player" />
                   <PlayerRatingBadge compact :grade-only="playerDisplay.overlay === 'compact'" :rating="playerRatings[item.player.id]" />
-                </template>
-                <template v-else>
-                  <span class="nickname">{{ item.name }}</span>
-                  <small v-if="item.pending" class="pending-status">{{ pendingLabels[item.pending] }}</small>
-                </template>
-              </span>
-              <template v-if="item.player">
-                <span v-if="item.player.note" class="note" :title="item.player.note">{{ item.player.note }}</span>
-                <span v-if="airHabits[item.player.id]" class="air-habit" :title="habitTitle(item.player.id)">
-                  <span v-if="airHabits[item.player.id].nuke" class="habit-nuke">{{ tr("☢ 可能带核 {0}", airHabits[item.player.id].nuke!.planes.map(shortPlane).join("/")) }}<small class="num">{{ airHabits[item.player.id].nuke!.seenGames }}/{{ airHabits[item.player.id].nuke!.totalGames }}</small></span>
-                  <span v-if="airHabits[item.player.id].planes.length" class="habit-planes"><span class="habit-k">{{ tr("常带") }}</span><template v-for="plane in airHabits[item.player.id].planes" :key="plane.name"><span class="habit-plane">{{ shortPlane(plane.name) }}<small class="num">{{ plane.seenGames }}/{{ airHabits[item.player.id].games }}</small></span></template></span>
+                </span>
+                <span v-if="item.player.note || airHabits[item.player.id]" class="row-detail">
+                  <span v-if="item.player.note" class="note" :title="item.player.note">{{ item.player.note }}</span>
+                  <span v-if="airHabits[item.player.id]" :title="airHabits[item.player.id].detail">{{ airHabits[item.player.id].summary }}</span>
                 </span>
               </template>
-            </span>
-            <span
-              v-if="item.player && item.player.fetch.state !== 'idle'"
-              class="fetch"
-              :class="item.player.fetch.state"
-              :title="fetchText(item.player.fetch)"
-            >
-              {{ item.player.fetch.state === "failed" ? "!" : "…" }}
+              <template v-else>
+                <span class="nickname" :title="item.name">{{ item.name }}</span>
+                <small v-if="item.pending" class="pending-status">{{ pendingLabels[item.pending] }}</small>
+              </template>
+            </div>
+            <span v-if="item.player" class="stats">
+              <Transition name="sweep" appear appear-active-class="sweep-enter-active sweep-appear">
+                <span v-if="statsReady(item.player)" class="stats-in">
+                  <span class="met num">{{ overlayEncounters(item.player.encounters.total) }}</span>
+                  <AnimatedNumber v-if="deltaFor(item.player.id) != null" class="rating-delta" :class="{ gain: deltaFor(item.player.id)! > 0, loss: deltaFor(item.player.id)! < 0 }" :value="deltaFor(item.player.id)" signed :enabled="appearance.animations" />
+                  <span v-else class="lv num">{{ item.player.displayLevel != null ? `Lv${item.player.displayLevel}` : "" }}</span>
+                  <span class="wr num">{{ percent(item.player.profile?.ranked?.winRate) }}</span>
+                  <AnimatedNumber class="elo" :value="beforeRating(item.player)" :enabled="appearance.animations" />
+                </span>
+              </Transition>
             </span>
           </div>
         </div></li>
@@ -738,7 +733,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
           </span>
           <span v-if="meter.known" class="odds num">
             <span :class="meter.left.tone"><AnimatedNumber :key="`l${oddsShown}`" :value="meter.share * 100" :enabled="appearance.animations" />%</span>
-            <span class="odds-label">{{ tr("胜率") }}</span>
+            <span class="odds-label">{{ compactLabel("胜率") }}</span>
             <span :class="meter.right.tone"><AnimatedNumber :key="`r${oddsShown}`" :value="100 - Math.round(meter.share * 100)" :enabled="appearance.animations" />%</span>
           </span>
           <span v-else class="odds odds-label">{{ tr("等待资料") }}</span>
@@ -851,6 +846,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
   line-height: 1.35;
   position: relative;
 }
+.panel:not(.hud-cover) { container: overlay-panel / inline-size; }
 /* 顶部原版 HUD 覆盖模式：自动 100% 不透明以完整遮盖原版计分栏，仅顶部保留克制的敌我色细边 */
 .panel.hud-cover {
   --bax-tools-space: 58px;
@@ -1232,11 +1228,10 @@ header {
 
 .row-body.player {
   display: grid;
-  grid-template-columns: 40px 38px 34px 38px minmax(0, 1fr) 12px;
-  /* 名字下面可能还有备注、核弹和常带机型几行：数字跟名字那一行对齐，不跟整行的中线对齐 */
-  align-items: first baseline;
-  gap: 4px;
-  padding: 1px 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 4px;
+  padding: 2px 4px;
   border-radius: var(--bax-radius-xs);
 }
 
@@ -1246,16 +1241,17 @@ header {
 }
 .panel.unlocked .row.player:hover .row-body, .panel.unlocked .row.player:focus-within .row-body { background: var(--bax-row-hover); }
 
-/* 数据条占前四列，沿用行的列宽；资料到达前留空，行高由昵称决定，所以扫出时行不跳动。 */
-.stats, .stats-in { display: grid; grid-template-columns: subgrid; align-items: baseline; min-width: 0; }
-.stats { grid-column: 1 / span 4; }
+/* 固定右侧三个数值的位置，相遇次数只占实际文字的宽度。 */
 .stats-in {
-  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto 4ch 3.5ch 4.5ch;
+  align-items: baseline;
+  column-gap: 4px;
   position: relative;
   /* 三倍宽的遮罩，中间一段由实到虚。位置从 100% 移到 0 就是一道向右推进的软边。 */
   mask: linear-gradient(90deg, #000 33.4%, transparent 66.6%) 0 0 / 300% 100% no-repeat;
 }
-.pending-status { margin-left: 5px; color: var(--bax-muted); font-size: 11px; white-space: nowrap; }
+.pending-status { flex: none; color: var(--bax-muted); font-size: 11px; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- 名单动效 */
 
@@ -1325,39 +1321,43 @@ header {
 }
 
 .met {
-  margin-inline: 1px;
+  text-align: right;
   white-space: nowrap;
   font-size: 11px;
   color: var(--bax-accent-text);
 }
 
-.name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.identity, .marks {
+  display: flex;
+  align-items: center;
+  gap: 3px;
 }
-
-/* 标签多时换到下一行，不把昵称挤成两三个字；昵称本身太长才省略 */
-.name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 2px; }
-.nickname, .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nickname { flex: 0 1 auto; max-width: 100%; }
-.note {
-  display: block;
-  color: var(--bax-warn);
-  font-size: 11px;
+.identity { min-width: 0; white-space: nowrap; }
+.identity.pending { grid-column: 1 / -1; }
+.nickname, .row-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.marks {
+  /* 极端情况下只让徽标折行，为辨认昵称始终留出空间。 */
+  flex: none;
+  max-width: calc(100% - 4ch);
+  flex-wrap: wrap;
+  gap: 2px;
 }
+.marks:empty { display: none; }
+.marks :deep(.unit-preference:not(:lang(en))) { width: auto; min-width: 1.45em; padding-inline: 1px; }
+.row-detail { flex: 1 1 0; max-width: 45%; font-size: 11px; color: var(--bax-muted); }
+.row-detail > span + span { margin-left: 4px; }
+.note { color: var(--bax-warn); }
+.habit-nuke { color: var(--bax-danger); font-weight: 700; }
+.identity a { color: inherit; text-decoration: underline; text-decoration-color: var(--bax-faint); text-underline-offset: 3px; }
+.identity a:hover { color: var(--bax-accent-text); text-decoration-color: currentColor; }
+.identity a:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 1px; border-radius: min(2px, var(--bax-radius-xs)); }
 
-/* 对手的空军习惯：名字下面的一小行 */
-.air-habit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 10px; line-height: 1.3; color: var(--bax-muted); }
-.air-habit small { margin-left: 2px; font-size: 9px; color: var(--bax-faint); }
-.habit-nuke { color: #ff2626; font-weight: 700; }
-.habit-nuke small { color: inherit; opacity: .8; }
-.habit-planes { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
-.habit-k { color: var(--bax-faint); }
-
-.name a { color: inherit; text-decoration: underline; text-decoration-color: var(--bax-faint); text-underline-offset: 3px; }
-.name a:hover { color: var(--bax-accent-text); text-decoration-color: currentColor; }
-.name a:focus-visible { outline: 2px solid var(--bax-accent); outline-offset: 2px; border-radius: min(2px, var(--bax-radius-xs)); }
+@container overlay-panel (max-width: 300px) {
+  header { gap: 4px; }
+  .tools { gap: 0; }
+  .row-body.player { column-gap: 3px; padding-inline: 2px; }
+  .stats-in { grid-template-columns: auto 3.8ch 3.3ch 4.3ch; column-gap: 3px; }
+}
 
 .fetch {
   color: var(--bax-faint);
@@ -1379,4 +1379,7 @@ header {
   font-size: 11px;
   color: var(--bax-bad);
 }
+header:lang(en) { gap: 4px; }
+header:lang(en) .tools { gap: 0; }
+.floating-alert:lang(en), .ready-note:lang(en) { max-width: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere; }
 </style>

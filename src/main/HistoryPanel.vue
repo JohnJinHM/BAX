@@ -75,7 +75,7 @@ function date(at: number): string {
   return new Date(at).toLocaleString(locale.value, { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-// 列表行右侧的状态只放四个字以内，保持每行等高；需要更完整的说明时放进 title
+// 列表中使用简短状态；完整说明放进 title。
 function hasReplay(row: HistoryRow): boolean {
   return row.report.state !== "cancelled" && replayIds.value.has(row.matchId);
 }
@@ -121,16 +121,23 @@ function reportTitle(row: HistoryRow): string | undefined {
               <MatchTag v-else-if="row.report.state === 'cancelled'" kind="cancelled" />
               <MatchTag v-else-if="row.won != null" :kind="row.won ? 'win' : 'loss'" />
               <MatchTag v-if="row.isDraw && row.report.state === 'ready'" kind="draw" />
-              <span class="map">{{ row.map ?? tr("地图未知") }}</span>
+              <span class="map" :title="row.map ?? undefined">{{ row.map ?? tr("地图未知") }}</span>
               <span class="when num">{{ date(row.at) }}</span>
             </span>
             <span class="row-sub hint">
               <span class="num">ID {{ row.matchId }}</span>
               <span v-if="row.durationMs != null" class="num">{{ mmss(row.durationMs) }}</span>
-              <span>{{ tr("{0} 人", row.players) }}</span>
+              <span class="players" :title="tr('{0} 人', row.players)">
+                <span class="players-full">{{ tr("{0} 人", row.players) }}</span>
+                <span class="players-compact" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <circle cx="8" cy="4.6" r="2.4" /><path d="M3 13.5v-1a5 5 0 0 1 10 0v1" />
+                  </svg>{{ row.players }}
+                </span>
+              </span>
               <span v-replay-status="row.report.state === 'cancelled' ? null : row.matchId"
                 class="state" :class="hasReplay(row) ? 'ready' : row.report.state"
-                :title="reportTitle(row)">{{ reportText(row) }}</span>
+                :title="reportTitle(row) ?? reportText(row)">{{ reportText(row) }}</span>
             </span>
           </button>
         </li>
@@ -156,7 +163,7 @@ function reportTitle(row: HistoryRow): string | undefined {
   align-items: start;
 }
 
-.list { position: sticky; top: 0; max-height: calc(100vh - 40px * var(--bax-density)); overflow-y: auto; }
+.list { container: history-list / inline-size; position: sticky; top: 0; max-height: calc(100vh - 40px * var(--bax-density)); overflow-y: auto; }
 
 .history-search { display: grid; gap: 6px; }
 .history-search input { width: 100%; }
@@ -173,14 +180,16 @@ ul {
 }
 
 .match-entry {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: calc(2px * var(--bax-density));
   width: 100%;
   text-align: left;
   color: inherit;
   font: inherit;
   background: transparent;
   border: 0;
-  padding: calc(6px * var(--bax-density)) 8px;
+  padding: calc(5px * var(--bax-density)) .45em;
   border-radius: var(--bax-radius-sm);
   cursor: pointer;
 }
@@ -199,7 +208,7 @@ ul {
   outline-offset: -2px;
 }
 
-/* 每行固定一行高：地图名过长时只省略地图名，日期、标签与状态不换行 */
+/* 每张卡片两行，字号和密度决定行高；回放状态异步更新也不挤出第三行。 */
 .row-top {
   display: flex;
   align-items: center;
@@ -224,16 +233,29 @@ ul {
 
 .row-sub {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: .5em;
   white-space: nowrap;
 }
 
-.row-sub > span {
+.row-sub > :not(.state) {
   flex-shrink: 0;
 }
 
 .state {
-  margin-left: auto;
+  margin-inline-start: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.players-compact { display: none; }
+/* 窄栏把人数单位压成图标；辅助技术仍读出完整的本地化人数。 */
+@container history-list (max-width: 19em) {
+  .players { position: relative; }
+  .players-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .players-compact { display: inline-flex; align-items: center; gap: .2em; vertical-align: top; }
+  .players-compact svg { width: 1em; height: 1em; }
 }
 
 .state.ready {
@@ -255,11 +277,14 @@ ul {
 
 @media (max-width: 1180px) {
   .layout { grid-template-columns: calc(240px * var(--bax-font-scale)) minmax(380px, 1fr); }
+  .layout:where(:lang(en)) { grid-template-columns: calc(274px * var(--bax-font-scale)) minmax(0, 1fr); }
   .list { padding: calc(10px * var(--bax-density)); }
 }
 
-@media (max-width: 900px) {
+/* Available panel width, including the user’s font scale, governs split view. */
+@container workspace (max-width: 49em) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .list { position: static; max-height: min(210px, 32vh); overflow: auto; }
 }
+
 </style>

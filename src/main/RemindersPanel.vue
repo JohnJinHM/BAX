@@ -205,9 +205,8 @@ td {
   width: calc(80px * var(--bax-font-scale));
 }
 
-.label {
-  width: calc(220px * var(--bax-font-scale));
-}
+td:has(.label) { width: min(16em, 35%); }
+.label { width: 100%; min-width: 8ch; }
 
 select {
   padding: 5px 8px;
@@ -219,4 +218,5 @@ select {
 .actions {
   margin-top: 4px;
 }
+.actions button { white-space: nowrap; }
 </style>

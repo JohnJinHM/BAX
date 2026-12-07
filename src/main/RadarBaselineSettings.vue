@@ -147,7 +147,7 @@ async function persist(reset: boolean) {
         <div class="actions">
           <button class="primary" type="submit" :disabled="busy || !changed || !!invalidAxes.length">{{ tr("保存基准") }}</button>
           <button type="button" :disabled="busy || !canReset" @click="persist(true)">{{ tr("全部恢复默认") }}</button>
-          <span v-if="invalidAxes.length" role="status" class="error">{{ tr("请检查{0}。", invalidAxes.map(a=>a.label).join('、')) }}</span>
+          <span v-if="invalidAxes.length" role="status" class="error">{{ tr("请检查{0}。", invalidAxes.map(a=>a.label).join(tr("、"))) }}</span>
           <span v-else role="status" :class="failed ? 'error' : 'hint'">{{ message || (changed ? tr("有未保存的更改") : '') }}</span>
         </div>
       </form>

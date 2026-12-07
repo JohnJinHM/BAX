@@ -1,7 +1,7 @@
 {
   "已显示 {0} 人{1}": "Showing {0} player{1}",
   "{0} 人": "{0} player",
-  "正在查询 {0} 人": "Looking up {0} player",
+  "正在查询 {0} 人": "Fetching {0} profile",
   "{0} 次": "{0} time",
   "{0} 场": "{0} match",
   "已显示 {0} 人": "Showing {0} player",
@@ -23,5 +23,6 @@
   "多人对战 · {0} 场": "Multiplayer · {0} match",
   "{0} 场比赛摘要": "{0} match summary",
   "{0} 场完整战报": "{0} full report",
-  "其中 {0} 个单位曾由队友接管。": "A teammate took control of {0} unit during the match."
+  "其中 {0} 个单位曾由队友接管。": "A teammate took control of {0} unit during the match.",
+  "{0} 场在等战报": "{0} report pending"
 }

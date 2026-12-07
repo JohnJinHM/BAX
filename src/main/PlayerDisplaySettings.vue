@@ -127,7 +127,7 @@ const exampleCard = computed(() => {
         <PlayerDisplayOverrides page="overlay" :settings="form" @change="setOverride('overlay', $event)" />
       </div>
       <details class="page-exceptions">
-        <summary><strong>{{ tr("页面例外") }}</strong><small>{{ exceptions.length ? exceptions.map(id => displayPages[id]).join("、") : tr("其余页面均跟随全局") }}</small></summary>
+        <summary><strong>{{ tr("页面例外") }}</strong><small>{{ exceptions.length ? exceptions.map(id => displayPages[id]).join(tr("、")) : tr("其余页面均跟随全局") }}</small></summary>
         <div class="page-picker" role="group" :aria-label="tr('选择例外页面')">
           <button v-for="id in otherPages" :key="id" type="button" :aria-pressed="page === id" @click="page = id">{{ displayPages[id] }}</button>
         </div>
@@ -177,4 +177,5 @@ h4 { margin:0; }
   .display-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
   .overlay-settings { border-inline-start:0; border-top:1px solid var(--bax-border); padding:12px 0 0; }
 }
+.sample-badge:lang(en) { width: auto; min-width: 1.45em; padding-inline: .22em; white-space: nowrap; }
 </style>

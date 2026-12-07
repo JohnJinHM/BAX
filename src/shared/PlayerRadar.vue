@@ -30,6 +30,7 @@ function displayValue(i:number, compact = false) {
   const value = props.values[i];
   if (!props.games || value == null) return "–";
   const { key, unit } = axes.value[i];
+  if (compact && locale.value === "en" && (key === "kills" || key === "objectives")) return format(value);
   if (compact && key === "efficiency") return format(value)+tr("/分钟");
   return format(value)+(unit === "%" ? "" : " ")+unit;
 }
@@ -57,13 +58,13 @@ const tips = computed(() => [
   <section class="radar" :class="{compact, passive}" :aria-label="title">
     <header v-if="!compact"><h4>{{ title }}</h4><small>{{ tr("多人对战 · {0} 场", games) }}</small></header>
     <HoverTip v-slot="{ trigger }" :items="tips">
-    <svg :viewBox="compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + tr('，实线为玩家场均，虚线为参考基准')">
+    <svg :viewBox="locale === 'en' ? '-12 0 324 218' : compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + tr('，实线为玩家场均，虚线为参考基准')">
       <polygon v-for="fraction in [0.5,1]" :key="fraction" :points="grid(68*fraction)" class="grid" />
       <line v-for="(axis,i) in axes" :key="axis.label" x1="150" y1="106" :x2="position(i,68).x" :y2="position(i,68).y" class="grid" />
       <polygon :points="benchmark" class="benchmark" />
       <polygon v-if="games && complete" :points="shape" class="data" />
       <polyline v-else-if="games" :points="shape" class="data partial" />
-      <g v-for="(axis,i) in axes" :key="axis.label" class="axis-tip" role="img" :aria-label="tips[i].title+'，'+tips[i].detail" v-bind="passive ? {} : trigger(axis.key)">
+      <g v-for="(axis,i) in axes" :key="axis.label" class="axis-tip" role="img" :aria-label="tips[i].title+tr('，')+tips[i].detail" v-bind="passive ? {} : trigger(axis.key)">
         <circle v-if="points[i]" :cx="points[i]!.x" :cy="points[i]!.y" r="2.5" />
         <text :class="{ 'efficiency-label': axis.key === 'efficiency' }" :x="position(i,84).x" :y="position(i,85).y-2" :text-anchor="Math.abs(position(i,1).x-150)<0.1 ? 'middle' : position(i,1).x>150 ? 'start' : 'end'">
           {{ axis.label }}<tspan :x="position(i,84).x" dy="14">{{ displayValue(i, true) }}</tspan>
@@ -91,4 +92,7 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
 .compact svg {max-height:min(205px, calc(var(--tip-room, 400px) - 120px));}
 .compact .legend {display:flex;justify-content:center;}
 .passive .axis-tip,.passive .legend span {cursor:inherit;}
+.radar:lang(en) header { display: grid; gap: 1px; }
+.radar:lang(en) header small { white-space: nowrap; }
+.radar:lang(en) .legend { flex-wrap: wrap; }
 </style>

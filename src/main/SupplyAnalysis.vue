@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { locale, tr } from "../i18n/vue";
+import { unitName } from "./unit-labels";
 import { computed, ref } from "vue";
 import type { SupplyPlayer } from "../shared/bindings/SupplyPlayer";
 import type { UnitClass } from "../shared/bindings/UnitClass";
@@ -18,7 +19,8 @@ const selectedClass = ref<UnitClass>();
 const ownerId = ref<string>();
 const unitKey = ref<string>();
 const sides = computed(() => props.teams.map(team => {
-  const players = props.players.filter(p => p.team === team);
+  const players = props.players.filter(p => p.team === team)
+    .map(p => ({ ...p, models: p.models.map(m => ({ ...m, name: unitName(m.name) })) }));
   return {team, players, label:props.teamLabel(team), color:props.teamColor(team), total:players.reduce((n,p) => n+p.consumed,0)};
 }));
 const percentage = (v: number, total: number) => total ? (v / total * 100).toLocaleString(locale.value, {maximumFractionDigits:1}) + "%" : "0%";

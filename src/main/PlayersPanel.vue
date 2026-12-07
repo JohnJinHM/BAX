@@ -146,10 +146,12 @@ function title(hit: PlayerHit): string {
             @click="openPlayer(hit.id)"
           >
             <div class="row-top">
-              <span class="name" :title="title(hit)">{{ title(hit) }}</span>
-              <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
-              <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
-              <PlayerRatingBadge :rating="sidebarRatings[hit.id]" />
+              <span class="player-labels">
+                <span class="name" :title="title(hit)">{{ title(hit) }}</span>
+                <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
+                <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
+                <PlayerRatingBadge :rating="sidebarRatings[hit.id]" />
+              </span>
               <span class="elo num">{{ rating(hit.rating) }}</span>
             </div>
             <div class="row-sub hint">
@@ -240,11 +242,12 @@ li.active {
 }
 
 .row-top {
-  display: flex;
-  white-space: nowrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
   gap: 4px;
 }
+.player-labels { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; min-width: 0; }
 
 .name {
   min-width: 0;
@@ -271,7 +274,8 @@ li.active {
   gap: 0 8px;
 }
 
-@media (max-width: 900px) {
+/* Available panel width, including the user’s font scale, governs split view. */
+@container workspace (max-width: 49em) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .list { position: static; max-height: min(210px, 32vh); overflow: auto; }
 }

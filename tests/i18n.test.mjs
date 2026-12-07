@@ -3,11 +3,28 @@ import assert from 'node:assert/strict';
 import { loadTs } from './load-ts.mjs';
 
 const { resolveLocale, setLocale, t } = loadTs('../src/i18n/index.ts');
-const { tr, specializationName } = loadTs('../src/i18n/vue.ts');
+const { tr, compactLabel, specializationName } = loadTs('../src/i18n/vue.ts');
+const { loadoutCaption, unitName } = loadTs('../src/main/unit-labels.ts');
+const { preferenceAxes } = loadTs('../src/shared/player-analysis.ts');
 const { badgeSymbol, placement } = loadTs('../src/shared/player-display.ts');
 const { computed } = loadTs('vue');
 
 afterEach(() => setLocale('zh-CN'));
+
+test('archived unit loadouts and unnamed models follow the active language', () => {
+  const catalog = loadTs('../crates/bax-engine/src/unit-variants.json');
+  const caption = catalog.options.find(option => option.id === 347).config;
+  const reading = computed(() => [loadoutCaption(caption), unitName('单位 #900010')]);
+  assert.deepEqual(reading.value, [caption, '单位 #900010']);
+  setLocale('en');
+  assert.deepEqual(reading.value, ['Outer pylons · 8x Hellfire-L F&F missiles', 'Unit #900010']);
+  for (const {config} of catalog.options) assert.doesNotMatch(loadoutCaption(config), /\p{Script=Han}/u, config);
+  assert.equal(loadoutCaption('Custom · Mk IV'), 'Custom · Mk IV');
+  assert.equal(unitName('AH-64D Longbow'), 'AH-64D Longbow');
+  setLocale('zh-CN');
+  for (const {config} of catalog.options) assert.equal(loadoutCaption(config), config);
+  assert.deepEqual(reading.value, [caption, '单位 #900010']);
+});
 
 test('shared links, saved choices and the first supported system language take precedence in order', () => {
   assert.equal(resolveLocale('zh-CN', 'en', ['en-GB']), 'zh-CN');
@@ -41,4 +58,16 @@ test('English messages retain the same arguments as the source language', () => 
     assert.deepEqual(slots(message), slots(source), source);
   }
   for (const source of Object.keys(singular)) assert.ok(Object.hasOwn(plural, source), source);
+});
+
+test('compact HUD captions and radar badges follow a language switch without changing the full labels', () => {
+  const jet = preferenceAxes.find(axis => axis.key === 'jet');
+  const reading = computed(() => [compactLabel('胜率'), tr('胜率'), jet.label, jet.symbol]);
+  assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空']);
+  setLocale('en');
+  assert.deepEqual(reading.value, ['Odds', 'Win rate', 'Fixed-wing', 'Air']);
+  assert.equal(tr('{0} 场在等战报', 1), '1 report pending');
+  assert.equal(tr('{0} 场在等战报', 4), '4 reports pending');
+  setLocale('zh-CN');
+  assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空']);
 });

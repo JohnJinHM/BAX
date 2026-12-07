@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from "../i18n/vue";
+import { locale, tr } from "../i18n/vue";
 import PendingNames from "../shared/PendingNames.vue";
 import { rosterGroups, type RosterRow } from "../shared/roster";
 import { computed, reactive, ref, watch } from "vue";
@@ -144,7 +144,7 @@ async function refresh() {
               <td class="num">{{ p.displayLevel ?? '–' }}</td>
               <td class="num">{{ percent(p.profile?.ranked?.winRate) }}</td>
               <td class="num">
-                {{ tr("{0} 次", p.encounters.total) }}
+                {{ locale === "en" ? p.encounters.total : tr("{0} 次", p.encounters.total) }}
                 <div v-if="p.encounters.total" class="hint">{{ tr("友 {0} / 敌 {1}", p.encounters.asTeammate, p.encounters.asOpponent) }}</div>
               </td>
               <td>
@@ -287,4 +287,8 @@ tr.self > td:first-child {
   font-weight: 600;
 }
 
+.c-action:lang(en) { width: 7.25em; }
+.c-rate:lang(en) { width: 5.75em; }
+thead:lang(en) th, .stats-toggle:lang(en) { overflow-wrap: normal; }
+.stats-toggle { white-space: nowrap; }
 </style>

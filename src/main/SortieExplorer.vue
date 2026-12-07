@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { tr } from "../i18n/vue";
+import { loadoutCaption, unitName } from "./unit-labels";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import type { MatchAnalysis } from "../shared/bindings/MatchAnalysis";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
@@ -41,7 +42,7 @@ const selectedPlayers = ref<(string | number)[]>([]);
 const selectedKinds = ref<(string | number)[]>(Object.keys(unitClassNames));
 const playerOptions = computed(() => props.players.filter(p => !team.value || p.team === team.value)
   .map(p => ({ value: p.id, label: playerName(p.id), color:props.playerColor(p.id), group: p.team ? props.teamLabel(p.team) : tr("队伍未知") })));
-const kindOptions = Object.entries(unitClassNames).map(([value, label]) => ({ value, label }));
+const kindOptions = computed(() => Object.entries(unitClassNames).map(([value, label]) => ({ value, label })));
 const query = ref("");
 const includeRefunded = ref(true);
 const showZero = ref(false);
@@ -89,7 +90,7 @@ function unitEnd(s: Pick<Entry, "refunded" | "refundSecs" | "deathSecs" | "spawn
   if (s.refunded) return s.refundSecs;
   return Math.max(s.spawnSecs, s.deathSecs ?? recordEnd.value);
 }
-const entries = computed(() => props.analysis.sorties.map((s, key) => ({ ...s, key, endsAt: unitEnd(s) })));
+const entries = computed(() => props.analysis.sorties.map((s, key) => ({ ...s, unitName: unitName(s.unitName), key, endsAt: unitEnd(s) })));
 const owners = computed(() => new Map(props.players.map((p) => [p.id, p])));
 const playerName = (id: number) => owners.value.get(id)?.name ?? `ID ${id}`;
 const time = (seconds: number) => mmss(seconds * 1000);
@@ -248,16 +249,12 @@ function endLabel(s: Entry) {
   return props.analysis.durationSecs != null ? tr("比赛结束") : tr("记录结束");
 }
 
-function displayName(s: Entry) {
-  return s.unitName === `单位 #${s.unitId}` ? tr("未知单位") : s.unitName;
-}
-
 function title(units: Entry[]) {
   return units.map(s => {
     const points = tr("{0}分", s.cost);
     const at = unitEnd(s);
     const range = at == null ? tr("{0} 出兵 · 回收时间未知", time(s.spawnSecs)) : `${time(s.spawnSecs)}–${time(at)} ${endLabel(s)}`;
-    return `${displayName(s)} · ${range} · ${points}`;
+    return `${s.unitName} · ${range} · ${points}`;
   }).join("\n");
 }
 function selectFromTimeBar(units: Entry[], event: MouseEvent) {
@@ -291,7 +288,9 @@ watch(recordEnd, limit => {
 });
 watch(() => mode.value === "scatter" ? [0, fullEnd.value] : mode.value === "field" ? [sliceAt.value, sliceAt.value] : [start.value, end.value],
   ([from, to]) => emit("range", from, to), { immediate: true });
-watch([filtered, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; }, { flush: "sync" });
+// Localizing the same entries must not dismiss an open unit detail.
+watch([() => props.analysis.sorties, team, () => [...selectedPlayers.value], () => [...selectedKinds.value],
+  query, includeRefunded, mode, scopeStart, scopeEnd], () => { closeSelection(); selected.value = []; }, { flush: "sync" });
 watch(mode, async next => {
   if (next === "field" && manualSlice.value != null) {
     manualSlice.value = Math.min(recordEnd.value, end.value, Math.max(start.value, manualSlice.value));
@@ -310,7 +309,7 @@ watch(mode, async next => {
     <div ref="controls" class="explorer-controls">
     <div class="heading"><h3>{{ tr("单位分析") }}</h3><span v-if="mode === 'scatter'" class="muted">{{ tr("全场 · {0} 次出兵", count(scatter.eligible)) }}</span><span v-else-if="mode !== 'field'" class="muted">{{ tr("{0} 次 · {1}–{2}", count(scoped.length), time(scopeStart), time(scopeEnd)) }}</span></div>
     <div class="modes" role="group" :aria-label="tr('分析视图')">
-      <button v-for="item in ([['scatter', '价值与摧毁'], ['field', '在场单位'], ['life', '存续时间'], ['players', '出兵批次'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ item[1] }}</button>
+      <button v-for="item in ([['scatter', '价值与摧毁'], ['field', '在场单位'], ['life', '存续时间'], ['players', '出兵批次'], ['tree', '出兵分布']] as const)" :key="item[0]" :aria-pressed="mode === item[0]" @click="mode = item[0]">{{ tr(item[1]) }}</button>
     </div>
     <div class="filters">
       <label>{{ tr("队伍") }}<select v-model="team" class="dropdown-trigger"><option value="">{{ tr("双方队伍") }}</option><option v-for="t in teams" :key="t" :value="t">{{ teamLabel(t) }}</option></select></label>
@@ -408,9 +407,9 @@ watch(mode, async next => {
         <div v-else class="detail-list">
           <article v-for="s in detail" :key="s.key">
             <div class="unit-title">
-              <UnitIcon unit-only :id="s.unitId" :thumbnail="s.thumbnail" :name="displayName(s)" :kind="s.class" />
-              <button class="text-button" @click="query = s.unitName">{{ displayName(s) }}</button>
-              <span v-for="(option, index) in s.configuration" :key="index" class="config-option">{{ option }}</span>
+              <UnitIcon unit-only :id="s.unitId" :thumbnail="s.thumbnail" :name="s.unitName" :kind="s.class" />
+              <button class="text-button" @click="query = s.unitName">{{ s.unitName }}</button>
+              <span v-for="(option, index) in s.configuration" :key="index" class="config-option">{{ loadoutCaption(option) }}</span>
               <span class="muted">{{ unitClassNames[s.class] }}</span>
               <ReturnBadge v-if="s.refunded" />
             </div>
@@ -483,7 +482,7 @@ select, input[type="search"] { min-height: 32px; padding: 4px 8px; border: 1px s
 .gridline:last-of-type { transform: translateX(-1px); }
 .mark { position: absolute; display: flex; align-items: center; justify-content: flex-start; gap: 3px; height: 30px; padding: 0 4px; border-radius: var(--bax-radius-xs); border-color: var(--bax-faint); overflow: hidden; font-size: 11px; /* 固定尺寸框，字号不缩放 */ }
 .mark > * { pointer-events: none; }
-.config-option { padding: 1px 6px; border-radius: var(--bax-radius-xs); background: var(--bax-surface-2); color: var(--bax-soft); font-size: calc(12px * var(--bax-font-scale)); }
+.config-option { max-inline-size: 100%; overflow-wrap: anywhere; padding: 2px 6px; border-radius: var(--bax-radius-xs); background: var(--bax-surface-2); color: var(--bax-soft); font-size: calc(12px * var(--bax-font-scale)); line-height: 1.4; }
 .sortie-times { font-variant-numeric: tabular-nums; }
 .mark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.mark b { margin-left: auto; flex-shrink: 0; }
 .mark.batch { color: var(--bax-glyph); }.mark.life { border-bottom: 2px solid var(--team-color); }.mark.selected { outline: 2px solid var(--bax-accent); outline-offset: 1px; }

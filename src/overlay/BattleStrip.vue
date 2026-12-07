@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from "../i18n/vue";
+import { compactLabel, tr } from "../i18n/vue";
 // 对局进行中的战况面板。
 // `compact` 模式按 622×115 逻辑像素（2560×1600@150% DPI 下完整覆盖 932×172 原版顶部计分栏）设计：
 // - 严格居中对称三栏：中央锚定大号阶段倒计时 + 双方总星数 + 击杀差，左右镜像呈现占点分段进度条与击杀值；
@@ -73,7 +73,7 @@ function phaseSegFill(idx: number): number {
           <div class="metric-block" :data-tauri-drag-region="drag" :title="tr('己方占点分（每 200 分一颗星，共三段）与下次星数变化时间')">
             <div class="metric-head">
               <span class="m-left">
-                <span class="m-label">{{ tr("占点") }}</span>
+                <span class="m-label">{{ compactLabel("占点") }}</span>
                 <span
                   v-if="ownNote"
                   class="eta-pill num"
@@ -136,7 +136,7 @@ function phaseSegFill(idx: number): number {
                   class="eta-pill num"
                   :class="{ bad: conquestDelta(status.enemy) > 0, good: conquestDelta(status.enemy) < 0 }"
                 >{{ enemyNote }}</span>
-                <span class="m-label">{{ tr("占点") }}</span>
+                <span class="m-label">{{ compactLabel("占点") }}</span>
               </span>
             </div>
             <div class="seg-bar rtl">
@@ -180,22 +180,26 @@ function phaseSegFill(idx: number): number {
       </div>
       <div class="battle-row" :title="tr('本阶段双方击杀值之差。每领先 1000 得一颗击杀星。')">
         <span class="label">{{ tr("击杀差") }}</span>
-        <AnimatedNumber class="lead" :class="{ gain: status.killLead > 0, loss: status.killLead < 0 }" :value="status.killLead" signed :enabled="animations" />
-        <span class="stars"><span class="mine">{{ stars(status.own.killStars) }}</span><span class="enemy">{{ stars(status.enemy.killStars) }}</span></span>
-        <span v-if="kNote" class="note num">{{ kNote }}</span>
+        <span class="battle-values">
+          <AnimatedNumber class="lead" :class="{ gain: status.killLead > 0, loss: status.killLead < 0 }" :value="status.killLead" signed :enabled="animations" />
+          <span class="stars"><span class="mine">{{ stars(status.own.killStars) }}</span><span class="enemy">{{ stars(status.enemy.killStars) }}</span></span>
+          <span v-if="kNote" class="note num">{{ kNote }}</span>
+        </span>
       </div>
       <div class="battle-row" :title="tr('双方占点分与占领的点数。占点分每 200 一颗星，阶段结束时结算。')">
-        <span class="label">{{ tr("占点") }}</span>
-        <span class="side mine">
-          <AnimatedNumber class="score" :value="status.own.conquest" :enabled="animations" />
-          <span class="stars">{{ stars(status.own.conquestStars) }}</span>
-          <span v-if="ownNote" class="note num">{{ ownNote }}</span>
-        </span>
-        <span class="zones num"><span class="mine">{{ status.own.zones }}</span><span class="colon">:</span><span class="enemy">{{ status.enemy.zones }}</span></span>
-        <span class="side enemy">
-          <span v-if="enemyNote" class="note num">{{ enemyNote }}</span>
-          <span class="stars">{{ stars(status.enemy.conquestStars) }}</span>
-          <AnimatedNumber class="score" :value="status.enemy.conquest" :enabled="animations" />
+        <span class="label">{{ compactLabel("占点") }}</span>
+        <span class="battle-values">
+          <span class="side mine">
+            <AnimatedNumber class="score" :value="status.own.conquest" :enabled="animations" />
+            <span class="stars">{{ stars(status.own.conquestStars) }}</span>
+            <span v-if="ownNote" class="note num">{{ ownNote }}</span>
+          </span>
+          <span class="zones num"><span class="mine">{{ status.own.zones }}</span><span class="colon">:</span><span class="enemy">{{ status.enemy.zones }}</span></span>
+          <span class="side enemy">
+            <span v-if="enemyNote" class="note num">{{ enemyNote }}</span>
+            <span class="stars">{{ stars(status.enemy.conquestStars) }}</span>
+            <AnimatedNumber class="score" :value="status.enemy.conquest" :enabled="animations" />
+          </span>
         </span>
       </div>
     </template>
@@ -541,4 +545,17 @@ function phaseSegFill(idx: number): number {
 .score { font-size: 14px; font-weight: 600; color: var(--tone); }
 .zones { flex: none; font-size: 14px; font-weight: 700; }
 .colon { margin: 0 1px; color: var(--bax-faint); }
+/* Share one label track between both readings instead of reserving three Chinese glyphs. */
+.battle:not(.compact):lang(en) { grid-template-columns: max-content minmax(0, 1fr); }
+.battle:not(.compact):lang(en) .battle-head { grid-column: 1 / -1; }
+.battle:not(.compact):lang(en) .battle-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: 6px;
+}
+.battle-row:lang(en) .label { width: auto; }
+.battle-values { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.battle-row:not(:lang(en)) .battle-values { display: contents; }
+.battle-values:lang(en) .side { flex-wrap: wrap; gap: 0 4px; }
 </style>

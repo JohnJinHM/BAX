@@ -211,14 +211,17 @@ async function exportDiag() {
 </script>
 
 <template>
-  <section class="card">
-    <label class="row">
-      <span>{{ tr("语言") }}</span>
-      <select :value="locale" @change="chooseLanguage(($event.target as HTMLSelectElement).value === 'en' ? 'en' : 'zh-CN')">
-        <option value="zh-CN" lang="zh-CN">简体中文</option>
-        <option value="en" lang="en">English</option>
-      </select>
-    </label>
+  <section class="card language-card">
+    <div>
+      <h2 id="language-heading">{{ tr("语言") }}</h2>
+      <p id="language-scope" class="hint">{{ tr("应用于主窗口和悬浮窗。") }}</p>
+    </div>
+    <div class="language-options" role="radiogroup" aria-labelledby="language-heading" aria-describedby="language-scope">
+      <label v-for="[code, name] in ([['zh-CN', '简体中文'], ['en', 'English']] as const)" :key="code">
+        <input type="radio" name="interface-language" :value="code" :checked="locale === code" @change="chooseLanguage(code)" />
+        <span :lang="code">{{ name }}</span>
+      </label>
+    </div>
   </section>
   <section v-if="update" id="app-update" class="card" tabindex="-1">
     <h2>{{ tr("应用更新") }}</h2>
@@ -664,4 +667,22 @@ input[type="number"]:focus-visible { outline: 2px solid var(--bax-accent); outli
   font-size: calc(12px * var(--bax-font-scale));
   word-break: break-all;
 }
+.language-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+.language-card h2 { margin: 0; }
+.language-card p { margin: 4px 0 0; }
+.language-options {
+  display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px;
+  border: 1px solid var(--bax-border);
+  border-radius: var(--bax-radius-sm);
+  background: var(--bax-surface-2);
+}
+.language-options label {
+  flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: .5em;
+  padding: .45em .8em; border: 1px solid transparent; border-radius: var(--bax-radius-xs);
+  color: var(--bax-muted); cursor: pointer;
+}
+.language-options input { width: 1em; height: 1em; margin: 0; cursor: pointer; }
+.language-options label:hover { color: var(--bax-fg); }
+.language-options label:has(:checked) { background: var(--bax-selected-bg); border-color: var(--bax-selected-edge); color: var(--bax-fg); }
+.language-options label:has(:focus-visible) { outline: 2px solid var(--bax-accent); outline-offset: 1px; }
 </style>

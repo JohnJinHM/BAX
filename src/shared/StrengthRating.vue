@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from "../i18n/vue";
+import { locale, tr } from "../i18n/vue";
 import { computed } from "vue";
 import type { PlayStyle } from "./bindings/PlayStyle";
 import type { StrengthRating } from "./bindings/StrengthRating";
@@ -44,10 +44,10 @@ const hint = computed(() => {
 </script>
 
 <template>
-  <span v-if="rating" class="strength-rating" :class="{ compact, thin }" :data-tier="tier" :aria-label="hint" :title="hint">
+  <span v-if="rating" class="strength-rating" :class="{ compact, detailed, thin }" :data-tier="tier" :aria-label="hint" :title="hint">
     <b class="grade">{{ rating.grade }}</b>
     <span v-if="detailed" class="score">{{ tr("{0} 分", rating.score.toFixed(1)) }}</span>
-    <span v-if="style && !gradeOnly" class="style">{{ compact ? style[0] : detailed ? style : style.slice(0, 2) }}</span>
+    <span v-if="style && !gradeOnly" class="style">{{ compact ? style[0] : detailed || locale === 'en' ? style : style.slice(0, 2) }}</span>
     <span v-if="rating.smurf && !gradeOnly" class="smurf">{{ compact ? tr("小") : tr("小号?") }}</span>
     <span v-if="detailed" class="basis">{{ basis }}</span>
   </span>
@@ -68,6 +68,8 @@ const hint = computed(() => {
   white-space: nowrap;
 }
 .strength-rating.compact { gap: 1px; margin-inline-start: 0; padding-inline: 2px; line-height: 1.25; }
+.strength-rating.detailed { max-width: 100%; flex-wrap: wrap; gap: 0 .4em; margin-inline-start: 0; }
+.detailed .basis { white-space: normal; overflow-wrap: anywhere; }
 .strength-rating.thin { border-style: dashed; opacity: .75; }
 .grade { font-weight: 700; font-variant-numeric: tabular-nums; }
 .score { font-variant-numeric: tabular-nums; }

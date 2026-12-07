@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { locale, tr } from "../i18n/vue";
+import { unitName } from "./unit-labels";
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
 import type { EChartsCoreOption } from "echarts/core";
 import { computed, ref, useId, watch } from "vue";
@@ -154,7 +155,7 @@ const players = computed<PlayerReport[]>(() => {
   const v = view.value;
   if (!v?.analysis) return [];
   const order = teamOrder.value;
-  return [...v.analysis.players].sort(
+  return v.analysis.players.map(p => ({ ...p, units: p.units.map(u => ({ ...u, unitName: unitName(u.unitName) })) })).sort(
     (a, b) => order.indexOf(a.team ?? "spectators") - order.indexOf(b.team ?? "spectators"),
   );
 });
@@ -282,7 +283,7 @@ const priceHint = computed(() => {
   const estimated = view.value?.analysis?.estimatedUnitCount ?? 0;
   return estimated ? tr("有 {0} 次出兵缺少实际价格，按目录基础价估算。", count(estimated)) : tr("使用回放或战报记录的逐次出兵价格。");
 });
-const compositionOptions = Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name }));
+const compositionOptions = computed(() => Object.entries(compositionMetrics).map(([value, metric]) => ({ value, label: metric.name })));
 const compositionRows = computed<ClassBarRow[]>(() => {
   const metric = compositionMetric.value === "value" ? "deployedScore" : compositionMetric.value;
   if (metric === "destructionScore") {
@@ -339,7 +340,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
           {{ tr("{0} · 时长 {1}", date(view.analysis.startTime), view.analysis.durationSecs != null ? mmss(view.analysis.durationSecs * 1000) : "–") }}
         </span>
       </div>
-      <p v-if="view.spectators.length" class="hint">{{ tr("旁观者 {0} 人：", view.spectators.length) }}<template v-for="(p, i) in view.spectators" :key="p.id"><span v-if="i">、</span><a class="name" href="#" @click.prevent="openPlayer(p.id)">{{ p.name ?? `ID ${p.id}` }}</a></template></p>
+      <p v-if="view.spectators.length" class="hint">{{ tr("旁观者 {0} 人：", view.spectators.length) }}<template v-for="(p, i) in view.spectators" :key="p.id"><span v-if="i">{{ tr("、") }}</span><a class="name" href="#" @click.prevent="openPlayer(p.id)">{{ p.name ?? `ID ${p.id}` }}</a></template></p>
       <p v-if="view.aiPlayers.some(n => n > 0)" class="hint">{{ tr("AI：Alpha {0} · Bravo {1}；下方统计为真人玩家。", view.aiPlayers[0], view.aiPlayers[1]) }}</p>
 
       <div class="teams">
@@ -469,11 +470,13 @@ function pendingText(row: HistoryRow | null | undefined): string {
           <template v-for="p in players" :key="p.id">
             <tr class="player" tabindex="0" :aria-expanded="expanded === p.id" :aria-controls="`player-units-${p.id}`" :class="{ self: p.id === (perspectiveId ?? view.selfId), open: expanded === p.id }" @click="expanded = expanded === p.id ? null : p.id" @keydown.enter.self="expanded = expanded === p.id ? null : p.id" @keydown.space.self.prevent="expanded = expanded === p.id ? null : p.id">
               <td class="left">
-                <span class="swatch" :style="{ background: playerColor(p.id) }" />
-                <a href="#" class="name" :title="tr('打开玩家档案')" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
-                <UnitPreferenceBadge :preference="preferences[p.id]" />
-                <PlayerRatingBadge :rating="playerRatings[p.id]" />
-                <span v-if="p.deserter" class="flag" :title="tr('游戏记录的离场')">{{ tr("离场") }}</span>
+                <div class="player-labels">
+                  <span class="swatch" :style="{ background: playerColor(p.id) }" />
+                  <a href="#" class="name" :title="tr('打开玩家档案')" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                  <UnitPreferenceBadge :preference="preferences[p.id]" />
+                  <PlayerRatingBadge :rating="playerRatings[p.id]" />
+                  <span v-if="p.deserter" class="flag" :title="tr('游戏记录的离场')">{{ tr("离场") }}</span>
+                </div>
               </td>
               <td class="num">
                 {{ rating(p.oldRating) }}<span v-if="eloDelta(p)" class="delta" :class="{ up:Number(eloDelta(p)) > 0, down:Number(eloDelta(p)) < 0 }"> {{ eloDelta(p) }}</span>
@@ -632,6 +635,9 @@ function pendingText(row: HistoryRow | null | undefined): string {
   table-layout: fixed;
 }
 
+.team-stats:lang(en) thead th { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+.team-stats:lang(en) thead th:last-child { width: 5.6em; }
+
 .team-stats thead th:first-child {
   width: 42%;
 }
@@ -650,6 +656,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
 }
 
 .score-player { display:flex; align-items:center; gap:4px; min-width:0; }
+.player-labels { display:flex; align-items:center; flex-wrap:wrap; gap:3px 5px; }
 .score-player .delta { flex:none; font-weight:600; }
 
 .team-stats .name {

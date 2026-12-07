@@ -37,4 +37,5 @@ const badge = computed(() => {
 .unit-preference { display: inline-grid; place-items: center; flex: none; width: 1.45em; height: 1.45em;
   color: var(--bax-unit-preference); border: 1px solid currentColor; border-radius: 3px; font-size: .86em; line-height: 1;
   background: color-mix(in srgb, var(--bax-unit-preference) 10%, var(--bax-surface)); cursor: help; }
+.unit-preference:lang(en) { width: auto; min-width: 1.45em; padding-inline: .22em; white-space: nowrap; }
 </style>

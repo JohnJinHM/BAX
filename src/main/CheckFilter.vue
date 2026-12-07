@@ -9,7 +9,7 @@ const summary = computed(() => {
   const count = checkedOptions.value.length;
   if (!count) return tr("未选择");
   if (count === props.options.length) return tr("全部");
-  if (props.allowSolo && count <= 2) return checkedOptions.value.map(option => option.label).join("、");
+  if (props.allowSolo && count <= 2) return checkedOptions.value.map(option => option.label).join(tr("、"));
   return count + "/" + props.options.length;
 });
 function setAll(checked: boolean) {

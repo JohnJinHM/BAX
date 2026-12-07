@@ -284,13 +284,13 @@ const fixtureUnits: { id: number; name: string; cls: UnitClass; cost: number }[]
   { id: 191, name: "M1A2 SEP v3", cls: "tank", cost: 260 },
   { id: 15, name: "M2A2 Bradley", cls: "ifv", cost: 140 },
   { id: 59, name: "Marines", cls: "infantry", cost: 45 },
-  { id: 4, name: "侦察车 D", cls: "recon", cost: 70 },
+  { id: 4, name: "Scout D", cls: "recon", cost: 70 },
   { id: 11, name: "M142 HIMARS", cls: "artillery", cost: 210 },
   { id: 10, name: "AN/TWQ-1 Avenger", cls: "airDefense", cost: 150 },
   { id: 8, name: "AH-64D Longbow", cls: "helicopter", cost: 230 },
   { id: 169, name: "Su-35S", cls: "jet", cost: 290 },
   { id: 242, name: "HEMTT", cls: "supply", cost: 40 },
-  { id: 900010, name: "运输车 J", cls: "transport", cost: 30 },
+  { id: 900010, name: "单位 #900010", cls: "transport", cost: 30 },
 ];
 
 export function fixtureReport(id: number): MatchReportView | null {
@@ -321,7 +321,7 @@ export function fixtureReport(id: number): MatchReportView | null {
         deathSecs: refunded ? null : endSecs,
         refundSecs: refunded ? endSecs : null,
         // AH-64D 示例挂载 347 + 348。
-        configuration: u.id === 8 ? ["外侧挂架 · 8x 地狱火-L", "内侧挂架 · 38x 九头蛇"] : [],
+        configuration: u.id === 8 ? ["外侧挂架 · 8x 地狱火-L导弹(射后不管)(Hellfire-L F&F)", "内侧挂架 · 38x 九头蛇火箭弹 (Hydra)"] : [],
         loadout: u.id === 8 ? { points: 250, deathCooldownSecs: 735 } : null,
         cost,
         refunded,

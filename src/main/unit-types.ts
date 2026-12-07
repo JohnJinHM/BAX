@@ -15,5 +15,3 @@ export const unitTypes: Record<UnitClass, { file?: string; tag?: string; color?:
   transport: { file: "vehicle.png", get tag() { return tr("运输"); }, color: "#b4becb" },
   other: { get tag() { return tr("其他"); }, color: "#b4becb" },
 };
-
-export const unitTypeWidth = (kind: UnitClass) => unitTypes[kind].tag ? 48 : 24;
