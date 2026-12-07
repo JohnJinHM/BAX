@@ -931,7 +931,7 @@ fn assemble(
                 };
                 if entity.end.is_some()
                     || *last_smoke_ms == Some(ms)
-                    || !units_table.get(unit).is_some_and(|r| r.unit_type == 4)
+                    || units_table.get(unit).is_none_or(|r| r.unit_type != 4)
                 {
                     continue;
                 }

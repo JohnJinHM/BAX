@@ -619,11 +619,14 @@ fn vehicle_smoke_only_records_live_activations() {
     ability(46, 20, &[4, 1, 2], false);
     ability(46, 20, &[1], false);
     ability(47, 30, &[1], false);
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir().expect("smoke replay directory");
     let path = tmp.path().join("smoke.replay.zip");
     archive_with_stream(&path, replay_model(MATCH), s);
     assert_eq!(
-        build(&path, MATCH).unwrap().vehicle_smoke.unwrap(),
+        build(&path, MATCH)
+            .expect("smoke replay scene")
+            .vehicle_smoke
+            .expect("vehicle smoke events"),
         vec![(46.5, 20), (47.5, 30)]
     );
     assert!(scene().vehicle_smoke.is_none());
