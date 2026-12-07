@@ -15,10 +15,10 @@ fn variants_stay_separate_and_transferred_units_keep_their_appearance() {
     let mut same = modified.clone();
     same.key = "same".into();
     same.option_ids = vec![10, 20, 20];
-    let mut sender = player(1, Team::Alpha, vec![base, same]);
-    sender.transferred_out.push("modified".into());
+    modified.transfer_recipients.push(PlayerId(2));
+    let sender = player(1, Team::Alpha, vec![base, same, modified]);
     let analysis = analyze(
-        &input(vec![sender, player(2, Team::Alpha, vec![modified])]),
+        &input(vec![sender, player(2, Team::Alpha, vec![])]),
         &catalog(),
     );
     let sender = find(&analysis, 1);
@@ -35,7 +35,7 @@ fn variants_stay_separate_and_transferred_units_keep_their_appearance() {
     let transferred = analysis
         .sorties
         .iter()
-        .find(|s| s.transferred_to.is_some())
+        .find(|s| !s.transfer_recipients.is_empty())
         .expect("转交");
     assert_eq!(transferred.player, PlayerId(1));
     assert_eq!(transferred.unit_id, 1);
@@ -116,12 +116,13 @@ fn classes_follow_category_and_role() {
 #[test]
 fn transferred_units_count_for_the_player_who_deployed_them() {
     let mut a = player(1, Team::Alpha, vec![unit("10", 1, 5)]);
-    a.transferred_out = vec!["11".to_owned()];
-    // 11 是 A 出的，转交给了 B，比赛结束时在 B 名下
+    // A 部署 11，B 曾接管。战报副本无法确定最后的控制者。
     let mut transferred = unit("11", 4, 30);
     transferred.destruction_score = Some(125);
     transferred.actual_cost = Some(0);
-    let b = player(2, Team::Alpha, vec![transferred, unit("12", 2, 70)]);
+    transferred.transfer_recipients.push(PlayerId(2));
+    a.units.push(transferred);
+    let b = player(2, Team::Alpha, vec![unit("12", 2, 70)]);
     let analysis = analyze(&input(vec![a, b]), &catalog());
 
     let a = find(&analysis, 1);
@@ -149,7 +150,8 @@ fn transferred_units_count_for_the_player_who_deployed_them() {
         .find(|s| s.unit_id == 4)
         .expect("转交的单位");
     assert_eq!(moved.player, PlayerId(1));
-    assert_eq!(moved.transferred_to, Some(PlayerId(2)));
+    assert_eq!(moved.transfer_recipients, [PlayerId(2)]);
+    assert_eq!(moved.last_controller, None);
 }
 
 #[test]
@@ -232,12 +234,12 @@ fn class_damage_and_losses_follow_unit_records_and_original_spawner() {
     let mut transferred = unit("transferred", 2, 30);
     transferred.death_time = Some(START + 150);
     transferred.damage_dealt = Some(5.0);
-    let mut sender = player(1, Team::Alpha, vec![dead, alive, refunded]);
-    sender.transferred_out.push("transferred".into());
+    transferred.transfer_recipients.push(PlayerId(2));
+    let mut sender = player(1, Team::Alpha, vec![dead, alive, refunded, transferred]);
     sender.spawned_score = Some(1300);
     sender.refunded_score = Some(300);
     let analysis = analyze(
-        &input(vec![sender, player(2, Team::Alpha, vec![transferred])]),
+        &input(vec![sender, player(2, Team::Alpha, vec![])]),
         &catalog(),
     );
     let sender = find(&analysis, 1);

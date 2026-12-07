@@ -518,7 +518,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                     </tr>
                   </tbody>
                 </table>
-                <p v-if="p.transferredOut" class="hint">{{ tr("其中 {0} 个单位转交给了队友。", p.transferredOut) }}</p>
+                <p v-if="p.transferredOut" class="hint">{{ tr("其中 {0} 个单位曾由队友接管。", p.transferredOut) }}</p>
               </td>
             </tr>
           </template>

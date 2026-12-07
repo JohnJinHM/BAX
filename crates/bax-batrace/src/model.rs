@@ -250,8 +250,7 @@ pub fn optional_unit_cost<'de, D: Deserializer<'de>>(
 
 /// 战报里的一个单位实例。
 ///
-/// 实例在 `UnitData` 里的键在一场比赛内唯一。单位被转交后出现在接收者的 `UnitData` 里，
-/// 转出者的 `TransferredUnits` 里留有同一个键。
+/// 实例在出兵者的 `UnitData` 中结算。曾接管它的队友在 `TransferredUnits` 里留有同一键。
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct UnitInstance {
@@ -279,14 +278,14 @@ pub struct UnitInstance {
     pub self_destruction: Option<bool>,
 }
 
-/// 转出的单位：出现在转出者（原本出兵的人）名下，实例本身在接收者的 `UnitData` 里，键相同。
+/// 曾由该玩家接管的单位副本；控制权变更的顺序见回放事件流。
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct TransferredUnit {
     pub id: Option<i64>,
     #[serde(deserialize_with = "null_as_default")]
     pub option_ids: Vec<i64>,
-    /// 出生时刻，Unix 秒，与接收者那边的实例相同。
+    /// 出生时刻，Unix 秒，与出兵者那边的实例相同。
     pub spawn_time: Option<i64>,
 }
 

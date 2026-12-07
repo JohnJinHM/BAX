@@ -175,6 +175,8 @@ const MIGRATIONS: &[&str] = &[
          ELSE r.raw_mode END AS mode
      FROM report_modes r LEFT JOIN matches m ON m.id = r.match_id;",
     "ALTER TABLE report_player_units ADD COLUMN model_values TEXT;",
+    // v15: refresh the derived deployment indexes of previously misattributed transfers.
+    "",
 ];
 
 /// 从接口取得的一份玩家资料，准备写入长期库。
@@ -319,6 +321,9 @@ impl Store {
             }
             if version == 14 {
                 crate::reports::values::backfill(conn)?;
+            }
+            if version == 15 {
+                crate::reports::reindex_transfers(conn)?;
             }
             Ok(())
         })?;

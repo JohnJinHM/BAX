@@ -108,8 +108,8 @@ mod tests {
         let at = Timestamp::from_millis(1000);
         let ids = [PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)];
         let ranked = r#"{"matchInfo":{"Data":{
-            "1":{"TransferredUnits":{"shared":{"Id":10}}},
-            "2":{"UnitData":{"shared":{"Id":10,"Cost":300},"own":{"Id":20,"Cost":45}}},
+            "1":{"UnitData":{"shared":{"Id":10,"Cost":300}}},
+            "2":{"TransferredUnits":{"shared":{"Id":10}},"UnitData":{"own":{"Id":20,"Cost":45}}},
             "3":{"UnitData":{"unknown":{"Id":30,"Cost":25}}},
             "5":{"UnitData":{"extra":{"Id":10,"Cost":35}}}
         }}}"#;

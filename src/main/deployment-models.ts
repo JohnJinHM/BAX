@@ -44,7 +44,7 @@ export function scopeDeployments(
       unitId: s.unitId, unitName: s.unitName, variantKey: s.variantKey, thumbnail: s.thumbnail,
       class: s.class, count: 1, deployedScore: s.cost, value: s.refunded ? 0 : s.cost,
       lossValue: !s.refunded && s.deathSecs != null ? s.cost : 0,
-      refunded: Number(s.refunded), dead: Number(s.deathSecs != null), transferred: Number(s.transferredTo != null),
+      refunded: Number(s.refunded), dead: Number(s.deathSecs != null), transferred: Number(s.transferRecipients.length > 0),
       firstSpawnSecs: s.spawnSecs, lastSpawnSecs: s.spawnSecs, kills: s.kills, damage: s.damage, metrics: s.metrics,
     });
     timed.set(s.player, units);

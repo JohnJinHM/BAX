@@ -155,6 +155,27 @@ pub(crate) fn backfill_player_units(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Repair both projections in the migration transaction; keep raw reports and fetch times.
+pub(crate) fn reindex_transfers(conn: &Connection) -> Result<()> {
+    let mut reports = conn.prepare(
+        r#"SELECT match_id, start_time, raw FROM match_reports
+        WHERE instr(raw, '"TransferredUnits"') > 0 OR instr(raw, '\u') > 0"#,
+    )?;
+    let mut rows = reports.query([])?;
+    let mut index = conn.prepare(INDEX_UNITS)?;
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let raw: String = row.get(2)?;
+        index.execute(params![id, row.get::<_, Option<i64>>(1)?, raw])?;
+        conn.execute(
+            "UPDATE report_player_units SET model_values=NULL WHERE match_id=?1",
+            [id],
+        )?;
+        values::saved(conn, id, &raw)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct FightMember {

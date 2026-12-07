@@ -326,7 +326,8 @@ export function fixtureReport(id: number): MatchReportView | null {
         cost,
         refunded,
         airdropped: k % 9 === 0,
-        transferredTo: index === 3 && k === 7 ? players[2].id : null,
+        transferRecipients: index === 3 && k === 7 ? [players[2].id] : [],
+        lastController: index === 3 && k === 7 ? p.id : null,
         kills, damage: kills * 180 + 40,
         metrics: { buildings: 0, damageReceived: refunded || endSecs == null ? 8 : 150, friendlyDamageDealt: 0,
           friendlyDamageReceived: 0, selfDamage: 0, selfDestroyed: 0, supply: u.id % 31 + 7, airdropped: Number(k % 9 === 0) },
@@ -370,7 +371,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       r.metrics.supply += s.unitId%31+7;
       r.metrics.damageReceived += s.deathSecs == null ? 8 : 150;
       r.metrics.airdropped += Number(s.airdropped);
-      r.transferred += Number(s.transferredTo != null);
+      r.transferred += Number(s.transferRecipients.length > 0);
       r.lastSpawnSecs = Math.max(r.lastSpawnSecs ?? s.spawnSecs, s.spawnSecs);
       r.refunded += s.refunded ? 1 : 0;
       r.dead += s.deathSecs != null ? 1 : 0;
@@ -406,7 +407,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       sorties: own.length,
       refunded: own.filter((s) => s.refunded).length,
       dead: own.filter((s) => s.deathSecs != null).length,
-      transferredOut: own.filter((s) => s.transferredTo != null).length,
+      transferredOut: own.filter((s) => s.transferRecipients.length > 0).length,
       lastSpawnSecs: Math.max(...own.map((s) => s.spawnSecs)),
       valueByMinute,
       composition: [...comp.entries()].map(([cls, c]) => ({ class: cls, ...c })).sort((a, b) => b.value - a.value),

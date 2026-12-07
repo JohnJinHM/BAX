@@ -102,7 +102,23 @@ fn unit_metrics(unit: &bax_batrace::model::UnitInstance) -> report::UnitMetrics 
     }
 }
 
+fn refund_in_match(time: Option<i64>, spawn: Option<i64>, end: Option<i64>) -> Option<i64> {
+    time.filter(|&t| {
+        t > 0 && spawn.is_none_or(|s| t >= s) && end.filter(|&e| e > 0).is_none_or(|e| t <= e)
+    })
+}
+
 pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
+    // The compact records are on recipients, including people who handed the unit back.
+    let mut received = HashMap::<_, Vec<_>>::new();
+    for (recipient, player) in info.players() {
+        for (key, copy) in &player.transferred_units {
+            received
+                .entry(key)
+                .or_default()
+                .push((recipient, player.team(), copy));
+        }
+    }
     let players = info
         .players()
         .map(|(pid, p)| PlayerInput {
@@ -132,6 +148,22 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                     let refunded = u.was_refunded.unwrap_or(false);
                     let end = u.death_time.filter(|&t| t > 0);
                     Some(UnitInput {
+                        transfer_recipients: received
+                            .get(key)
+                            .into_iter()
+                            .flatten()
+                            .filter(|(other, team, copy)| {
+                                *other != pid
+                                    && *team == p.team()
+                                    && copy.id == u.id
+                                    && copy
+                                        .spawn_time
+                                        .zip(u.spawn_time)
+                                        .is_none_or(|(a, b)| a == b)
+                            })
+                            .map(|(id, _, _)| *id)
+                            .collect(),
+                        last_controller: None,
                         actual_cost: u.cost,
                         destruction_score: None,
                         loadout: crate::cooldowns::report_loadout(u.id?, &u.option_ids),
@@ -142,8 +174,11 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                         unit_id: u.id?,
                         spawn_time: u.spawn_time,
                         death_time: end.filter(|_| !refunded),
-                        refund_time: end
-                            .filter(|&t| refunded && u.spawn_time.is_none_or(|spawn| t >= spawn)),
+                        refund_time: refund_in_match(
+                            end.filter(|_| refunded),
+                            u.spawn_time,
+                            info.end_time,
+                        ),
                         kills: u.killed_count,
                         damage_dealt: u.total_damage_dealt,
                         refunded,
@@ -151,7 +186,6 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                     })
                 })
                 .collect(),
-            transferred_out: p.transferred_units.keys().cloned().collect(),
             ..PlayerInput::new(pid)
         })
         .collect();
@@ -294,9 +328,22 @@ pub(crate) fn load_view(
                     .filter(|v| v.unit_id == u.unit_id);
                 u.actual_cost = matches.clone().find_map(|v| v.cost).or(u.actual_cost);
                 u.destruction_score = matches.clone().find_map(|v| v.destruction_score);
-                if !u.refunded {
+                if u.refunded {
+                    u.refund_time = u.refund_time.or_else(|| {
+                        matches
+                            .find_map(|v| refund_in_match(v.refund_time, u.spawn_time, match_end))
+                    });
+                } else {
                     u.death_time = matches.find_map(|v| v.death_time).or(u.death_time);
                 }
+            }
+            if let Some(changes) = replay.lifetimes.controllers(&u.key, u.unit_id, p.id) {
+                for &recipient in changes {
+                    if recipient != p.id && !u.transfer_recipients.contains(&recipient) {
+                        u.transfer_recipients.push(recipient);
+                    }
+                }
+                u.last_controller = changes.last().copied();
             }
             if u.refunded
                 && u.refund_time.is_none()
@@ -358,12 +405,15 @@ mod tests {
 
     #[test]
     fn report_end_times_distinguish_refunds_deaths_and_missing_values() {
-        let info = serde_json::from_value(serde_json::json!({"Data": {"1": {"UnitData": {
-            "10": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":120},
-            "11": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":0},
-            "12": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":99},
-            "13": {"Id":3, "SpawnTime":100, "DeathTime":130}
-        }}}}))
+        let info = serde_json::from_value(
+            serde_json::json!({"EndTime":140,"Data": {"1": {"UnitData": {
+                "10": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":120},
+                "11": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":0},
+                "12": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":99},
+                "13": {"Id":3, "SpawnTime":100, "DeathTime":130},
+                "14": {"Id":3, "SpawnTime":100, "WasRefunded":true, "DeathTime":144}
+            }}}}),
+        )
         .expect("测试战报");
         let input = report_input(MatchId(1), &info);
         let ends: BTreeMap<_, _> = input.players[0]
@@ -375,6 +425,7 @@ mod tests {
         assert_eq!(ends["11"], (None, None));
         assert_eq!(ends["12"], (None, None));
         assert_eq!(ends["13"], (None, Some(130)));
+        assert_eq!(ends["14"], (None, None));
     }
 
     #[test]
@@ -428,7 +479,7 @@ mod tests {
             .expect("多人战报")
             .players
             .iter()
-            .find(|p| p.id.get() == 11)
+            .find(|p| p.id.get() == 22)
             .expect("原出兵者");
         let sent = &sender.units[0];
         assert_eq!(
@@ -439,7 +490,7 @@ mod tests {
                 sent.refunded,
                 sent.metrics.supply
             ),
-            (1, 1, 3, 1, 60)
+            (3, 1, 8, 1, 80)
         );
         assert!(
             p.models

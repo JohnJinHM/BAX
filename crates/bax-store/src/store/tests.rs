@@ -134,14 +134,14 @@ fn archived_values_follow_recorded_costs_versions_and_original_ownership() -> cr
             .model_values)
     };
     assert!(values(&store, 500)?.is_none());
-    assert_eq!(values(&store, 101)?, Some(BTreeMap::from([(2, 0)])));
+    assert_eq!(
+        values(&store, 101)?,
+        Some(BTreeMap::from([(2, 0), (3, 75)]))
+    );
     let tracker = played(9, 10, vec![entry(500, "Me", Team::Alpha)]);
     let mut matched = state(&tracker).clone();
     store.record_match(&matched)?;
-    assert_eq!(
-        values(&store, 500)?,
-        Some(BTreeMap::from([(3, 85 + 130 + 75)]))
-    );
+    assert_eq!(values(&store, 500)?, Some(BTreeMap::from([(3, 85 + 130)])));
     matched.game_version = Some("1.3.0".into());
     store.record_match(&matched)?;
     assert!(values(&store, 500)?.is_none());
@@ -152,7 +152,7 @@ fn archived_values_follow_recorded_costs_versions_and_original_ownership() -> cr
         Default::default(),
         t(20),
     )?;
-    assert_eq!(values(&store, 500)?, Some(BTreeMap::from([(3, 125)])));
+    assert_eq!(values(&store, 500)?, Some(BTreeMap::from([(3, 50)])));
     store.save_report(mid, raw, Default::default(), t(21))?;
     assert!(values(&store, 500)?.is_none());
     Ok(())
@@ -1168,6 +1168,45 @@ fn check_archived_player_statistics(version: usize) {
 }
 
 #[test]
+fn v14_archives_repair_transfer_counts_types_and_prices_without_refetching() -> crate::Result<()> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("bax.db");
+    let db = db::open(Some(&path), &MIGRATIONS[..14], false)?;
+    let raw = r#"{"matchInfo":{"Data":{
+        "11":{"UnitData":{"20":{"Id":3,"Cost":325,"SpawnTime":1010}}},
+        "12":{"TransferredUnits":{"20":{"Id":3}}}
+    }}}"#;
+    db.execute(
+        "INSERT INTO match_reports(match_id,raw,fetched_at) VALUES(7,?1,123)",
+        [raw],
+    )?;
+    db.execute("INSERT INTO report_modes VALUES(7,'ranked')", [])?;
+    db.execute_batch(
+        r#"INSERT INTO report_player_units(match_id,player_id,unit_ids,deployment,model_values)
+        VALUES(7,11,'[]','[]',NULL),(7,12,'[3]','[[3,1,1010]]','{"3":325}');"#,
+    )?;
+    drop(db);
+    let store = Store::open(&path)?;
+    let units = store
+        .indexed_report(MatchId(7))?
+        .expect("indexed report")
+        .units;
+    assert_eq!(units[&PlayerId(11)], [3].into());
+    assert!(units[&PlayerId(12)].is_empty());
+    let owner = store.player_fights(PlayerId(11), None)?.remove(0);
+    assert_eq!(owner.deployment, [(3, 1, Some(1010))]);
+    assert_eq!(owner.model_values, Some([(3, 325)].into()));
+    let recipient = store.player_fights(PlayerId(12), None)?.remove(0);
+    assert!(recipient.deployment.is_empty() && recipient.model_values.is_none());
+    let original = store.report(MatchId(7))?.expect("raw report");
+    assert_eq!(
+        (original.raw.as_str(), original.fetched_at.as_millis()),
+        (raw, 123)
+    );
+    Ok(())
+}
+
+#[test]
 fn version_six_indexes_existing_reports_and_replaces_old_participants_atomically() {
     let dir = tempfile::tempdir().expect("临时目录");
     let path = dir.path().join("bax.db");
@@ -1203,8 +1242,8 @@ fn version_six_indexes_existing_reports_and_replaces_old_participants_atomically
         .expect("已归档")
         .units;
     assert_eq!(units.len(), 3);
-    assert_eq!(units[&PlayerId(101)], [81].into());
-    assert_eq!(units[&PlayerId(102)], [82].into());
+    assert!(units[&PlayerId(101)].is_empty());
+    assert_eq!(units[&PlayerId(102)], [81, 82, 99].into());
     assert!(units[&PlayerId(103)].is_empty());
     assert_eq!(
         store.recent_player_reports(PlayerId(101), 1).expect("原文")[0].1,

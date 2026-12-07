@@ -43,7 +43,7 @@ pub struct SupplyPlayer {
     pub models: Vec<SupplyModel>,
 }
 
-/// UnitData 归属于最终持有者。转交记录仅描述出兵来源，不能再次累加消耗。
+/// 按战报 UnitData 记录的实例消耗统计，接管副本不重复累加。
 pub(super) fn consumption(
     info: &MatchInfo,
     analysis: &MatchAnalysis,

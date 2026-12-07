@@ -6,8 +6,7 @@
 //!
 //! 口径（依据见验证 4 与 `docs/reference/batrace-api.md`）：
 //!
-//! - **出兵者。** `UnitData` 是比赛结束时各自名下的单位；转交出去的实例在接收者名下，
-//!   转出者的 `TransferredUnits` 里留有同一个键。这里统计“谁出的兵”，转交的实例算回转出者。
+//! - **出兵者。** `UnitData` 按原出兵者结算；队友的 `TransferredUnits` 仅记录曾接管同一实例。
 //! - **时间。** `SpawnTime`、`DeathTime` 是 Unix 秒，相对开局的时间要减去战报的开始时间。
 //! - **回收。** `WasRefunded` 是单位被回收（飞机返航、开局卖掉等），官方全额退款。
 //!   每条记录都算一次出兵（飞机就是一个架次），但回收的不计入花费。
@@ -127,10 +126,8 @@ pub struct PlayerInput {
     pub supply_airdropped: Option<i64>,
     /// 游戏自己的离场标记。
     pub deserter: bool,
-    /// 比赛结束时在他名下的单位实例（`UnitData`）。
+    /// 他部署的单位实例（`UnitData`）。
     pub units: Vec<UnitInput>,
-    /// 他转交出去的实例的键（`TransferredUnits`）。
-    pub transferred_out: Vec<String>,
 }
 
 impl ReportInput {
@@ -175,7 +172,6 @@ impl PlayerInput {
             supply_airdropped: None,
             deserter: false,
             units: Vec::new(),
-            transferred_out: Vec::new(),
         }
     }
 }
@@ -228,6 +224,8 @@ pub struct LoadoutStats {
 /// 一个单位实例。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UnitInput {
+    pub transfer_recipients: Vec<PlayerId>,
+    pub last_controller: Option<PlayerId>,
     pub actual_cost: Option<i64>,
     pub destruction_score: Option<i64>,
     pub loadout: Option<LoadoutStats>,
@@ -415,8 +413,10 @@ pub struct Sortie {
     pub cost: i64,
     pub refunded: bool,
     pub airdropped: bool,
-    /// 转交给了谁。
-    pub transferred_to: Option<PlayerId>,
+    /// 曾接管的队友（去重，不表示顺序）。
+    pub transfer_recipients: Vec<PlayerId>,
+    // 回放中最后一次控制权变更的接收者；可能是重连归来的出兵者。
+    pub last_controller: Option<PlayerId>,
     pub kills: i64,
     pub configuration: Vec<String>,
     // 已回收单位的离场时刻，距开局的秒数。
@@ -446,34 +446,6 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
         .or_else(|| Some(input.end_time? - start?).filter(|d| *d > 0));
     let offset = |t: Option<i64>| -> Option<i64> { Some((t? - start?).max(0)) };
 
-    // 转交：实例键 → 原来出兵的人
-    let mut origin: HashMap<&str, PlayerId> = HashMap::new();
-    for p in &input.players {
-        for key in &p.transferred_out {
-            origin.entry(key.as_str()).or_insert(p.id);
-        }
-    }
-    // 实例所在的人（比赛结束时的持有者）
-    let mut holder: HashMap<&str, PlayerId> = HashMap::new();
-    for p in &input.players {
-        for u in &p.units {
-            holder.insert(u.key.as_str(), p.id);
-        }
-    }
-
-    // 按出兵者收集实例
-    let mut by_spawner: BTreeMap<PlayerId, Vec<(&UnitInput, Option<PlayerId>)>> = BTreeMap::new();
-    for p in &input.players {
-        for u in &p.units {
-            match origin.get(u.key.as_str()) {
-                Some(&from) if from != p.id => {
-                    by_spawner.entry(from).or_default().push((u, Some(p.id)));
-                }
-                _ => by_spawner.entry(p.id).or_default().push((u, None)),
-            }
-        }
-    }
-
     let max_offset = input
         .players
         .iter()
@@ -500,8 +472,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
     let mut players = Vec::with_capacity(input.players.len());
 
     for p in &input.players {
-        let own: &[(&UnitInput, Option<PlayerId>)] =
-            by_spawner.get(&p.id).map(Vec::as_slice).unwrap_or(&[]);
+        let own = &p.units;
         let base = |u: &UnitInput| -> i64 {
             catalog
                 .get(&u.unit_id)
@@ -511,14 +482,14 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
         };
         let base_total: i64 = own
             .iter()
-            .filter(|(u, _)| !u.refunded && u.actual_cost.is_none())
-            .map(|(u, _)| base(u))
+            .filter(|u| !u.refunded && u.actual_cost.is_none())
+            .map(&base)
             .sum();
         let official = deployed_value(p);
         let known_net: i64 = own
             .iter()
-            .filter(|(u, _)| !u.refunded)
-            .filter_map(|(u, _)| u.actual_cost)
+            .filter(|u| !u.refunded)
+            .filter_map(|u| u.actual_cost)
             .sum();
         let scale = match official.map(|v| v - known_net) {
             Some(v) if v > 0 && base_total > 0 => {
@@ -538,7 +509,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
         let (mut refunded, mut dead, mut transferred) = (0u32, 0u32, 0u32);
         let mut last_spawn = None;
 
-        for &(u, transferred_to) in own {
+        for u in own {
             let kind = catalog.get(&u.unit_id);
             if kind.and_then(|k| k.base_cost).is_none() {
                 catalog_complete = false;
@@ -574,7 +545,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             if u.death_time.is_some() {
                 dead += 1;
             }
-            if transferred_to.is_some() {
+            if !u.transfer_recipients.is_empty() {
                 transferred += 1;
             }
             let value = if u.refunded { 0 } else { cost };
@@ -633,7 +604,7 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
             }
             row.deployed_score += cost;
             row.metrics += &u.metrics;
-            row.transferred += u32::from(transferred_to.is_some());
+            row.transferred += u32::from(!u.transfer_recipients.is_empty());
             row.last_spawn_secs = row.last_spawn_secs.max(spawn_secs);
             row.count += 1;
             row.refunded += u32::from(u.refunded);
@@ -668,7 +639,8 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
                     cost,
                     refunded: u.refunded,
                     airdropped: u.airdropped,
-                    transferred_to,
+                    transfer_recipients: u.transfer_recipients.clone(),
+                    last_controller: u.last_controller,
                     kills,
                 });
             }

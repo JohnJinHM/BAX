@@ -147,8 +147,8 @@ mod tests {
                 .0
         };
         let report = serde_json::json!({"Data": {
-            "101": {"Id":101,"UnitData":{"a":{"Id":unit_for(12)}},"TransferredUnits":{"b":{"Id":unit_for(15)}}},
-            "102": {"Id":102,"UnitData":{"b":{"Id":unit_for(15)},"c":{"Id":unit_for(3)},"d":{"Id":unit_for(4)}}}
+            "101": {"Id":101,"UnitData":{"a":{"Id":unit_for(12)},"b":{"Id":unit_for(15)}}},
+            "102": {"Id":102,"TransferredUnits":{"b":{"Id":unit_for(15)}},"UnitData":{"c":{"Id":unit_for(3)},"d":{"Id":unit_for(4)}}}
         }});
         let mut store = Store::open_in_memory().expect("store");
         let id = bax_core::MatchId(900001);

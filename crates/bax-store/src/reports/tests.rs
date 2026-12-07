@@ -157,8 +157,8 @@ fn only_multiplayer_reports_fill_recent_samples_after_mode_changes() -> crate::R
 fn deployment_index_counts_original_sorties_and_retains_earliest_spawn() {
     let mut store = Store::open_in_memory().expect("打开内存归档");
     let raw = r#"{"matchInfo":{"Data":{
-        "11":{"UnitData":{"a":{"Id":5,"SpawnTime":203}},"TransferredUnits":{"b":{"Id":5,"SpawnTime":201}}},
-        "22":{"UnitData":{"b":{"Id":5,"SpawnTime":201},"c":{"Id":6}}}
+        "11":{"UnitData":{"a":{"Id":5,"SpawnTime":203},"b":{"Id":5,"SpawnTime":201}}},
+        "22":{"TransferredUnits":{"b":{"Id":5,"SpawnTime":201}},"UnitData":{"c":{"Id":6}}}
     }}}"#;
     store
         .save_report(MatchId(9), raw, meta(Team::Alpha), t(300))

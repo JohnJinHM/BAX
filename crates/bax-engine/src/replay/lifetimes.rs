@@ -1,23 +1,43 @@
 use super::Details;
+use bax_core::PlayerId;
 use quick_protobuf::{BytesReader, Error, Result};
 use std::collections::HashMap;
 
 #[derive(Debug, Default)]
-pub(crate) struct UnitLifetimes(HashMap<i64, Lifetime>);
+pub(crate) struct UnitLifetimes(HashMap<i64, Option<UnitTrack>>);
 
 #[derive(Debug)]
-enum Lifetime {
-    Spawned { unit_id: i64, ms: u32 },
-    Removed { unit_id: i64, seconds: i64 },
-    Ambiguous,
+struct UnitTrack {
+    unit_id: i64,
+    owner: i64,
+    spawn_ms: u32,
+    removed_ms: Option<u32>,
+    // D7 messages in stream order. Retain changes across removal (death / RTB).
+    controllers: Vec<PlayerId>,
 }
 
 impl UnitLifetimes {
+    fn track(&self, key: &str, expected_type: i64) -> Option<&UnitTrack> {
+        self.0
+            .get(&key.parse().ok()?)?
+            .as_ref()
+            .filter(|u| u.unit_id == expected_type)
+    }
+
     pub(crate) fn duration(&self, key: &str, expected_type: i64) -> Option<i64> {
-        match self.0.get(&key.parse().ok()?)? {
-            Lifetime::Removed { unit_id, seconds } if *unit_id == expected_type => Some(*seconds),
-            _ => None,
-        }
+        let u = self.track(key, expected_type)?;
+        Some((i64::from(u.removed_ms? - u.spawn_ms) + 500) / 1000)
+    }
+
+    pub(crate) fn controllers(
+        &self,
+        key: &str,
+        expected_type: i64,
+        spawner: PlayerId,
+    ) -> Option<&[PlayerId]> {
+        let u = self.track(key, expected_type)?;
+        (u.owner == i64::try_from(spawner.get()).ok()? && !u.controllers.is_empty())
+            .then_some(&u.controllers)
     }
 }
 
@@ -31,29 +51,43 @@ pub(super) fn decode(bytes: &[u8], details: &Details) -> Result<UnitLifetimes> {
                 let (ms, packet) = envelope(reader.read_bytes(bytes)?)?;
                 match packet.get(..2) {
                     Some([0xd2, 0]) => {
-                        if let Some((id, unit_id)) = created(body(packet)?)?
+                        if let Some((id, owner, unit_id)) = created(body(packet)?)?
                             && details.units.contains_key(&id)
                         {
                             units
                                 .0
                                 .entry(id)
-                                .and_modify(|u| *u = Lifetime::Ambiguous)
-                                .or_insert(Lifetime::Spawned { unit_id, ms });
+                                .and_modify(|u| *u = None)
+                                .or_insert_with(|| {
+                                    Some(UnitTrack {
+                                        unit_id,
+                                        owner,
+                                        spawn_ms: ms,
+                                        removed_ms: None,
+                                        controllers: Vec::new(),
+                                    })
+                                });
                         }
                     }
                     Some([0xd4, 0]) => {
                         let id = field_one(body(packet)?)?;
                         if details.units.contains_key(&id) {
-                            let unit = units.0.entry(id).or_insert(Lifetime::Ambiguous);
-                            *unit = match *unit {
-                                Lifetime::Spawned { unit_id, ms: spawn } if ms >= spawn => {
-                                    Lifetime::Removed {
-                                        unit_id,
-                                        seconds: (i64::from(ms - spawn) + 500) / 1000,
-                                    }
+                            let unit = units.0.entry(id).or_default();
+                            match unit {
+                                Some(u) if u.removed_ms.is_none() && ms >= u.spawn_ms => {
+                                    u.removed_ms = Some(ms)
                                 }
-                                _ => Lifetime::Ambiguous,
-                            };
+                                _ => *unit = None,
+                            }
+                        }
+                    }
+                    Some([0xd7, 0]) => {
+                        if let Some((id, owner)) = controller_change(body(packet)?)?
+                            && let Some(Some(u)) = units.0.get_mut(&id)
+                            && u.removed_ms.is_none()
+                            && ms >= u.spawn_ms
+                        {
+                            u.controllers.push(owner);
                         }
                     }
                     _ => {}
@@ -88,15 +122,29 @@ fn body(packet: &[u8]) -> Result<&[u8]> {
     }
 }
 
-fn created(bytes: &[u8]) -> Result<Option<(i64, i64)>> {
+fn created(bytes: &[u8]) -> Result<Option<(i64, i64, i64)>> {
     let mut reader = BytesReader::from_bytes(bytes);
     reader.read_varint64(bytes)?;
     if reader.read_bytes(bytes)? != b"Unit" {
         return Ok(None);
     }
     let id = reader.read_sint64(bytes)?;
-    reader.read_sint64(bytes)?; // 初始持有人，转交后可能与结算名单不同。
-    Ok(Some((id, field_one(reader.read_bytes(bytes)?)?)))
+    let owner = reader.read_sint64(bytes)?;
+    Ok(Some((id, owner, field_one(reader.read_bytes(bytes)?)?)))
+}
+
+// Network ownership change: protobuf fields 1 = NetId, 2 = new controller.
+fn controller_change(bytes: &[u8]) -> Result<Option<(i64, PlayerId)>> {
+    let mut reader = BytesReader::from_bytes(bytes);
+    let (mut id, mut owner) = (None, None);
+    while !reader.is_eof() {
+        match reader.next_tag(bytes)? {
+            8 => id = Some(reader.read_int64(bytes)?),
+            16 => owner = u64::try_from(reader.read_int64(bytes)?).ok().map(PlayerId),
+            tag => reader.read_unknown(bytes, tag)?,
+        }
+    }
+    Ok(id.zip(owner))
 }
 
 fn field_one(bytes: &[u8]) -> Result<i64> {

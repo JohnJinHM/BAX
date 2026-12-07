@@ -21,6 +21,6 @@ spawnSecs: number, deathSecs: number | null,
  */
 cost: number, refunded: boolean, airdropped: boolean, 
 /**
- * 转交给了谁。
+ * 曾接管的队友（去重，不表示顺序）。
  */
-transferredTo: PlayerId | null, kills: number, configuration: Array<string>, refundSecs: number | null, };
+transferRecipients: Array<PlayerId>, lastController: PlayerId | null, kills: number, configuration: Array<string>, refundSecs: number | null, };

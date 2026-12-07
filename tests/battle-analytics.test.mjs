@@ -159,7 +159,7 @@ test('composition and deployment detail use the same scoped units, including unt
   const whole = scopeDeployments(players, null, match);
   assert.deepEqual(whole[0].composition, [{class:'tank', value:100, lossValue:50, damage:7, count:2}]);
   const sortie = {player:1, class:'tank', unitId:1, unitName:'Tank', cost:50, kills:1, damage:2, refunded:false,
-    transferredTo:2, spawnSecs:30, deathSecs:80, metrics:{supply:10}};
+    transferRecipients:[2], lastController:1, spawnSecs:30, deathSecs:80, metrics:{supply:10}};
   const scoped = scopeDeployments(players, [sortie, {...sortie, refunded:true, damage:3}], match);
   assert.deepEqual(scoped[0].composition, [{class:'tank', value:100, lossValue:50, damage:5, count:2}]);
   assert.deepEqual(scoped[1].composition, []);

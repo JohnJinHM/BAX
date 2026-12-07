@@ -8,9 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Default)]
 struct Instance<'a> {
-    holder: Option<(i64, &'a Value)>,
-    origin: Option<(i64, &'a Value)>,
-    ambiguous: bool,
+    deployment: Option<(i64, &'a Value)>,
+    copies: Vec<&'a Value>,
 }
 
 fn price(version: Option<&str>, model: i64, detail: &Value, transfer: &Value) -> Option<i64> {
@@ -61,43 +60,39 @@ fn model_values(raw: &str, version: Option<&str>) -> BTreeMap<i64, BTreeMap<i64,
             };
             for (key, unit) in records {
                 let record = instances.entry(key).or_default();
-                let slot = if transferred {
-                    &mut record.origin
-                } else {
-                    &mut record.holder
-                };
-                if let Some((previous, _)) = slot.replace((player, unit)) {
+                if transferred {
+                    record.copies.push(unit);
+                } else if let Some((previous, _)) = record.deployment.replace((player, unit)) {
                     incomplete.extend([previous, player]);
-                    record.ambiguous = true;
                 }
             }
         }
     }
     let mut sums = BTreeMap::<i64, BTreeMap<i64, i64>>::new();
     for record in instances.into_values() {
-        let Some((owner, transfer)) = record.origin.or(record.holder) else {
+        let Some((owner, detail)) = record.deployment else {
             continue;
         };
-        if record.ambiguous {
-            incomplete.insert(owner);
-            continue;
-        }
         if owner < 0 || incomplete.contains(&owner) {
             continue;
         }
-        let (_, detail) = record.holder.unwrap_or((owner, transfer));
         let Some(model) = detail["Id"].as_i64() else {
             incomplete.insert(owner);
             continue;
         };
-        if transfer["Id"].as_i64().is_some_and(|v| v != model) {
-            incomplete.insert(owner);
-            continue;
-        }
+        // Only use a transfer copy to fill missing price/loadout data on its
+        // matching deployment. Multiple recipients must agree on the price.
+        let mut prices = record
+            .copies
+            .iter()
+            .filter(|copy| copy["Id"].as_i64() == Some(model))
+            .filter_map(|copy| price(version, model, detail, copy));
+        let value = match prices.next() {
+            Some(v) => prices.all(|p| p == v).then_some(v),
+            None => price(version, model, detail, &Value::Null),
+        };
         let total = sums.entry(owner).or_default().entry(model).or_default();
-        if let Some(value) =
-            price(version, model, detail, transfer).and_then(|v| total.checked_add(v))
-        {
+        if let Some(value) = value.and_then(|v| total.checked_add(v)) {
             *total = value;
         } else {
             incomplete.insert(owner);
@@ -167,7 +162,7 @@ pub(crate) fn backfill(conn: &Connection) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn ambiguous_transfers_and_partial_loadouts_only_invalidate_affected_players() {
+    fn multiple_recipients_do_not_duplicate_value_and_partial_loadouts_remain_unknown() {
         let raw = r#"{"matchInfo":{"Data":{
            "1":{"TransferredUnits":{"moved":{"Id":3}},"UnitData":{"a":{"Id":2,"Cost":1}}},
            "2":{"TransferredUnits":{"moved":{"Id":3}},"UnitData":{"b":{"Id":2,"Cost":1}}},
@@ -176,7 +171,11 @@ mod tests {
         }}}"#;
         assert_eq!(
             model_values(raw, Some(loadout::VERSION)),
-            BTreeMap::from([(3, BTreeMap::from([(2, 0)]))])
+            BTreeMap::from([
+                (1, [(2, 1)].into()),
+                (2, [(2, 1)].into()),
+                (3, [(2, 0), (3, 40)].into())
+            ])
         );
     }
 }

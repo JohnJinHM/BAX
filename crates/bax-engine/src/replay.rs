@@ -125,6 +125,19 @@ struct ScoreTotals {
     destruction: i64,
     #[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
     destruction_score: i64,
+    #[serde_as(as = "serde_with::DefaultOnError<BTreeMap<DisplayFromStr, _>>")]
+    unit_data: BTreeMap<i64, MetaTiming>,
+}
+
+#[serde_as]
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "PascalCase")]
+struct MetaTiming {
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
+    id: Option<i64>,
+    was_refunded: bool,
+    #[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
+    death_time: Option<i64>,
 }
 
 #[serde_as]
@@ -175,6 +188,8 @@ pub(crate) struct UnitValue {
     pub unit_id: i64,
     pub cost: Option<i64>,
     pub death_time: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refund_time: Option<i64>,
     pub destruction_score: Option<i64>,
 }
 
@@ -199,7 +214,7 @@ pub(crate) fn cached_unit_values(
 }
 
 impl Model {
-    /// Credit enemy casualty prices to individual attackers, then reconcile by controller.
+    /// Credit enemy casualty prices to individual attackers, then reconcile by the recorded player.
     fn verified_scores(&self) -> Option<BTreeMap<i64, i64>> {
         let d = &self.details;
         let players = &d.fight_statistic.data;
@@ -269,6 +284,12 @@ impl Model {
                         unit_id: info.unit_id,
                         cost: info.cost,
                         death_time: deaths.get(&id).copied(),
+                        refund_time: unit
+                            .client_id
+                            .and_then(|owner| self.details.fight_statistic.data.get(&owner))
+                            .and_then(|p| p.unit_data.get(&id))
+                            .filter(|r| r.was_refunded && r.id == Some(info.unit_id))
+                            .and_then(|r| r.death_time.filter(|t| *t > 0)),
                         destruction_score: scores.get(&id).copied(),
                     },
                 ))
@@ -688,14 +709,17 @@ mod tests {
         let report = json!({"matchInfo":{"Type":1,"StartTime":100,"Data":{"1":{"TeamId":0,"UnitData":{
             "7":{"Id":3,"Cost":80,"SpawnTime":100},
             "8":{"Id":3,"Cost":80,"SpawnTime":101,"WasRefunded":true},
-            "9":{"Id":3,"Cost":80,"SpawnTime":102},
+            "9":{"Id":3,"Cost":80,"SpawnTime":102,"WasRefunded":true},
             "10":{"Id":3,"Cost":80,"SpawnTime":103}
         }}}}});
         store
             .save_report(id, &report.to_string(), ReportMeta::default(), now)
             .expect("保存战报");
-        let meta = json!({"Id":91,"Details":{"FightStatistic":{"StartTime":100},
-            "Units":{"7":{"InfoIndex":0},"8":{"InfoIndex":1},"9":{"InfoIndex":2},"10":{"InfoIndex":3}},
+        let meta = json!({"Id":91,"Details":{"FightStatistic":{"StartTime":100,"Data":{"1":{"UnitData":{
+            "8":{"Id":"3","WasRefunded":true,"DeathTime":"0"},
+            "9":{"Id":"3","WasRefunded":true,"DeathTime":"128"}
+        }}}},
+            "Units":{"7":{"InfoIndex":0},"8":{"InfoIndex":1,"ClientId":1},"9":{"InfoIndex":2,"ClientId":1},"10":{"InfoIndex":3}},
             "UnitInfos":[{"UnitId":3,"Cost":"125"},{"UnitId":3,"Cost":120},{"UnitId":3,"Cost":0},{"UnitId":4,"Cost":999}],
             "UnitDeaths":[{"Time":110,"VictimNetId":7},{"Time":112,"VictimNetId":8}]}});
         let parse = || serde_json::from_value::<Model>(meta.clone()).expect("回放元数据");
@@ -725,6 +749,25 @@ mod tests {
         };
         let cached = report(ReplayAnalysis::default());
         assert_eq!(cached.estimated_unit_count, 0);
+        assert_eq!(
+            cached
+                .sorties
+                .iter()
+                .find(|s| s.spawn_secs == 1)
+                .expect("refunded sortie without time")
+                .refund_secs,
+            None,
+            "zero or a UnitDeaths entry is not evidence of a refund time"
+        );
+        assert_eq!(
+            cached
+                .sorties
+                .iter()
+                .find(|s| s.spawn_secs == 2)
+                .expect("refunded sortie with explicit time")
+                .refund_secs,
+            Some(28)
+        );
         let row = &cached.players[0].composition[0];
         assert_eq!((row.value, row.loss_value), (325, 125));
         let mut local = ReplayAnalysis::default();
@@ -734,6 +777,7 @@ mod tests {
                 unit_id: 3,
                 cost: Some(135),
                 death_time: None,
+                refund_time: None,
                 destruction_score: None,
             },
         );
@@ -843,6 +887,100 @@ mod tests {
                 .lifetimes
                 .duration("20", 3),
             None
+        );
+    }
+
+    #[test]
+    fn temporary_and_unreturned_handoffs_do_not_move_deployments() {
+        use bax_core::{PlayerId, Timestamp};
+        let id = MatchId(42);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut stream = Vec::new();
+        let mut packet = |ms: u8, kind, body: &[u8]| {
+            let len = body.len() as u8;
+            stream.extend([10, len + 8, 16, ms, 26, len + 4, kind, 0, len, 0]);
+            stream.extend_from_slice(body);
+        };
+        for net in [20, 21] {
+            packet(
+                1,
+                0xd2,
+                &[0, 4, b'U', b'n', b'i', b't', net * 2, 22, 2, 8, 3],
+            );
+        }
+        for (ms, net, owner) in [
+            (2, 20, 12),
+            (3, 20, 11),
+            (4, 20, 13),
+            (5, 20, 11),
+            (6, 21, 12),
+        ] {
+            packet(ms, 0xd7, &[8, net, 16, owner]);
+        }
+        packet(7, 0xd4, &[8, 21]);
+        packet(8, 0xd7, &[8, 21, 16, 11]); // after removal
+        packet(8, 0xd7, &[8, 99, 16, 12]); // unrelated object
+        fixture_with_stream(&dir.path().join(filename(id)), id, 1, &stream);
+
+        let raw = json!({"matchInfo":{"StartTime":1000,"Data":{
+            "11":{"UnitData":{"20":{"Id":3,"SpawnTime":1010,"Cost":325},"21":{"Id":3,"SpawnTime":1011,"Cost":50}}},
+            "12":{"TransferredUnits":{"20":{"Id":3},"21":{"Id":3}}},
+            "13":{"TransferredUnits":{"20":{"Id":3},"99":{"Id":3}}}
+        }}});
+        let mut store = bax_store::Store::open_in_memory().expect("store");
+        store
+            .save_report(
+                id,
+                &raw.to_string(),
+                Default::default(),
+                Timestamp::from_secs(1),
+            )
+            .expect("archive report");
+        let read = |replay| {
+            crate::postmatch::load_view(&store, id, &replay)
+                .expect("load report")
+                .expect("archived report")
+                .analysis
+                .expect("analysis")
+        };
+        let report = read(ReplayAnalysis::default());
+        assert_eq!(report.sorties.len(), 2);
+        assert!(
+            report
+                .sorties
+                .iter()
+                .all(|s| s.player == PlayerId(11) && s.last_controller.is_none())
+        );
+        assert_eq!(
+            report.sorties[0].transfer_recipients,
+            [PlayerId(12), PlayerId(13)]
+        );
+        let replay = local_analysis(dir.path(), None, id);
+        assert!(
+            replay
+                .lifetimes
+                .controllers("20", 3, PlayerId(12))
+                .is_none()
+        );
+        let report = read(replay);
+        assert_eq!(report.sorties[0].last_controller, Some(PlayerId(11)));
+        assert_eq!(report.sorties[1].last_controller, Some(PlayerId(12)));
+        assert_eq!(
+            report.sorties[0].transfer_recipients,
+            [PlayerId(12), PlayerId(13)]
+        );
+        let owner = report
+            .players
+            .iter()
+            .find(|p| p.id == PlayerId(11))
+            .expect("deployer");
+        assert_eq!(
+            (
+                owner.sorties,
+                owner.transferred_out,
+                owner.units[0].deployed_score
+            ),
+            (2, 2, 375)
         );
     }
 

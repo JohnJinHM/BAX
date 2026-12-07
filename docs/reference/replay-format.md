@@ -29,7 +29,7 @@ for event in deaths[:1]:
     print(seconds, unit_type(event["KillerNetId"]), unit_type(event["VictimNetId"]))
 ```
 
-`metadataPath` 指向比赛及地图信息，`playersPath` 指向玩家与席位，`replayModelPath` 指向含摘要和战报明细的模型。专精在 `Summary.Participants[].Specs`，Base64 解码后每字节为一个专精 ID。单位实例键为 `NetId`，`InfoIndex` 是从零开始的配置下标，`ClientId` 用于关联玩家。转交后的控制者归属仍待验证。
+`metadataPath` 指向比赛及地图信息，`playersPath` 指向玩家与席位，`replayModelPath` 指向含摘要和战报明细的模型。专精在 `Summary.Participants[].Specs`，Base64 解码后每字节为一个专精 ID。单位实例键为 `NetId`，`InfoIndex` 是从零开始的配置下标，`ClientId` 用于关联玩家。当场接管与重连归还读取事件流，见[实测](../validation/replay-1.3.0-timeline.md)。
 
 ## 从二进制读取轨迹
 
@@ -38,6 +38,7 @@ for event in deaths[:1]:
 | 载荷前缀（十六进制） | 已验证的读法 |
 |---|---|
 | `D2 00` | 跳过前缀和两字节小端长度，读 varint、长度限定的类型名。类型为 `Unit` 时，随后两个 ZigZag varint 是实例号和所有者，后续长度限定消息的字段 1 是型号。 |
+| `D7 00` | 两字节小端长度后，protobuf 字段 1 是实例号，字段 2 是新的控制者 ID。按顺序处理已生成单位的变更，归还可以再次指向 D2 的初始持有者。 |
 | `D6` | 两字节小端长度后依次为帧号、服务器时钟、实体数（varint）。各实体为 ZigZag 实例号和一字节掩码。低三位控制 XYZ，中四位控制四元数分量，最高位控制三个缩放分量。置位分量依序读取小端 float32。掩码为零时再读子类型，1 或 2 带父实例号和全部分量，0 无变换。每一轴沿用此前的观测，首个样本缺轴应记为未知。 |
 | `D4 00` | 长度后的消息字段 1 是被移除的对象实例号。阵亡与击毁者取 `UnitDeaths`；两类事件可能相隔数十秒。 |
 | `D1 00` | 实体同步批次（`NetworkUnitValuesSync`）。两字节小端长度后为实体数（varint），各实体为 ZigZag 实例号、属性数（varint），每条属性为 1 字节属性号（`0xff` 后跟 2 字节扩展头，实测为 `0x00 0xff`）和长度限定的载荷。属性 `0x0a`（通道 10，单位命令）中字段 1 为 `22`（`0x16`）时是防空雷达开关命令：字段 2 首字节 `bit 0` 表示雷达开启（`0x01` 移动防空开、`0x03` 固定部署 SAM 开）或关闭（`0x00`/`0x02`）。缺少该单位的记录或早于首次记录时，查看器显示“雷达未知”。其余命令、开火、命中和视野语义仍待验证。 |

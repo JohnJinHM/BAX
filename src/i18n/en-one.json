@@ -23,5 +23,5 @@
   "多人对战 · {0} 场": "Multiplayer · {0} match",
   "{0} 场比赛摘要": "{0} match summary",
   "{0} 场完整战报": "{0} full report",
-  "其中 {0} 个单位转交给了队友。": "{0} unit was transferred to a teammate."
+  "其中 {0} 个单位曾由队友接管。": "A teammate took control of {0} unit during the match."
 }

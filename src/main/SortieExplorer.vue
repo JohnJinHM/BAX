@@ -416,7 +416,10 @@ watch(mode, async next => {
             </div>
             <p><span v-if="owners.get(s.player)?.name">{{ owners.get(s.player)?.name }} · </span>{{ tr("{0}分 · 阵亡 CD {1}", s.cost, s.loadout?.deathCooldownSecs != null ? time(s.loadout.deathCooldownSecs) : tr("未知")) }}</p>
             <p class="sortie-times">{{ tr("出兵 {0} ·", time(s.spawnSecs)) }} <template v-if="s.endsAt != null">{{ tr("{0} {1} · 存续 {2}", endLabel(s), time(s.endsAt), time(s.endsAt - s.spawnSecs)) }}</template><template v-else>{{ tr("回收时间未知") }}</template></p>
-            <p>{{ tr("击毁 {0}", s.kills) }}<span v-if="s.airdropped"> {{ tr("· 空投") }}</span><span v-if="s.transferredTo != null"> {{ tr("· 转交给 {0}", owners.get(s.transferredTo)?.name ?? tr("队友")) }}</span></p>
+            <p>{{ tr("击毁 {0}", s.kills) }}<span v-if="s.airdropped"> {{ tr("· 空投") }}</span><template v-if="s.transferRecipients.length">
+              · {{ tr("曾由 {0} 接管", s.transferRecipients.map(playerName).join(" / ")) }}
+              · {{ s.lastController == null ? tr("最终控制者未知") : s.lastController === s.player ? tr("已归还出兵者") : tr("最后由 {0} 控制", playerName(s.lastController)) }}
+            </template></p>
           </article>
         </div>
       </section>
