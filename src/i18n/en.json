@@ -1028,5 +1028,16 @@
   "存续时间": "Lifetimes",
   "出兵批次": "Waves",
   "出兵分布": "Breakdown",
-  "海军陆战队": "Marines"
+  "海军陆战队": "Marines",
+  "回放与轨迹图配色": "Replay and trail map colors",
+  "配色来源": "Color source",
+  "跟随游戏": "Use game colors",
+  "导入颜色代码": "Import color code",
+  "BAX 配色": "BAX colors",
+  "打开回放时读取游戏标签颜色，读取失败时使用 BAX 配色。": "Read game label colors when opening a replay. Use BAX colors if game colors are unavailable.",
+  "游戏标签颜色代码": "Game label color code",
+  "粘贴游戏标签颜色代码": "Paste game label color code",
+  "导入": "Import",
+  "颜色代码无效。请粘贴包含 11 项颜色的游戏导出代码。": "Invalid color code. Paste an exported game code containing all 11 colors.",
+  "回放配色视角": "Replay color perspective"
 }

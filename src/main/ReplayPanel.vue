@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { tr } from "../i18n/vue";
+import { parseReplayLabelCode } from "../replay/label-colors";
+import type { ReplayLabelColors } from "../replay/theme";
 import type { ReplaySceneFile } from "../shared/bindings/ReplaySceneFile";
 import { commands, errorText, useSnapshot } from "../shared/engine";
 import { reportPalette } from "../shared/report-player-colors";
+import { useSetting } from "../shared/settings";
 import { currentTab, openReplay, selectedReplay } from "./navigation";
 import { colors, useReportPalette } from "./report-chart";
 
@@ -54,6 +57,19 @@ async function openFile(source: "file" | "download") {
 const selfId = computed(() => selectedReplay.value?.selfId ?? snapshot.value?.selfId ?? null);
 const observer = computed(() => selectedReplay.value?.observer ?? selfId.value);
 const { customEnabled, palette } = useReportPalette();
+const labelSettings = useSetting(snapshot, "ui.replayLabelColors");
+const gameColors = shallowRef<ReplayLabelColors | null>(null);
+const importedColors = computed(() => parseReplayLabelCode(labelSettings.value.code));
+
+watch([scene, () => labelSettings.value.source], async ([replay, source], _, onCleanup) => {
+  gameColors.value = null;
+  if (!replay || source !== "game") return;
+  let active = true;
+  onCleanup(() => { active = false; });
+  const colors = await commands.replayLabelColors().catch(() => null);
+  if (active) gameColors.value = colors;
+});
+
 const mapPalette = computed(() => {
   const players = scene.value?.players ?? [];
   const teamOf = (id: number | null) => players.find(p => p.id === id)?.team;
@@ -61,8 +77,11 @@ const mapPalette = computed(() => {
   const teams = customEnabled.value && (team === "alpha" || team === "bravo")
     ? { alpha: team === "alpha" ? colors.value.friend : colors.value.foe, bravo: team === "bravo" ? colors.value.friend : colors.value.foe }
     : { alpha: colors.value.alpha, bravo: colors.value.bravo };
-  return reportPalette(selectedReplay.value?.roster ?? [], selfId.value, teamOf(selfId.value) ?? team ?? null,
+  const fallback = reportPalette(selectedReplay.value?.roster ?? [], selfId.value, teamOf(selfId.value) ?? team ?? null,
     customEnabled.value ? palette.value : null, teams);
+  const source = labelSettings.value.source;
+  const playerColors = source === "game" ? gameColors.value : source === "import" ? importedColors.value : null;
+  return playerColors ? { ...fallback, playerColors } : fallback;
 });
 </script>
 

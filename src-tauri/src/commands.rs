@@ -548,6 +548,11 @@ pub async fn match_replay(
     state.engine.match_replay(id).await
 }
 
+#[tauri::command]
+pub fn replay_label_colors() -> Option<crate::replay_label_colors::ReplayLabelColors> {
+    crate::replay_label_colors::read()
+}
+
 /// 本场回放整理成的场景（一场 30 分钟的对局约 10 MB JSON）。
 #[tauri::command]
 pub async fn replay_scene(

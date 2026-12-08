@@ -143,6 +143,7 @@ export const replayThemes = [briefingTheme, thermalTheme];
 
 export type PlayerRole = "self" | "ally" | "enemy" | "neutral";
 export interface PlayerStyle { role: PlayerRole; color: string; label: string }
+export type ReplayLabelColors = Omit<ReplayTheme["players"], "neutral">;
 
 export interface RosterPlayer { id: number; team: number | string }
 

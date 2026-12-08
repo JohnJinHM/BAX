@@ -4,6 +4,7 @@ import { getLocale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { shallowRef, type ShallowRef } from "vue";
+import type { ReplayLabelColors } from "../replay/theme";
 
 import type { HistoryRow } from "./bindings/HistoryRow";
 import type { ImportSummary } from "./bindings/ImportSummary";
@@ -183,6 +184,7 @@ export const commands = {
   matchReport: (id: number) => invoke<MatchReportView | null>("match_report", { id }),
   matchDestructions: (id: number) => invoke<MatchDestructions | null>("match_destructions", { id }),
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
+  replayLabelColors: () => invoke<ReplayLabelColors | null>("replay_label_colors"),
   hasMatchReplay: (id: number) => invoke<boolean>("has_match_replay", { id }),
   /** 本场回放整理成的场景，供回放查看器播放；本机没有回放时为 null。 */
   async replayScene(id: number) {

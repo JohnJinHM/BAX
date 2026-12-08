@@ -13,6 +13,7 @@ import type { ReplaySceneFile } from "../shared/bindings/ReplaySceneFile";
 import "./replay-skin.css";
 
 const props = defineProps<{ scene: ReplaySceneFile; observer: number | null; palette: ViewerPalette }>();
+const activeObserver = ref<number | null>(null);
 
 const host = ref<HTMLDivElement | null>(null);
 const error = ref("");
@@ -56,10 +57,16 @@ async function load() {
   if (!viewer) return;
   const request = ++revision;
   error.value = "";
+  activeObserver.value = null;
   viewer.clear("正在整理回放…");
   try {
     await viewer.load(props.scene, props.observer);
-    if (request === revision) viewer?.setPlaying(true);
+    if (request === revision && viewer) {
+      activeObserver.value = viewer.observer;
+      // 载入地图期间，调用方可能已切换到同一场回放的另一位玩家。
+      if (props.observer !== null && props.observer !== activeObserver.value) setObserver(props.observer);
+      viewer.setPlaying(true);
+    }
   } catch (e) {
     if (request !== revision || !viewer) return;
     error.value = errorText(e);
@@ -87,7 +94,12 @@ onBeforeUnmount(() => {
 });
 watch(() => props.scene, () => void load());
 watch(() => props.palette, palette => viewer?.setPalette(onMap(palette)));
-watch(() => props.observer, id => { if (id !== null) viewer?.setObserver(id); });
+function setObserver(id: number) {
+  if (!viewer) return;
+  viewer.setObserver(id);
+  activeObserver.value = viewer.observer;
+}
+watch(() => props.observer, id => { if (id !== null) setObserver(id); });
 // 换皮肤或个人调整后：地图主题与画面上的队伍色可能变了，画布上的读数（击毁报幕、轨迹图图例）要按新配色重画。
 // 战报配色本身也依赖外观，上面的 palette 监听通常会先触发；这里再设一次，setPalette 对相同的颜色不做事
 watch(appearanceRevision, () => {
@@ -101,6 +113,14 @@ watch(appearanceRevision, () => {
 
 <template>
   <div class="match-replay">
+    <label v-if="palette.playerColors && scene.players.length > 1" class="perspective">
+      {{ tr("回放配色视角") }}
+      <select :value="activeObserver ?? undefined" :disabled="activeObserver === null" @change="setObserver(Number(($event.target as HTMLSelectElement).value))">
+        <option v-for="player in scene.players" :key="player.id" :value="player.id">
+          {{ player.name || tr("玩家 #{0}", player.id) }}
+        </option>
+      </select>
+    </label>
     <div ref="host" class="viewer bax-replay" />
     <Teleport v-if="colorHost" :to="colorHost">
       <ReplaySmokeColors :match="scene.match" :theme="mapTheme" @change="setSmokeColors" />
@@ -113,6 +133,7 @@ watch(appearanceRevision, () => {
 
 <style scoped>
 .match-replay { margin-top: 10px; }
+.perspective { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .viewer {
   height: max(380px, calc(100dvh - 200px));
   border-radius: var(--bax-radius-sm);
