@@ -59,6 +59,7 @@ interface Settings {
   "ui.gameLifecycle": { exitWithGame: boolean };
   "ui.radarBaselines": Record<string, number>;
   "ui.reportPlayerColors": { enabled: boolean } & Partial<Record<PlayerColorSlot, string>>;
+  "ui.replayLabelColors": { source: "game" | "import" | "bax"; code: string };
   "ui.skin": SkinSettings;
   "ui.sortie": { height: number; playersHeight: number };
   "ui.overlay": OverlayAppearance;
@@ -71,6 +72,7 @@ export const defaults: Settings = {
   "ui.gameLifecycle": { exitWithGame: false },
   "ui.radarBaselines": {},
   "ui.reportPlayerColors": { enabled: false },
+  "ui.replayLabelColors": { source: "game", code: "" },
   "ui.skin": defaultAppearance,
   "ui.sortie": { height: 600, playersHeight: 400 },
   "ui.overlay": {

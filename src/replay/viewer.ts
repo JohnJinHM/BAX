@@ -20,7 +20,7 @@ import { ProjectileLayer } from "./projectiles";
 import { prepareScene, radarLabelAt, sampleTrack, supplyLabelAt, type ReplayScene, type SceneFile } from "./scene";
 import { INITIAL_YAW, ReplayStage, type Projection } from "./stage";
 import { heightfieldTerrain, type ReplayTerrain } from "./terrain";
-import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayTheme } from "./theme";
+import { assignPlayerStyles, briefingTheme, playerLabels, type PlayerStyle, type ReplayLabelColors, type ReplayTheme } from "./theme";
 import { TrailLayer } from "./trails";
 import { roleKindOf } from "./unit-kinds";
 import { UnitLayer } from "./unit-layer";
@@ -52,6 +52,8 @@ export interface ViewerOptions {
 export interface ViewerPalette {
   /** 默认战报只区分阵营；轨迹图的玩家模式需要独立的玩家色。 */
   teamColorsOnly?: boolean;
+  /** 随观察者分配的标签色，独立于阵营和目标区配色。 */
+  playerColors?: ReplayLabelColors;
   teams: Record<"alpha" | "bravo", string>;
   stylesFor(players: ReplayScene["players"]): Map<number, PlayerStyle>;
 }
@@ -330,7 +332,7 @@ export class ReplayViewer {
     localizeTemplate(this.root);
     if (options.optionsHost) localizeTemplate(options.optionsHost);
     this.disposers.push(onLocaleChange(() => {
-      if (!this.options.palette) this.applyTheme();
+      if (!this.options.palette || this.options.palette.playerColors) this.applyTheme();
       else this.refreshDisplayText();
     }));
     this.applyTheme();
@@ -564,7 +566,7 @@ export class ReplayViewer {
 
   trailColors() {
     return { teams: this.options.palette?.teams ?? this.theme.objective,
-      styles: this.options.palette?.teamColorsOnly ? undefined : this.styles };
+      styles: this.options.palette?.teamColorsOnly && !this.options.palette.playerColors ? undefined : this.styles };
   }
 
   async openTrailMap(opener = document.activeElement instanceof HTMLElement ? document.activeElement : null) {
@@ -627,7 +629,9 @@ export class ReplayViewer {
     const previous = this.options.palette;
     this.options.palette = palette;
     if (!this.match) return;
-    if (previous?.teams.alpha === palette.teams.alpha && previous.teams.bravo === palette.teams.bravo && previous.teamColorsOnly === palette.teamColorsOnly) {
+    if (previous?.teams.alpha === palette.teams.alpha && previous.teams.bravo === palette.teams.bravo
+        && previous.teamColorsOnly === palette.teamColorsOnly && previous.playerColors === palette.playerColors) {
+      if (palette.playerColors) return;
       const styles = palette.stylesFor(this.match.scene.players);
       if (styles.size === this.styles.size && [...styles].every(([id, style]) => {
         const old = this.styles.get(id);
@@ -646,11 +650,17 @@ export class ReplayViewer {
   private applyTheme() {
     const base = this.options.theme ?? briefingTheme;
     const palette = this.options.palette;
-    const theme = this.theme = palette ? { ...base, objective: { ...base.objective, ...palette.teams } } : base;
+    const theme = this.theme = palette ? {
+      ...base,
+      objective: { ...base.objective, ...palette.teams },
+      players: palette.playerColors ? { ...base.players, ...palette.playerColors } : base.players,
+    } : base;
     const players = this.match?.scene.players ?? [];
-    this.styles = palette?.stylesFor(players) ?? assignPlayerStyles(theme, players, this.observerId, this.options.labels ?? {
-      self: translateLabel(playerLabels.self), ally: translateLabel(playerLabels.ally), enemy: translateLabel(playerLabels.enemy),
-    });
+    this.styles = palette && !palette.playerColors
+      ? palette.stylesFor(players)
+      : assignPlayerStyles(theme, players, this.observerId, this.options.labels ?? {
+        self: translateLabel(playerLabels.self), ally: translateLabel(playerLabels.ally), enemy: translateLabel(playerLabels.enemy),
+      });
     this.match?.setStyles(this.styles, theme, this.observerId, !!palette);
     this.stage.setTheme(theme);
     this.units.setTheme(theme);

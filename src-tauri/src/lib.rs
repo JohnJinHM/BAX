@@ -7,6 +7,7 @@ pub mod game_watch;
 mod hotkeys;
 mod overlay;
 mod placement;
+mod replay_label_colors;
 mod snap;
 mod tray;
 mod updater;

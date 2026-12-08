@@ -382,12 +382,14 @@ test('replay page opens the embedded file ID and ignores stale reads and downloa
     useSnapshot: () => shallowRef({ selfId: 456 }), errorText: String,
     commands: {
       replayScene: id => { assert.equal(id, selectedReplay.value.id); return pending(reads); },
+      replayLabelColors: async () => null,
       downloadReplay: id => { assert.equal(id, selectedReplay.value.id); return pending(downloads); },
       importReplay: (...args) => { assert.equal(args.length, 0); return pending(picks); },
     },
   }, {
     './navigation': { currentTab: ref('replay'), selectedReplay, openReplay: target => { selectedReplay.value = target; } },
     './report-chart': { useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
+    '../shared/settings': { useSetting: () => ref({ source: 'game', code: '' }) },
   });
   const app = renderer.createApp(panel);
   app.mount({});
@@ -415,6 +417,88 @@ test('replay page opens the embedded file ID and ignores stale reads and downloa
     assert.equal(state.scene.match, 40);
     assert.equal(state.observer, 456);
     assert.equal(reads.length, 3, 'a newly imported scene is already decoded');
+  } finally { app.unmount(); }
+});
+
+test('replay uses the selected color source and discards stale game settings', async () => {
+  const selectedReplay = shallowRef({ id: 10 });
+  const code = 'Zv8A3NzcUP+WALaSYuD/AEu9rjsC/11dugBK/1neiwCt';
+  const replayColors = loadTs('../src/replay/label-colors.ts');
+  const palette = replayColors.parseReplayLabelCode(code);
+  const settings = ref({ source: 'game', code: '' });
+  const reads = [];
+  const teams = { alpha: '#123456', bravo: '#ABCDEF' };
+  const panel = component('ReplayPanel', {
+    useSnapshot: () => shallowRef({ selfId: 10 }), errorText: String,
+    commands: {
+      replayScene: async id => ({ match: id, players: [] }),
+      replayLabelColors: () => new Promise(resolve => reads.push(resolve)),
+    },
+  }, {
+    './navigation': { currentTab: ref('replay'), selectedReplay },
+    './report-chart': { colors: ref(teams), useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
+    '../shared/report-player-colors': loadTs('../src/shared/report-player-colors.ts'),
+    '../replay/label-colors': replayColors,
+    '../shared/settings': { useSetting: () => settings },
+  });
+  const app = renderer.createApp(panel);
+  app.mount({});
+  try {
+    await flush();
+    const state = app._instance.setupState;
+    assert.equal(state.mapPalette.playerColors, undefined);
+    reads[0](palette);
+    await flush();
+    assert.equal(state.mapPalette.playerColors, palette);
+    assert.deepEqual({ ...state.mapPalette.teams }, teams);
+
+    selectedReplay.value = { id: 11 };
+    await flush();
+    assert.equal(state.mapPalette.playerColors, undefined);
+    settings.value = { source: 'import', code };
+    await flush();
+    reads[1]({ ...palette, self: '#000000' });
+    await flush();
+    assert.deepEqual(state.mapPalette.playerColors, palette);
+    settings.value = { source: 'import', code: 'invalid' };
+    assert.equal(state.mapPalette.playerColors, undefined);
+    settings.value = { source: 'bax', code };
+    assert.equal(state.mapPalette.playerColors, undefined);
+  } finally { app.unmount(); }
+});
+
+test('an invalid replay color import leaves the saved source and code intact', async () => {
+  const code = 'Zv8A3NzcUP+WALaSYuD/AEu9rjsC/11dugBK/1neiwCt';
+  const settings = ref({ source: 'game', code: '' });
+  const saves = [];
+  const panel = component('ReplayColorSettings', {
+    useSnapshot: () => shallowRef(snapshotData()), errorText: String,
+  }, {
+    '../replay/label-colors': loadTs('../src/replay/label-colors.ts'),
+    '../shared/settings': {
+      useSetting: () => settings,
+      saveSetting: async (current, key, patch) => {
+        assert.equal(key, 'ui.replayLabelColors');
+        saves.push(patch);
+        settings.value = { ...current, ...patch };
+      },
+    },
+  });
+  const app = renderer.createApp(panel);
+  app.mount({});
+  try {
+    const state = app._instance.setupState;
+    await state.selectSource({ target: { value: 'import' } });
+    state.code = 'invalid';
+    state.importColors();
+    assert.equal(saves.length, 0);
+    assert.equal(settings.value.source, 'game');
+    assert.match(state.failure, /11/);
+    state.code = ` ${code} `;
+    state.importColors();
+    await flush();
+    assert.deepEqual({ ...settings.value }, { source: 'import', code });
+    assert.equal(state.failure, '');
   } finally { app.unmount(); }
 });
 

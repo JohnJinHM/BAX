@@ -24,6 +24,7 @@ import { appearanceRevision } from "../shared/skin";
 import { type SkinId, skins } from "../shared/skins";
 import PlayerDisplaySettings from "./PlayerDisplaySettings.vue";
 import ReportColorSettings from "./ReportColorSettings.vue";
+import ReplayColorSettings from "./ReplayColorSettings.vue";
 import RadarBaselineSettings from "./RadarBaselineSettings.vue";
 import LogDirectory from "./LogDirectory.vue";
 
@@ -332,6 +333,7 @@ async function exportDiag() {
     </div>
 
     <ReportColorSettings />
+    <ReplayColorSettings />
 
     <h3>{{ tr("字号与间距") }}</h3>
     <div class="grid">
