@@ -177,6 +177,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE report_player_units ADD COLUMN model_values TEXT;",
     // v15: refresh the derived deployment indexes of previously misattributed transfers.
     "",
+    "ALTER TABLE report_player_units ADD COLUMN destruction_score INTEGER;",
+    "ALTER TABLE report_player_units ADD COLUMN loss_score INTEGER;",
 ];
 
 /// 从接口取得的一份玩家资料，准备写入长期库。
@@ -330,6 +332,9 @@ impl Store {
             }
             if version == 15 {
                 crate::reports::reindex_transfers(conn)?;
+            }
+            if version == 17 {
+                crate::reports::backfill_combat_scores(conn)?;
             }
             Ok(())
         })?;

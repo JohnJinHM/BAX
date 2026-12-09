@@ -5,7 +5,7 @@ import { loadTs } from './load-ts.mjs';
 const { resolveLocale, setLocale, t } = loadTs('../src/i18n/index.ts');
 const { tr, compactLabel, specializationName } = loadTs('../src/i18n/vue.ts');
 const { loadoutCaption, unitName } = loadTs('../src/main/unit-labels.ts');
-const { preferenceAxes } = loadTs('../src/shared/player-analysis.ts');
+const { combatAxes, preferenceAxes } = loadTs('../src/shared/player-analysis.ts');
 const { badgeSymbol, placement } = loadTs('../src/shared/player-display.ts');
 const { computed } = loadTs('vue');
 
@@ -62,12 +62,13 @@ test('English messages retain the same arguments as the source language', () => 
 
 test('compact HUD captions and radar badges follow a language switch without changing the full labels', () => {
   const jet = preferenceAxes.find(axis => axis.key === 'jet');
-  const reading = computed(() => [compactLabel('胜率'), tr('胜率'), jet.label, jet.symbol]);
-  assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空']);
+  const survival = combatAxes.find(axis => axis.key === 'lossPer45');
+  const reading = computed(() => [compactLabel('胜率'), tr('胜率'), jet.label, jet.symbol, survival.label]);
+  assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空', '生存']);
   setLocale('en');
-  assert.deepEqual(reading.value, ['Odds', 'Win rate', 'Fixed-wing', 'Air']);
+  assert.deepEqual(reading.value, ['Odds', 'Win rate', 'Fixed-wing', 'Air', 'Survival']);
   assert.equal(tr('{0} 场在等战报', 1), '1 report pending');
   assert.equal(tr('{0} 场在等战报', 4), '4 reports pending');
   setLocale('zh-CN');
-  assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空']);
+  assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空', '生存']);
 });

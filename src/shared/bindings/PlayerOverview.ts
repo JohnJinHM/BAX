@@ -3,4 +3,4 @@ import type { ModelRanking } from "./ModelRanking";
 import type { ProfileSummary } from "./ProfileSummary";
 import type { UnitPreference } from "./UnitPreference";
 
-export type PlayerOverview = { profile: ProfileSummary | null, games: number, efficiencyGames: number, combat: [number | null, number | null, number | null, number | null], preference: UnitPreference | null, deployed: ModelRanking, opening: ModelRanking, };
+export type PlayerOverview = { profile: ProfileSummary | null, games: number, destructionGames: number, lossGames: number, efficiencyGames: number, combat: [number | null, number | null, number | null, number | null], preference: UnitPreference | null, deployed: ModelRanking, opening: ModelRanking, };

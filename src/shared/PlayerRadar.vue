@@ -7,7 +7,7 @@ import { useRadarBaselines } from "./settings";
 import { useSnapshot } from "./engine";
 import { axisRatio, calibratedAxes, referenceValue, type RadarAxis } from "./player-analysis";
 
-const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; efficiencyGames?:number; compact?:boolean; readOnly?:boolean}>();
+const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; destructionGames?:number; lossGames?:number; efficiencyGames?:number; compact?:boolean; readOnly?:boolean}>();
 const passive = computed(() => props.compact || props.readOnly);
 const baselines = useRadarBaselines(useSnapshot());
 const axes = computed(() => calibratedAxes(props.axes, baselines.value));
@@ -30,15 +30,15 @@ function displayValue(i:number, compact = false) {
   const value = props.values[i];
   if (!props.games || value == null) return "–";
   const { key, unit } = axes.value[i];
-  if (compact && locale.value === "en" && (key === "kills" || key === "objectives")) return format(value);
+  if (compact && locale.value === "en" && key === "objectives") return format(value);
   if (compact && key === "efficiency") return format(value)+tr("/分钟");
   return format(value)+(unit === "%" ? "" : " ")+unit;
 }
 const benchmark = computed(() => ring(axes.value.map(axis => 68 * axisRatio(axis, referenceValue(axis)) / max.value)));
 const combatHints: Record<string,string> = {
-  get kills() { return tr("平均每场击毁的敌方单位数量，取自战报的官方击毁统计。"); },
+  get destructionPer45() { return tr("每场用官方击毁分（摧毁敌方单位的价值）除以实际对局分钟数，再乘以 45。各有效排位对局取等权平均。"); },
   get objectives() { return tr("每场战报记录的占点次数。"); },
-  get survival() { return tr("每场用 1 减去损失数占原出兵次数的比例，最低记为 0，再取场均。"); },
+  get lossPer45() { return tr("每场用官方损失分除以对局分钟数，再乘以 45，对有效排位取平均。损失越少，点越靠外。"); },
   get efficiency() { return tr("每场的官方累计出兵分（含回收架次）除以整场分钟数，再对有效对局取平均。"); },
 };
 const tips = computed(() => [
@@ -46,12 +46,13 @@ const tips = computed(() => [
     const rule = combatHints[axis.key] ?? tr("仅统计出兵价值可核对的排位对局。每场用{0}的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再取场均。", axis.label);
     const reference = referenceValue(axis).toLocaleString(locale.value, { maximumFractionDigits: 3 });
     const withUnit = (n: string) => n + " " + axis.unit;
-    const range = tr("参考基准 {0}（低值 {1} · 高值 {2}）", withUnit(reference), withUnit(format(axis.low)), withUnit(format(axis.base)));
-    const sample = axis.key === "efficiency" ? tr("有效对局 {0} 场。", props.efficiencyGames ?? 0) : "";
+    const range = tr(axis.lowerIsBetter ? "参考基准 {0}（外圈 {1} · 中心 {2}）" : "参考基准 {0}（低值 {1} · 高值 {2}）", withUnit(reference), withUnit(format(axis.low)), withUnit(format(axis.base)));
+    const count = axis.key === "destructionPer45" ? props.destructionGames : axis.key === "lossPer45" ? props.lossGames : axis.key === "efficiency" ? props.efficiencyGames : undefined;
+    const sample = count == null ? "" : tr("有效对局 {0} 场。", count);
     return {key:axis.key,title:axis.label,detail:rule+sample+tr("\n\n玩家场均 ")+displayValue(i)+"  ·  "+range};
   }),
   {key:"average",title:tr("玩家场均"),detail:tr("实线表示玩家在有效归档对局中的场均值。轴旁标注实际数值。")},
-  {key:"baseline",title:tr("参考基准"),detail:tr("虚线连接各轴参考值，默认取玩家场均的 P50。参考值对应一半半径，两侧分别按低值与高值缩放。超过高值时全图等比扩展。")},
+  {key:"baseline",title:tr("参考基准"),detail:tr("虚线连接各轴参考值，默认取玩家场均的 P50。参考值对应一半半径，两侧分别按低值与高值缩放。表现超出外圈时全图等比扩展。")},
 ]);
 </script>
 <template>

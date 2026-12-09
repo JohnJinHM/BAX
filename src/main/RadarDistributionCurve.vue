@@ -104,7 +104,7 @@ function end(event: PointerEvent) {
       <text v-for="i in [0,1,2,3,4]" :key="i" :x="x(max*(i/4))" :y="bottom+21"
         :text-anchor="i===4 ? 'end' : 'middle'">{{ format(max*(i/4)) }}</text>
     </svg>
-    <div class="curve-legend"><span class="low">{{ tr("低值") }}</span><span class="median">{{ tr("参考线") }}</span><span class="base">{{ tr("高值门槛") }}</span><small>{{ tr("横轴 · {0}", axis.unit) }}</small></div>
+    <div class="curve-legend"><span class="low">{{ axis.lowerIsBetter ? tr("外圈（低损失）") : tr("低值") }}</span><span class="median">{{ tr("参考线") }}</span><span class="base">{{ axis.lowerIsBetter ? tr("中心（高损失）") : tr("高值门槛") }}</span><small>{{ tr("横轴 · {0}", axis.unit) }}</small></div>
     <div class="summary">
       <div v-for="stat in [{ label: tr('低值及以下'), count: below }, { label: tr('超过高值门槛'), count: above }]" :key="stat.label">
         <span>{{ stat.label }}</span>

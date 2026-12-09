@@ -147,6 +147,17 @@ pub struct HistoryRow {
 pub(crate) mod values;
 
 const INDEX_UNITS: &str = include_str!("reports/index-units.sql");
+const INDEX_COMBAT_SCORES: &str = include_str!("reports/index-combat-scores.sql");
+
+pub(crate) fn backfill_combat_scores(conn: &Connection) -> Result<()> {
+    let mut reports = conn.prepare("SELECT match_id, raw FROM match_reports")?;
+    let mut index = conn.prepare(INDEX_COMBAT_SCORES)?;
+    let mut rows = reports.query([])?;
+    while let Some(row) = rows.next()? {
+        index.execute(params![row.get::<_, i64>(0)?, row.get::<_, String>(1)?])?;
+    }
+    Ok(())
+}
 
 fn indexed_units(row: &rusqlite::Row<'_>) -> Result<BTreeSet<i64>> {
     serde_json::from_str(&row.get::<_, String>(1)?)
@@ -200,6 +211,8 @@ pub struct FightMember {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct FightPerformance {
     pub kills: i64,
+    pub destruction_score: Option<i64>,
+    pub loss_score: Option<i64>,
     pub losses: i64,
     pub objectives: i64,
     pub supplied_allies: i64,
@@ -212,9 +225,9 @@ pub struct RadarGame {
     pub player: PlayerId,
     pub match_id: MatchId,
     pub deployed: i64,
-    pub kills: i64,
+    pub destruction_score: Option<i64>,
     pub objectives: i64,
-    pub losses: i64,
+    pub loss_score: Option<i64>,
     pub spawned_score: Option<i64>,
     pub duration_secs: Option<i64>,
     pub model_values: Option<BTreeMap<i64, i64>>,
@@ -283,7 +296,7 @@ impl Store {
             )
         };
         let sql = format!(
-            "SELECT i.player_id, i.match_id, i.kills, i.objectives, i.losses, i.spawned_score,
+            "SELECT i.player_id, i.match_id, i.destruction_score, i.objectives, i.loss_score, i.spawned_score,
                     r.duration_secs, i.model_values, {deployment_column}, r.start_time
              FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
@@ -314,9 +327,9 @@ impl Store {
                 RadarGame {
                     player: PlayerId(id_from_db(row.get(0)?)),
                     match_id: MatchId(id_from_db(row.get(1)?)),
-                    kills: row.get(2)?,
+                    destruction_score: row.get(2)?,
                     objectives: row.get(3)?,
-                    losses: row.get(4)?,
+                    loss_score: row.get(4)?,
                     spawned_score: row.get(5)?,
                     duration_secs: row.get(6)?,
                     model_values,
@@ -413,7 +426,7 @@ impl Store {
                      LEFT JOIN match_players log ON log.match_id=s.match_id AND log.player_id=s.player_id
                      LEFT JOIN players profile ON profile.id=s.player_id WHERE s.match_id=i.match_id), i.spawned_score, c.mode, ",
              include_str!("reports/is-draw.sql"),
-             ", i.model_values FROM report_player_units i JOIN match_reports r USING(match_id)
+             ", i.model_values, i.destruction_score, i.loss_score FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN matches m ON m.id=i.match_id
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
@@ -465,6 +478,8 @@ impl Store {
                     .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?,
                 performance: FightPerformance {
                     kills: row.get(13)?,
+                    destruction_score: row.get(22)?,
+                    loss_score: row.get(23)?,
                     losses: row.get(14)?,
                     objectives: row.get(15)?,
                     supplied_allies: row.get(16)?,
@@ -713,6 +728,8 @@ impl Store {
                 players.insert(PlayerId(id_from_db(row.get(0)?)));
             }
         }
+        tx.prepare_cached(INDEX_COMBAT_SCORES)?
+            .execute(params![id_to_db(id.get()), raw])?;
         values::saved(&tx, id_to_db(id.get()), raw)?;
         tx.commit()?;
         Ok(players)

@@ -275,9 +275,9 @@ async function refresh(id: number, manual = true) {
       <div><label>{{ tr("资料时间") }}</label><span>{{ ago(detail.fetchedAt, now) }}</span></div>
     </div>
     <div class="radars">
-      <PlayerRadar :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :efficiency-games="averages.efficiencyGames" />
+      <PlayerRadar :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :destruction-games="averages.destructionGames" :loss-games="averages.lossGames" :efficiency-games="averages.efficiencyGames" />
       <PlayerRadar :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
-      <p v-if="archiveReady && Math.min(averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">{{ tr("部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。") }}</p>
+      <p v-if="archiveReady && Math.min(averages.destructionGames, averages.lossGames, averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">{{ tr("部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。") }}</p>
     </div>
     </div>
     <p v-else-if="loading" class="hint">{{ tr("正在读取…") }}</p>

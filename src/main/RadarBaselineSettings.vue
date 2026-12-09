@@ -9,7 +9,7 @@ import RadarDistributionCurve from "./RadarDistributionCurve.vue";
 const groups = [{ get title() { return tr("作战效能"); }, axes: combatAxes }, { get title() { return tr("单位偏好"); }, axes: preferenceAxes }];
 const defaults = [...combatAxes, ...preferenceAxes];
 const columns = [
-  { field: "low", get label() { return tr("低值"); } }, { field: "median", get label() { return tr("参考线"); } }, { field: "base", get label() { return tr("高值门槛"); } },
+  { field: "low", get label() { return selected.value.lowerIsBetter ? tr("外圈（低损失）") : tr("低值"); } }, { field: "median", get label() { return tr("参考线"); } }, { field: "base", get label() { return selected.value.lowerIsBetter ? tr("中心（高损失）") : tr("高值门槛"); } },
 ] as const;
 const saved = useRadarBaselines(useSnapshot());
 const current = computed(() => Object.fromEntries(calibratedAxes(defaults, saved.value).map(a => [a.key, a])));
@@ -131,6 +131,7 @@ async function persist(reset: boolean) {
           </div>
           <fieldset :disabled="busy">
             <legend>{{ tr("{0}基准", selected.label) }} <small>{{ selected.unit }}</small></legend>
+            <p v-if="selected.lowerIsBetter" class="hint">{{ tr("损失越少越靠外：低值在外圈，高值在中心。") }}</p>
             <label v-for="col in columns" :key="col.field">
               <span>{{ col.label }}</span>
               <input type="number" required step="any" inputmode="decimal"
@@ -139,7 +140,7 @@ async function persist(reset: boolean) {
                 :value="inputValue(selected,col.field)" @input="edit(col.field,($event.target as HTMLInputElement).value)" />
             </label>
             <p v-if="!validRadarAxis(draft)" id="radar-range-error" class="error" role="status">{{ tr("低值须 ≥ 0，高值须大于低值，参考线须在两者之间{0}。", selected.unit==='%' ? tr("，百分比上限为 100%") : '') }}</p>
-            <p class="hint default-values">{{ tr("默认 P10 / P50 / P90") }}<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> {{ tr("· 样本 {0}", selected.key==='recon' ? 'B' : 'A') }}</p>
+            <p class="hint default-values">{{ tr("默认 P10 / P50 / P90") }}<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> {{ (selected.key === 'destructionPer45' || selected.lowerIsBetter) ? tr("· 本机与外部随机排位") : tr("· 样本 {0}", selected.key==='recon' ? 'B' : 'A') }}</p>
             <button type="button" class="reset-axis" :disabled="columns.every(c => draft[c.field]===selected[c.field])" @click="restoreSelected">{{ tr("还原此轴") }}</button>
           </fieldset>
         </div>

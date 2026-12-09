@@ -104,14 +104,28 @@ test('team columns keep the perspective team left even on a narrow plot or with 
 
 test('radars average each player-game rate and omit ineligible games', () => {
   const model = {id:5,name:'Scout',class:'recon'};
-  const a = {mode:'ranked',team:'alpha', durationSecs:600, performance:{kills:8,losses:2,objectives:1,spawnedScore:2000},
+  const a = {mode:'ranked',team:'alpha', durationSecs:600, performance:{kills:8,destructionScore:1750,lossScore:800,losses:2,objectives:1,spawnedScore:2000},
     composition:[{class:'recon',count:2,value:90},{class:'supply',count:2,value:200}],opening:[],deployedUnits:[model],modelValues:{5:90}};
-  const b = {...a,team:'bravo',durationSecs:1800,performance:{kills:4,losses:0,objectives:3,spawnedScore:10200},
+  const b = {...a,team:'bravo',durationSecs:1800,performance:{kills:4,destructionScore:850,lossScore:0,losses:0,objectives:3,spawnedScore:10200},
     composition:[{class:'infantry',count:8,value:60}],opening:[model],modelValues:{5:60}};
   const fights = [...Array(20).fill({...a,mode:'custom'}), {...b,mode:'pve'}, {...a,mode:'unknown'}, a,b,{...a,team:'spectators'}, {...a,composition:[],opening:null,deployedUnits:[],modelValues:null}];
   const result = playerAverages(fights);
   assert.equal(result.games,2);
-  assert.deepEqual(result.combat,[6,2,75,270]);
+  assert.deepEqual(result.combat,[4575,2,1800,270]);
+  assert.equal(result.destructionGames,2);
+  assert.equal(result.lossGames,2);
+  const missingLoss=playerAverages([b,{...a,performance:{...a.performance,lossScore:null}},{...b,durationSecs:0}]);
+  assert.deepEqual([missingLoss.lossGames,missingLoss.combat[2]],[1,0]);
+  const unknown = {...a,performance:{...a.performance,destructionScore:null}};
+  const zero = {...a,performance:{...a.performance,kills:0,destructionScore:0}};
+  const score = playerAverages([a,unknown,zero]);
+  assert.deepEqual([score.games,score.destructionGames,score.combat[0]], [3,2,3937.5]);
+  assert.equal(playerAverages([unknown]).combat[0],null);
+  for (const durationSecs of [0,-1,null]) {
+    const result = playerAverages([a,{...b,durationSecs}]);
+    assert.deepEqual([result.destructionGames,result.combat[0]], [1,7875]);
+  }
+  assert.equal(playerAverages([{...a,durationSecs:2700}]).combat[0],1750);
   assert.equal(result.efficiencyGames,2);
   const missing = {...a,performance:{...a.performance,spawnedScore:null}};
   const partial = playerAverages([a,missing,{...b,durationSecs:0}]);
@@ -169,26 +183,36 @@ test('composition and deployment detail use the same scoped units, including unt
 });
 
 test('effectiveness uses calibrated ranges while preferences keep independent reference shares', () => {
-  assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[18.373348873348874,53.42715617715621],[1.0,4.5],[24.73877775335822,61.51584492988853],[199.09448818897638,305.7284220209258]]);
+  assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[2972.940978077572,8674.642460170433],[1.0,4.5],[3145,8754.162866449513],[199.09448818897638,305.7284220209258]]);
   assert.ok(preferenceAxes.every(axis => axis.low >= 0 && axis.median >= axis.low && axis.median < axis.base));
   const infantry = preferenceAxes.find(axis => axis.key === 'infantry');
   assert.ok(infantry.low > 0);
   assert.equal(axisRatio(infantry,infantry.low),0);
   assert.equal(referenceValue(calibratedAxes([infantry],{'infantry.valueReference':0})[0]),infantry.median);
-  assert.deepEqual(combatAxes.map(referenceValue),[35.5,2.2283720930232653,44.5933109347034,247.1240661756352]);
+  assert.deepEqual(combatAxes.map(referenceValue),[5691.176470588235,2.2283720930232653,5987.575301204819,247.1240661756352]);
   assert.deepEqual(preferenceAxes.map(referenceValue),preferenceAxes.map(a=>a.median));
   for(const axis of combatAxes) {
+    if (axis.lowerIsBetter) {
+      assert.equal(axisRatio(axis,axis.low),1);
+      assert.equal(axisRatio(axis,axis.median),0.5);
+      assert.equal(axisRatio(axis,axis.base),0);
+      assert.equal(axisRatio(axis,axis.base+100),0);
+      assert.ok(axisRatio(axis,axis.low-100)>1);
+      for (const median of [axis.low,axis.base]) assert.equal(axisRatio({...axis,median},median),.5);
+      continue;
+    }
     assert.equal(axisRatio(axis,axis.low-1),0);
     assert.equal(axisRatio(axis,axis.low),0);
     assert.equal(axisRatio(axis,referenceValue(axis)),.5);
     assert.equal(axisRatio(axis,axis.base),1);
     assert.ok(Math.abs(axisRatio(axis,axis.base+(axis.base-axis.median))-1.5) < 1e-12);
   }
-  const saved = {kills:48.25,'kills.low':5,'kills.high':45,'objectives.low':6,'survival.high':101,
+  const saved = {kills:48.25,'kills.low':5,'kills.high':45,'destructionScore.reference':3200,'objectives.low':6,'survival.high':101,
     'efficiency.high':Infinity,recon:15.5,jet:0};
   const calibrated = calibratedAxes(combatAxes,saved);
-  assert.deepEqual(calibrated.map(a=>[a.low,a.base]),[[5,45],...combatAxes.slice(1).map(a=>[a.low,a.base])]);
-  assert.equal(referenceValue(calibrated[0]),25);
+  assert.deepEqual(calibrated.map(a=>[a.low,a.base]),combatAxes.map(a=>[a.low,a.base]));
+  assert.equal(referenceValue(calibrated[0]),combatAxes[0].median);
+  assert.equal(calibratedAxes(combatAxes,{...saved, "destructionPer45.low":500, "destructionPer45.reference":2000, "destructionPer45.high":9500})[0].median,2000);
   const recon = preferenceAxes[0];
   assert.deepEqual([recon.low, recon.median, recon.base], [4.89690198622153, 11.58972355293363, 17.94029415598852]);
   assert.equal(referenceValue(calibratedAxes(preferenceAxes,saved)[0]),recon.median);
@@ -231,7 +255,7 @@ test('independent reference and high values round-trip and apply to the preferen
   assert.equal(leadingPreference({games:1, percents:{recon:21}}, custom), null);
   assert.equal(leadingPreference({games:1, percents:{recon:22}}, custom).threshold, 21);
   const kills = combatAxes[0];
-  writeRadarAxis(settings, kills, { ...kills, base: 61 });
+  writeRadarAxis(settings, kills, { ...kills, base: kills.base+500 });
   assert.equal(calibratedAxes([kills], settings)[0].median, kills.median);
   writeRadarAxis(settings, kills, { ...kills, low:5, median:29, base:55 });
   assert.equal(calibratedAxes([kills], settings)[0].median, 29);
@@ -254,7 +278,7 @@ test('untouched installations and stored old defaults inherit the current calibr
   }
   const mixed = { ...legacy, 'kills.high':65, 'recon.valueReference':14, recon:33 };
   const updated = upgradeRadarBaselines(mixed);
-  assert.deepEqual(updated, {calibrationVersion:2, 'kills.high':65, 'recon.valueReference':14, recon:33});
+  assert.deepEqual(updated, {calibrationVersion:2, 'kills.low':10, 'kills.high':65, 'survival.low':30, 'survival.high':70, 'recon.valueReference':14, recon:33});
   assert.equal(calibratedAxes(combatAxes, updated)[0].low, combatAxes[0].low);
   assert.equal(calibratedAxes(preferenceAxes, updated)[0].base, preferenceAxes[0].base);
   assert.equal(mixed['kills.low'], 10);
@@ -268,22 +292,22 @@ test('valid legacy overrides outside the new range survive upgrade and unrelated
   const ranges = Object.fromEntries(effective.map(a => [a.key, [a.low,a.median,a.base]]));
   assert.deepEqual(ranges.recon, [preferenceAxes[0].low,20,22.86665379991257]);
   assert.deepEqual(ranges.tank, [0,2,preferenceAxes.find(a=>a.key==='tank').base]);
-  assert.deepEqual(ranges.kills, [10,12.5,15]);
+  assert.deepEqual(ranges.destructionPer45, [combatAxes[0].low,combatAxes[0].median,combatAxes[0].base]);
   assert.deepEqual(ranges.efficiency, [330,335,340]);
   for (const [i, axis] of axes.entries()) writeRadarAxis(saved, axis, effective[i]);
   assert.deepEqual(calibratedAxes(axes, upgradeRadarBaselines(JSON.parse(JSON.stringify(saved)))), effective);
   for (const axis of axes) writeRadarAxis(saved, axis, axis);
-  assert.deepEqual(saved, {calibrationVersion:2});
+  assert.deepEqual(saved, {calibrationVersion:2, 'kills.high':15});
 });
 
 test('each of the twelve custom lows persists, resets independently, and can equal a previous default', () => {
   const axes = [...combatAxes, ...preferenceAxes];
   const settings = upgradeRadarBaselines({});
-  const custom = axes.map(a => ({...a, low:a.key === 'kills' ? 10 : a.low + 0.25}));
+  const custom = axes.map(a => ({...a, low:a.key === 'efficiency' ? 200 : a.low + 0.25}));
   custom.forEach((draft,i) => writeRadarAxis(settings, axes[i], draft));
   const reopened = upgradeRadarBaselines(JSON.parse(JSON.stringify(settings)));
   assert.deepEqual(calibratedAxes(axes, reopened), custom);
-  assert.ok(custom.every(a => axisRatio(a, a.low) === 0));
+  assert.ok(custom.every(a => axisRatio(a, a.low) === (a.lowerIsBetter ? 1 : 0)));
   writeRadarAxis(reopened, axes[4], axes[4]);
   assert.equal(reopened['recon.valueLow'], undefined);
   assert.deepEqual(calibratedAxes(axes, reopened), custom.with(4, axes[4]));

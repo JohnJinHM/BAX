@@ -942,6 +942,70 @@ fn migrating_existing_data_leaves_a_backup_beside_the_database() {
 }
 
 #[test]
+fn v16_backfills_official_destruction_scores_and_refreshes_replaced_reports() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bax.db");
+    let raw = r#"{"matchInfo":{"Data":{"1":{"Destruction":2,"DestructionScore":950},"2":{},"3":{"Destruction":1},"4":{"DestructionScore":null},"5":{"DestructionScore":0},"6":{"DestructionScore":-1},"7":{"Destruction":null}}}}"#;
+    {
+        let old = db::open(Some(&path), &MIGRATIONS[..15], true)?;
+        old.execute(
+            "INSERT INTO match_reports(match_id,raw,fetched_at) VALUES(12,?1,1)",
+            [raw],
+        )?;
+        crate::reports::backfill_player_units(&old)?;
+    }
+    let mut store = Store::open(&path)?;
+    let scores = |store: &Store| -> Result<Vec<Option<i64>>> {
+        Ok(store.conn.prepare("SELECT destruction_score FROM report_player_units WHERE match_id=12 ORDER BY player_id")?
+            .query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    };
+    assert_eq!(
+        scores(&store)?,
+        [Some(950), Some(0), None, None, Some(0), None, None]
+    );
+    store.save_report(MatchId(12), r#"{"matchInfo":{"Data":{"1":{"Destruction":3,"DestructionScore":1700},"2":{"Destruction":1}}}}"#, Default::default(), t(200))?;
+    assert_eq!(scores(&store)?, [Some(1700), None]);
+    Ok(())
+}
+
+#[test]
+fn v17_backfills_loss_points_without_inheriting_survival_or_assuming_missing_scores() -> Result<()>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bax.db");
+    let raw = r#"{"matchInfo":{"Data":{"1":{"Losses":2,"LossesScore":800},"2":{},"3":{"Losses":1},"4":{"LossesScore":null},"5":{"LossesScore":0},"6":{"LossesScore":-1},"7":{"Losses":null}}}}"#;
+    {
+        let old = db::open(Some(&path), &MIGRATIONS[..16], true)?;
+        old.execute(
+            "INSERT INTO match_reports(match_id,raw,fetched_at) VALUES(12,?1,1)",
+            [raw],
+        )?;
+        crate::reports::backfill_player_units(&old)?;
+    }
+    let mut store = Store::open(&path)?;
+    let scores = |s: &Store| -> Result<Vec<Option<i64>>> {
+        Ok(s.conn
+            .prepare(
+                "SELECT loss_score FROM report_player_units WHERE match_id=12 ORDER BY player_id",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    assert_eq!(
+        scores(&store)?,
+        [Some(800), Some(0), None, None, Some(0), None, None]
+    );
+    store.save_report(
+        MatchId(12),
+        r#"{"matchInfo":{"Data":{"1":{"Losses":3},"2":{"LossesScore":1200}}}}"#,
+        Default::default(),
+        t(200),
+    )?;
+    assert_eq!(scores(&store)?, [None, Some(1200)]);
+    Ok(())
+}
+
+#[test]
 fn a_failed_migration_leaves_the_previous_version_in_place() {
     let dir = tempfile::tempdir().expect("临时目录");
     let path = dir.path().join("bax.db");
