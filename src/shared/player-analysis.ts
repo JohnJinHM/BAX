@@ -8,9 +8,9 @@ import type { UnitPreference } from "./bindings/UnitPreference";
 // Player-level P10/P50/P90: destruction and loss use random local + external matches, recon sample B, all others sample A.
 export interface RadarAxis { key:string; label:string; base:number; low:number; median:number; unit:string; symbol?:string; lowerIsBetter?:boolean }
 export const combatAxes: RadarAxis[] = [
-  {key:"destructionPer45", get label() { return compactLabel("击毁"); }, low:2972.940978077572, median:5691.176470588235, base:8674.642460170433, get unit() { return tr("分/45分钟"); }},
+  {key:"destructionPer45", get label() { return compactLabel("击毁"); }, low:3360.378101614809, median:5876.230128690386, base:8705, get unit() { return tr("分/45分钟"); }},
   {key:"objectives", get label() { return compactLabel("占领"); }, low:1.0, median:2.2283720930232653, base:4.5, get unit() { return tr("次"); }},
-  {key:"lossPer45", get label() { return tr("生存"); }, low:3145, median:5987.575301204819, base:8754.162866449513, get unit() { return tr("分/45分钟"); }, lowerIsBetter:true},
+  {key:"lossPer45", get label() { return tr("生存"); }, low:3525, median:6130.184010152285, base:8702.20588235294, get unit() { return tr("分/45分钟"); }, lowerIsBetter:true},
   {key:"efficiency", get label() { return tr("效率"); }, low:199.09448818897638, median:247.1240661756352, base:305.7284220209258, get unit() { return tr("分/分钟"); }},
 ];
 export const preferenceAxes: (RadarAxis & {key:UnitClass; symbol:string; median:number})[] = [
@@ -55,7 +55,7 @@ const previousPreferenceRanges: Record<string, [number, number, number]> = {
 
 // Old releases wrote only overrides. Treat a stored copy of a displayed default as inherited too.
 // Normalize on read so upgrading never requires a database write or opening Settings first.
-export function upgradeRadarBaselines(saved: Record<string, number>): Record<string, number> {
+function upgradeToCalibrationV2(saved: Record<string, number>): Record<string, number> {
   if (saved.calibrationVersion >= 2) return saved;
   const values = { ...saved, calibrationVersion: 2 } as Record<string, number>;
   // The local preview already used the new fields before its first versioned save.
@@ -87,6 +87,32 @@ export function upgradeRadarBaselines(saved: Record<string, number>): Record<str
       if (ref < axis.low) values[radarFieldKey(axis, "low")] = oldLow;
       if (ref > axis.base) values[radarFieldKey(axis, "base")] = oldHigh;
     }
+  }
+  return values;
+}
+
+// v3: the two 45-minute axes now exclude matches shorter than 15 minutes.
+const beforeMinDuration: Record<string, [number, number, number]> = {
+  destructionPer45: [2972.940978077572, 5691.176470588235, 8674.642460170433],
+  lossPer45: [3145, 5987.575301204819, 8754.162866449513],
+};
+export function upgradeRadarBaselines(saved: Record<string, number>): Record<string, number> {
+  if (saved.calibrationVersion >= 3) return saved;
+  const values: Record<string, number> = { ...upgradeToCalibrationV2(saved), calibrationVersion: 3 };
+  for (const axis of combatAxes) {
+    const old = beforeMinDuration[axis.key];
+    if (!old) continue;
+    const [lowKey, refKey, highKey] = (["low","median","base"] as const).map(field => radarFieldKey(axis, field));
+    if (!(lowKey in values || refKey in values || highKey in values)) continue;
+    const [low, median, base] = old;
+    const previous = calibratedAxes([{ ...axis, low, median, base }], values)[0];
+    if (values[lowKey] === low) delete values[lowKey];
+    if (values[highKey] === base) delete values[highKey];
+    if (!(lowKey in values || highKey in values) && values[refKey] === median) delete values[refKey];
+    // Keep a valid custom setting when a new inherited endpoint would cross it.
+    const nextLow = values[lowKey] ?? axis.low, nextHigh = values[highKey] ?? axis.base, ref = values[refKey];
+    if (!(lowKey in values) && (nextLow >= nextHigh || ref < nextLow)) values[lowKey] = previous.low;
+    if (!(highKey in values) && (nextLow >= nextHigh || ref > nextHigh)) values[highKey] = previous.base;
   }
   return values;
 }
@@ -152,6 +178,7 @@ export function leadingPreference(stats: UnitPreference | undefined, axes = pref
   }
   return best;
 }
+const MIN_COMBAT_SCORE_SECS = 15 * 60;
 const playing = (f: PlayerFight) => f.mode === "ranked" && (f.team === "alpha" || f.team === "bravo");
 export function playerAverages(fights: PlayerFight[]) {
   const combat = combatAxes.map(() => 0);
@@ -168,15 +195,17 @@ export function playerAverages(fights: PlayerFight[]) {
     const perf = f.performance;
     if (!total || !perf) continue;
     games++;
-    if (perf.destructionScore != null && perf.destructionScore >= 0 && f.durationSecs != null && f.durationSecs > 0) {
-      combat[0] += perf.destructionScore * 2700 / f.durationSecs;
-      destructionGames++;
+    if (f.durationSecs != null && f.durationSecs >= MIN_COMBAT_SCORE_SECS) {
+      if (perf.destructionScore != null && perf.destructionScore >= 0) {
+        combat[0] += perf.destructionScore * 2700 / f.durationSecs;
+        destructionGames++;
+      }
+      if (perf.lossScore != null && perf.lossScore >= 0) {
+        combat[2] += perf.lossScore * 2700 / f.durationSecs;
+        lossGames++;
+      }
     }
     combat[1] += perf.objectives;
-    if (perf.lossScore != null && perf.lossScore >= 0 && f.durationSecs != null && f.durationSecs > 0) {
-      combat[2] += perf.lossScore * 2700 / f.durationSecs;
-      lossGames++;
-    }
     if (perf.spawnedScore != null && perf.spawnedScore >= 0 && f.durationSecs != null && f.durationSecs > 0) {
       combat[3] += perf.spawnedScore * 60 / f.durationSecs;
       efficiencyGames++;

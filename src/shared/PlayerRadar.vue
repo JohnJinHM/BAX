@@ -36,9 +36,9 @@ function displayValue(i:number, compact = false) {
 }
 const benchmark = computed(() => ring(axes.value.map(axis => 68 * axisRatio(axis, referenceValue(axis)) / max.value)));
 const combatHints: Record<string,string> = {
-  get destructionPer45() { return tr("每场用官方击毁分（摧毁敌方单位的价值）除以实际对局分钟数，再乘以 45。各有效排位对局取等权平均。"); },
+  get destructionPer45() { return tr("只取至少 15 分钟的排位。每场用官方击毁分（摧毁敌方单位的价值）除以实际分钟数，再乘以 45，各场取等权平均。"); },
   get objectives() { return tr("每场战报记录的占点次数。"); },
-  get lossPer45() { return tr("每场用官方损失分除以对局分钟数，再乘以 45，对有效排位取平均。损失越少，点越靠外。"); },
+  get lossPer45() { return tr("只取至少 15 分钟的排位。每场用官方损失分除以实际分钟数，再乘以 45，各场取等权平均。损失越少，点越靠外。"); },
   get efficiency() { return tr("每场的官方累计出兵分（含回收架次）除以整场分钟数，再对有效对局取平均。"); },
 };
 const tips = computed(() => [

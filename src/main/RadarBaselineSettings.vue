@@ -140,7 +140,7 @@ async function persist(reset: boolean) {
                 :value="inputValue(selected,col.field)" @input="edit(col.field,($event.target as HTMLInputElement).value)" />
             </label>
             <p v-if="!validRadarAxis(draft)" id="radar-range-error" class="error" role="status">{{ tr("低值须 ≥ 0，高值须大于低值，参考线须在两者之间{0}。", selected.unit==='%' ? tr("，百分比上限为 100%") : '') }}</p>
-            <p class="hint default-values">{{ tr("默认 P10 / P50 / P90") }}<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> {{ (selected.key === 'destructionPer45' || selected.lowerIsBetter) ? tr("· 本机与外部随机排位") : tr("· 样本 {0}", selected.key==='recon' ? 'B' : 'A') }}</p>
+            <p class="hint default-values">{{ tr("默认 P10 / P50 / P90") }}<br><b>{{ rounded(selected.low) }} / {{ rounded(selected.median) }} / {{ rounded(selected.base) }}</b> {{ (selected.key === 'destructionPer45' || selected.lowerIsBetter) ? tr("· 本机与外部随机排位（至少 15 分钟）") : tr("· 样本 {0}", selected.key==='recon' ? 'B' : 'A') }}</p>
             <button type="button" class="reset-axis" :disabled="columns.every(c => draft[c.field]===selected[c.field])" @click="restoreSelected">{{ tr("还原此轴") }}</button>
           </fieldset>
         </div>

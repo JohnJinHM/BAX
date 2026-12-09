@@ -177,7 +177,7 @@ mod tests {
                     duration_secs: match id {
                         1 => Some(60),
                         21 => None,
-                        _ => Some(120),
+                        _ => Some(900),
                     },
                     ..Default::default()
                 },
@@ -187,11 +187,9 @@ mod tests {
         let view = from_archive(&store, PlayerId(1))?;
         assert_eq!(view.games, 21);
         assert_eq!(view.efficiency_games, 20);
-        assert_eq!(view.destruction_games, 20);
-        assert_eq!(
-            view.combat,
-            [Some(28485.), Some(0.), Some(14242.5), Some(15.75)]
-        );
+        assert_eq!(view.destruction_games, 19);
+        assert_eq!(view.loss_games, 19);
+        assert_eq!(view.combat, [Some(3960.), Some(0.), Some(1980.), Some(3.4)]);
         let preference = view.preference.expect("20 fully classified games");
         assert_eq!(preference.games, 20);
         assert!((preference.percents[&bax_core::report::UnitClass::Recon] - 30.).abs() < 1e-9);

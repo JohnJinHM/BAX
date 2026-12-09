@@ -104,14 +104,14 @@ test('team columns keep the perspective team left even on a narrow plot or with 
 
 test('radars average each player-game rate and omit ineligible games', () => {
   const model = {id:5,name:'Scout',class:'recon'};
-  const a = {mode:'ranked',team:'alpha', durationSecs:600, performance:{kills:8,destructionScore:1750,lossScore:800,losses:2,objectives:1,spawnedScore:2000},
+  const a = {mode:'ranked',team:'alpha', durationSecs:900, performance:{kills:8,destructionScore:1750,lossScore:800,losses:2,objectives:1,spawnedScore:3000},
     composition:[{class:'recon',count:2,value:90},{class:'supply',count:2,value:200}],opening:[],deployedUnits:[model],modelValues:{5:90}};
   const b = {...a,team:'bravo',durationSecs:1800,performance:{kills:4,destructionScore:850,lossScore:0,losses:0,objectives:3,spawnedScore:10200},
     composition:[{class:'infantry',count:8,value:60}],opening:[model],modelValues:{5:60}};
   const fights = [...Array(20).fill({...a,mode:'custom'}), {...b,mode:'pve'}, {...a,mode:'unknown'}, a,b,{...a,team:'spectators'}, {...a,composition:[],opening:null,deployedUnits:[],modelValues:null}];
   const result = playerAverages(fights);
   assert.equal(result.games,2);
-  assert.deepEqual(result.combat,[4575,2,1800,270]);
+  assert.deepEqual(result.combat,[3262.5,2,1200,270]);
   assert.equal(result.destructionGames,2);
   assert.equal(result.lossGames,2);
   const missingLoss=playerAverages([b,{...a,performance:{...a.performance,lossScore:null}},{...b,durationSecs:0}]);
@@ -119,12 +119,15 @@ test('radars average each player-game rate and omit ineligible games', () => {
   const unknown = {...a,performance:{...a.performance,destructionScore:null}};
   const zero = {...a,performance:{...a.performance,kills:0,destructionScore:0}};
   const score = playerAverages([a,unknown,zero]);
-  assert.deepEqual([score.games,score.destructionGames,score.combat[0]], [3,2,3937.5]);
+  assert.deepEqual([score.games,score.destructionGames,score.combat[0]], [3,2,2625]);
   assert.equal(playerAverages([unknown]).combat[0],null);
-  for (const durationSecs of [0,-1,null]) {
+  for (const durationSecs of [0,-1,null,899]) {
     const result = playerAverages([a,{...b,durationSecs}]);
-    assert.deepEqual([result.destructionGames,result.combat[0]], [1,7875]);
+    assert.deepEqual([result.destructionGames,result.lossGames,result.combat[0],result.combat[2]], [1,1,5250,2400]);
   }
+  const short = playerAverages([{...b,durationSecs:899}]);
+  assert.deepEqual([short.games,short.destructionGames,short.lossGames,short.efficiencyGames,short.preferenceGames],[1,0,0,1,1]);
+  assert.deepEqual(short.combat.slice(0,3),[null,3,null]);
   assert.equal(playerAverages([{...a,durationSecs:2700}]).combat[0],1750);
   assert.equal(result.efficiencyGames,2);
   const missing = {...a,performance:{...a.performance,spawnedScore:null}};
@@ -183,13 +186,13 @@ test('composition and deployment detail use the same scoped units, including unt
 });
 
 test('effectiveness uses calibrated ranges while preferences keep independent reference shares', () => {
-  assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[2972.940978077572,8674.642460170433],[1.0,4.5],[3145,8754.162866449513],[199.09448818897638,305.7284220209258]]);
+  assert.deepEqual(combatAxes.map(a=>[a.low,a.base]),[[3360.378101614809,8705],[1.0,4.5],[3525,8702.20588235294],[199.09448818897638,305.7284220209258]]);
   assert.ok(preferenceAxes.every(axis => axis.low >= 0 && axis.median >= axis.low && axis.median < axis.base));
   const infantry = preferenceAxes.find(axis => axis.key === 'infantry');
   assert.ok(infantry.low > 0);
   assert.equal(axisRatio(infantry,infantry.low),0);
   assert.equal(referenceValue(calibratedAxes([infantry],{'infantry.valueReference':0})[0]),infantry.median);
-  assert.deepEqual(combatAxes.map(referenceValue),[5691.176470588235,2.2283720930232653,5987.575301204819,247.1240661756352]);
+  assert.deepEqual(combatAxes.map(referenceValue),[5876.230128690386,2.2283720930232653,6130.184010152285,247.1240661756352]);
   assert.deepEqual(preferenceAxes.map(referenceValue),preferenceAxes.map(a=>a.median));
   for(const axis of combatAxes) {
     if (axis.lowerIsBetter) {
@@ -278,7 +281,7 @@ test('untouched installations and stored old defaults inherit the current calibr
   }
   const mixed = { ...legacy, 'kills.high':65, 'recon.valueReference':14, recon:33 };
   const updated = upgradeRadarBaselines(mixed);
-  assert.deepEqual(updated, {calibrationVersion:2, 'kills.low':10, 'kills.high':65, 'survival.low':30, 'survival.high':70, 'recon.valueReference':14, recon:33});
+  assert.deepEqual(updated, {calibrationVersion:3, 'kills.low':10, 'kills.high':65, 'survival.low':30, 'survival.high':70, 'recon.valueReference':14, recon:33});
   assert.equal(calibratedAxes(combatAxes, updated)[0].low, combatAxes[0].low);
   assert.equal(calibratedAxes(preferenceAxes, updated)[0].base, preferenceAxes[0].base);
   assert.equal(mixed['kills.low'], 10);
@@ -297,7 +300,18 @@ test('valid legacy overrides outside the new range survive upgrade and unrelated
   for (const [i, axis] of axes.entries()) writeRadarAxis(saved, axis, effective[i]);
   assert.deepEqual(calibratedAxes(axes, upgradeRadarBaselines(JSON.parse(JSON.stringify(saved)))), effective);
   for (const axis of axes) writeRadarAxis(saved, axis, axis);
-  assert.deepEqual(saved, {calibrationVersion:2, 'kills.high':15});
+  assert.deepEqual(saved, {calibrationVersion:3, 'kills.high':15});
+});
+
+test('15-minute calibration updates inherited values and preserves an explicit reference below the new low', () => {
+  const [kill,,loss] = combatAxes;
+  const saved = {calibrationVersion:2,'destructionPer45.low':2972.940978077572,'destructionPer45.reference':5691.176470588235,
+    'destructionPer45.high':8674.642460170433,'lossPer45.reference':3300};
+  const upgraded = upgradeRadarBaselines(saved);
+  assert.deepEqual(calibratedAxes([kill],upgraded),[kill]);
+  const [custom] = calibratedAxes([loss],upgraded);
+  assert.deepEqual([custom.low,custom.median,custom.base],[3145,3300,loss.base]);
+  assert.deepEqual(upgradeRadarBaselines(upgraded),upgraded);
 });
 
 test('each of the twelve custom lows persists, resets independently, and can equal a previous default', () => {

@@ -7,6 +7,8 @@ use bax_store::Store;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 
+const MIN_COMBAT_SCORE_SECS: i64 = 15 * 60;
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AxisDistribution {
@@ -55,19 +57,17 @@ impl PlayerTotals {
         let mut efficiency = false;
         if game.deployed > 0 {
             self.combat_games += 1;
-            if let (Some(score), Some(seconds)) = (
-                game.destruction_score.filter(|s| *s >= 0),
-                game.duration_secs.filter(|s| *s > 0),
-            ) {
+            let score_secs = game.duration_secs.filter(|s| *s >= MIN_COMBAT_SCORE_SECS);
+            if let (Some(score), Some(seconds)) =
+                (game.destruction_score.filter(|s| *s >= 0), score_secs)
+            {
                 destruction = true;
                 self.destruction_per_45 += score as f64 * 2700. / seconds as f64;
                 self.destruction_games += 1;
             }
             self.objectives += game.objectives as f64;
-            if let (Some(score), Some(seconds)) = (
-                game.loss_score.filter(|s| *s >= 0),
-                game.duration_secs.filter(|s| *s > 0),
-            ) {
+            if let (Some(score), Some(seconds)) = (game.loss_score.filter(|s| *s >= 0), score_secs)
+            {
                 self.loss_per_45 += score as f64 * 2700. / seconds as f64;
                 self.loss_games += 1;
                 loss = true;
@@ -185,8 +185,8 @@ mod tests {
             r#"{"units":[{"id":10,"category_type":0},{"id":20,"category_type":1}]}"#,
             at,
         )?;
-        let first = r#"{"matchInfo":{"TotalPlayTimeInSec":120,"Data":{
-            "1":{"Destruction":10,"DestructionScore":1500,"LossesScore":600,"TotalSpawnedUnitScore":80,"UnitData":{"a":{"Id":10,"Cost":30},"b":{"Id":20,"Cost":70}}},
+        let first = r#"{"matchInfo":{"TotalPlayTimeInSec":900,"Data":{
+            "1":{"Destruction":10,"DestructionScore":1500,"LossesScore":600,"TotalSpawnedUnitScore":90,"UnitData":{"a":{"Id":10,"Cost":30},"b":{"Id":20,"Cost":70}}},
             "2":{"Destruction":20,"Losses":3,"UnitData":{"c":{"Id":10,"Cost":100}}},
             "4":{"UnitData":{"g":{"Id":999,"Cost":10}}}
         }}}"#;
@@ -194,7 +194,12 @@ mod tests {
             "1":{"Destruction":30,"UnitData":{"d":{"Id":20,"Cost":200}}},
             "3":{"UnitData":{"e":{"Id":999,"Cost":100}}}
         }}}"#;
-        for (id, raw, duration_secs) in [(1, first, Some(120)), (2, second, None)] {
+        let short = r#"{"matchInfo":{"TotalPlayTimeInSec":899,"Data":{"99":{"DestructionScore":9900,"LossesScore":9000,"TotalSpawnedUnitScore":899,"UnitData":{"a":{"Id":999,"Cost":100}}}}}}"#;
+        for (id, raw, duration_secs) in [
+            (1, first, Some(900)),
+            (2, second, None),
+            (3, short, Some(899)),
+        ] {
             let meta = bax_store::ReportMeta {
                 duration_secs,
                 ..Default::default()
@@ -208,12 +213,12 @@ mod tests {
         let loss = &dist.combat["lossPer45"];
         assert_eq!(
             (loss.values.as_slice(), loss.player_games, loss.matches),
-            (&[0., 13500.][..], 2, 1)
+            (&[0., 1800.][..], 2, 1)
         );
         let scores = &dist.combat["destructionPer45"];
-        assert_eq!(scores.values, [0., 33750.]);
+        assert_eq!(scores.values, [0., 4500.]);
         assert_eq!((scores.player_games, scores.matches), (2, 1));
-        assert_eq!(dist.combat["efficiency"].values, [40.]);
+        assert_eq!(dist.combat["efficiency"].values, [6., 60.]);
         Ok(())
     }
 }
