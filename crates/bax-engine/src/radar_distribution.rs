@@ -32,7 +32,11 @@ pub struct RadarDistributions {
 
 #[derive(Default)]
 pub(super) struct PlayerTotals {
-    pub(super) combat: [f64; 3],
+    pub(super) destruction_per_45: f64,
+    pub(super) destruction_games: u32,
+    pub(super) objectives: f64,
+    pub(super) loss_per_45: f64,
+    pub(super) loss_games: u32,
     pub(super) combat_games: u32,
     pub(super) efficiency: f64,
     pub(super) efficiency_games: u32,
@@ -40,18 +44,34 @@ pub(super) struct PlayerTotals {
 }
 
 impl PlayerTotals {
-    /// Return whether this game contributed an efficiency sample and a unit-preference sample.
+    /// Flags identify eligible matches for destruction, loss, efficiency and unit preferences.
     pub(super) fn add(
         &mut self,
         game: &bax_store::RadarGame,
         catalog: &std::collections::HashMap<i64, bax_core::report::UnitKind>,
-    ) -> (bool, bool) {
+    ) -> (bool, bool, bool, bool) {
+        let mut loss = false;
+        let mut destruction = false;
         let mut efficiency = false;
         if game.deployed > 0 {
             self.combat_games += 1;
-            self.combat[0] += game.kills as f64;
-            self.combat[1] += game.objectives as f64;
-            self.combat[2] += 100. * (1. - game.losses as f64 / game.deployed as f64).max(0.);
+            if let (Some(score), Some(seconds)) = (
+                game.destruction_score.filter(|s| *s >= 0),
+                game.duration_secs.filter(|s| *s > 0),
+            ) {
+                destruction = true;
+                self.destruction_per_45 += score as f64 * 2700. / seconds as f64;
+                self.destruction_games += 1;
+            }
+            self.objectives += game.objectives as f64;
+            if let (Some(score), Some(seconds)) = (
+                game.loss_score.filter(|s| *s >= 0),
+                game.duration_secs.filter(|s| *s > 0),
+            ) {
+                self.loss_per_45 += score as f64 * 2700. / seconds as f64;
+                self.loss_games += 1;
+                loss = true;
+            }
             if let (Some(score), Some(seconds)) = (
                 game.spawned_score.filter(|s| *s >= 0),
                 game.duration_secs.filter(|s| *s > 0),
@@ -66,7 +86,7 @@ impl PlayerTotals {
             .as_ref()
             .and_then(|models| unit_preferences::class_values(catalog, models))
             .is_some_and(|values| self.preference.add_game(values.into_iter()));
-        (efficiency, preference)
+        (destruction, loss, efficiency, preference)
     }
 }
 
@@ -74,13 +94,21 @@ pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistribution
     let catalog = postmatch::cached_catalog(store)?;
     let mut totals = BTreeMap::<PlayerId, PlayerTotals>::new();
     let mut combat_matches = HashSet::<MatchId>::new();
+    let mut loss_matches = HashSet::new();
+    let mut destruction_matches = HashSet::new();
     let mut efficiency_matches = HashSet::new();
     let mut preference_matches = HashSet::new();
     store.visit_radar_games(|game| {
         let player = totals.entry(game.player).or_default();
-        let (efficiency, preference) = player.add(&game, &catalog);
+        let (destruction, loss, efficiency, preference) = player.add(&game, &catalog);
         if game.deployed > 0 {
             combat_matches.insert(game.match_id);
+            if destruction {
+                destruction_matches.insert(game.match_id);
+            }
+        }
+        if loss {
+            loss_matches.insert(game.match_id);
         }
         if efficiency {
             efficiency_matches.insert(game.match_id);
@@ -91,17 +119,25 @@ pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistribution
     })?;
     let mut result = RadarDistributions::default();
     for p in totals.into_values() {
+        if p.destruction_games > 0 {
+            result.combat.entry("destructionPer45").or_default().push(
+                p.destruction_per_45 / f64::from(p.destruction_games),
+                p.destruction_games,
+            );
+        }
         if p.combat_games > 0 {
-            for (key, sum) in ["kills", "objectives", "survival"]
-                .into_iter()
-                .zip(p.combat)
-            {
-                result
-                    .combat
-                    .entry(key)
-                    .or_default()
-                    .push(sum / f64::from(p.combat_games), p.combat_games);
-            }
+            result
+                .combat
+                .entry("objectives")
+                .or_default()
+                .push(p.objectives / f64::from(p.combat_games), p.combat_games);
+        }
+        if p.loss_games > 0 {
+            result
+                .combat
+                .entry("lossPer45")
+                .or_default()
+                .push(p.loss_per_45 / f64::from(p.loss_games), p.loss_games);
         }
         if p.efficiency_games > 0 {
             result.combat.entry("efficiency").or_default().push(
@@ -120,10 +156,11 @@ pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistribution
         }
     }
     for (key, axis) in &mut result.combat {
-        axis.matches = if *key == "efficiency" {
-            efficiency_matches.len()
-        } else {
-            combat_matches.len()
+        axis.matches = match *key {
+            "efficiency" => efficiency_matches.len(),
+            "destructionPer45" => destruction_matches.len(),
+            "lossPer45" => loss_matches.len(),
+            _ => combat_matches.len(),
         };
         axis.values.sort_unstable_by(f64::total_cmp);
     }
@@ -149,12 +186,13 @@ mod tests {
             at,
         )?;
         let first = r#"{"matchInfo":{"TotalPlayTimeInSec":120,"Data":{
-            "1":{"Destruction":10,"TotalSpawnedUnitScore":80,"UnitData":{"a":{"Id":10,"Cost":30},"b":{"Id":20,"Cost":70}}},
-            "2":{"Destruction":20,"UnitData":{"c":{"Id":10,"Cost":100}}}
+            "1":{"Destruction":10,"DestructionScore":1500,"LossesScore":600,"TotalSpawnedUnitScore":80,"UnitData":{"a":{"Id":10,"Cost":30},"b":{"Id":20,"Cost":70}}},
+            "2":{"Destruction":20,"Losses":3,"UnitData":{"c":{"Id":10,"Cost":100}}},
+            "4":{"UnitData":{"g":{"Id":999,"Cost":10}}}
         }}}"#;
         let second = r#"{"matchInfo":{"Data":{
             "1":{"Destruction":30,"UnitData":{"d":{"Id":20,"Cost":200}}},
-            "3":{"Destruction":22,"UnitData":{"e":{"Id":999,"Cost":100}}}
+            "3":{"UnitData":{"e":{"Id":999,"Cost":100}}}
         }}}"#;
         for (id, raw, duration_secs) in [(1, first, Some(120)), (2, second, None)] {
             let meta = bax_store::ReportMeta {
@@ -167,7 +205,14 @@ mod tests {
         let recon = &dist.preferences[&UnitClass::Recon];
         assert_eq!(recon.values, [15., 100.]);
         assert_eq!((recon.player_games, recon.matches), (3, 2));
-        assert_eq!(dist.combat["kills"].values, [20., 20., 22.]);
+        let loss = &dist.combat["lossPer45"];
+        assert_eq!(
+            (loss.values.as_slice(), loss.player_games, loss.matches),
+            (&[0., 13500.][..], 2, 1)
+        );
+        let scores = &dist.combat["destructionPer45"];
+        assert_eq!(scores.values, [0., 33750.]);
+        assert_eq!((scores.player_games, scores.matches), (2, 1));
         assert_eq!(dist.combat["efficiency"].values, [40.]);
         Ok(())
     }

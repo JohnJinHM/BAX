@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 pub struct PlayerOverview {
     profile: Option<ProfileSummary>,
     games: u32,
+    destruction_games: u32,
+    loss_games: u32,
     efficiency_games: u32,
     combat: [Option<f64>; 4],
     preference: Option<UnitPreference>,
@@ -118,15 +120,17 @@ pub(crate) fn from_archive(store: &Store, id: PlayerId) -> bax_store::Result<Pla
         }
     })?;
     let mean = |sum: f64, n: u32| (n > 0).then(|| sum / f64::from(n));
-    let [kills, objectives, survival] = totals.combat.map(|s| mean(s, totals.combat_games));
+
     Ok(PlayerOverview {
         profile,
         games: totals.combat_games,
+        destruction_games: totals.destruction_games,
+        loss_games: totals.loss_games,
         efficiency_games: totals.efficiency_games,
         combat: [
-            kills,
-            objectives,
-            survival,
+            mean(totals.destruction_per_45, totals.destruction_games),
+            mean(totals.objectives, totals.combat_games),
+            mean(totals.loss_per_45, totals.loss_games),
             mean(totals.efficiency, totals.efficiency_games),
         ],
         preference: totals.preference.preference(),
@@ -153,7 +157,7 @@ mod tests {
             start,
         )?;
         for id in 1..=23 {
-            let mut player = json!({"Id":1,"Destruction":id,"TotalSpawnedUnitScore":30,
+            let mut player = json!({"Id":1,"Destruction":id,"DestructionScore":id*120,"LossesScore":id*60,"TotalSpawnedUnitScore":30,
                 "UnitData":{"a":{"Id":10,"Cost":30,"SpawnTime":1179},"b":{"Id":20,"Cost":70,"SpawnTime":1180}}});
             if id == 1 {
                 player["UnitData"]["old"] = json!({"Id":99,"Cost":9999,"SpawnTime":1000});
@@ -170,7 +174,11 @@ mod tests {
                 &report.to_string(),
                 ReportMeta {
                     start_time: Some(start),
-                    duration_secs: Some(120),
+                    duration_secs: match id {
+                        1 => Some(60),
+                        21 => None,
+                        _ => Some(120),
+                    },
                     ..Default::default()
                 },
                 start,
@@ -178,8 +186,12 @@ mod tests {
         }
         let view = from_archive(&store, PlayerId(1))?;
         assert_eq!(view.games, 21);
-        assert_eq!(view.efficiency_games, 21);
-        assert_eq!(view.combat, [Some(11.), Some(0.), Some(100.), Some(15.)]);
+        assert_eq!(view.efficiency_games, 20);
+        assert_eq!(view.destruction_games, 20);
+        assert_eq!(
+            view.combat,
+            [Some(28485.), Some(0.), Some(14242.5), Some(15.75)]
+        );
         let preference = view.preference.expect("20 fully classified games");
         assert_eq!(preference.games, 20);
         assert!((preference.percents[&bax_core::report::UnitClass::Recon] - 30.).abs() < 1e-9);

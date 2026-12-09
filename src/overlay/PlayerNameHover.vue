@@ -88,10 +88,10 @@ watch([visible, () => props.id, () => playerArchiveRevision(snapshot.value?.arch
         <p v-if="overview && !profile" role="status">{{ tr("暂无排位资料") }}</p>
         <p v-if="archiveStatus" role="status">{{ archiveStatus }}</p>
         <div v-else-if="overview" class="radars">
-          <PlayerRadar read-only :title="tr('作战效能')" :axes="combatAxes" :values="overview.combat" :games="overview.games" :efficiency-games="overview.efficiencyGames" />
+          <PlayerRadar read-only :title="tr('作战效能')" :axes="combatAxes" :values="overview.combat" :games="overview.games" :destruction-games="overview.destructionGames" :loss-games="overview.lossGames" :efficiency-games="overview.efficiencyGames" />
           <PlayerRadar read-only :title="tr('单位偏好')" :axes="preferenceAxes" :values="preferences" :games="overview.preference?.games ?? 0" />
           <p v-if="!overview.games && !overview.preference?.games">{{ tr("本地暂无有效排位战报。") }}</p>
-          <p v-else-if="Math.min(overview.efficiencyGames, overview.preference?.games ?? 0) < 5">{{ tr("部分指标的有效对局不足 5 场。") }}</p>
+          <p v-else-if="Math.min(overview.destructionGames, overview.lossGames, overview.efficiencyGames, overview.preference?.games ?? 0) < 5">{{ tr("部分指标的有效对局不足 5 场。") }}</p>
         </div>
         <div v-if="overview" class="unit-lists">
           <PlayerUnitPreferences compact :sections="sections" />

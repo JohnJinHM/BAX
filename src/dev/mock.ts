@@ -282,7 +282,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         ratingDelta: reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating - p.oldRating,
         roster: report.analysis.players.map(({ id, name, team }) => ({ id, name, team })),
         performance: reportMode === "ranked" ? {
-          kills: p.destruction ?? 0, losses: p.losses ?? 0, objectives: p.objectives ?? 0, suppliedAllies: p.supplyByAllies ?? 0,
+          kills: p.destruction ?? 0, destructionScore: p.destructionScore ?? ((p.destruction ?? 0) === 0 ? 0 : null), losses: p.losses ?? 0, lossScore: p.lossesScore ?? ((p.losses ?? 0) === 0 ? 0 : null), objectives: p.objectives ?? 0, suppliedAllies: p.supplyByAllies ?? 0,
           spawnedScore: p.units.reduce((sum, u) => sum + u.deployedScore, 0),
         } : null,
         modelValues: reportMode === "ranked" ? modelValues : null,
@@ -508,7 +508,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           const fights = playerFights(id);
           const stats = playerAverages(fights);
           [...stats.combat, ...stats.preferences].forEach((value, i) => {
-            const games = i < 3 ? stats.games : i === 3 ? stats.efficiencyGames : stats.preferenceGames;
+            const games = i === 0 ? stats.destructionGames : i === 2 ? stats.lossGames : i < 3 ? stats.games : i === 3 ? stats.efficiencyGames : stats.preferenceGames;
             if (value == null || !games) return;
             series[i].values.push(value);
             series[i].games += games;
@@ -516,7 +516,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
           for (const fight of fights) {
             const sample = playerAverages([fight]);
             series.forEach((s, i) => {
-              if (i < 3 ? sample.games : i === 3 ? sample.efficiencyGames : sample.preferenceGames) s.matches.add(fight.matchId);
+              if (i === 0 ? sample.destructionGames : i === 2 ? sample.lossGames : i < 3 ? sample.games : i === 3 ? sample.efficiencyGames : sample.preferenceGames) s.matches.add(fight.matchId);
             });
           }
         }
@@ -555,10 +555,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "player_overview": {
         const { id } = args as { id: number };
         const fights = playerFights(id);
-        const { games, efficiencyGames, combat, preferences, preferenceGames } = playerAverages(fights);
+        const { games, destructionGames, lossGames, efficiencyGames, combat, preferences, preferenceGames } = playerAverages(fights);
         const percents = Object.fromEntries(preferenceAxes.map((axis, i) => [axis.key, preferences[i]]));
         const profile = !emptyPlayers || (knownPlayers.has(id) && refreshedAt.has(id)) ? fixtureDetail(id)?.profile : null;
-        return { profile: profile ?? null, games, efficiencyGames, combat,
+        return { profile: profile ?? null, games, destructionGames, lossGames, efficiencyGames, combat,
           preference: preferenceGames ? { games: preferenceGames, percents } : null,
           deployed: preferredModels(fights, false), opening: preferredModels(fights, true) };
       }

@@ -5,12 +5,12 @@ import type { ModelRanking } from "./bindings/ModelRanking";
 import type { UnitClass } from "./bindings/UnitClass";
 import type { UnitPreference } from "./bindings/UnitPreference";
 
-// 1.3.0.1 player-level P10, P50 and P90: recon uses independent sample B, all other axes use sample A.
-export interface RadarAxis { key:string; label:string; base:number; low:number; median:number; unit:string; symbol?:string }
+// Player-level P10/P50/P90: destruction and loss use random local + external matches, recon sample B, all others sample A.
+export interface RadarAxis { key:string; label:string; base:number; low:number; median:number; unit:string; symbol?:string; lowerIsBetter?:boolean }
 export const combatAxes: RadarAxis[] = [
-  {key:"kills", get label() { return compactLabel("击毁"); }, low:18.373348873348874, median:35.5, base:53.42715617715621, get unit() { return tr("单位"); }},
+  {key:"destructionPer45", get label() { return compactLabel("击毁"); }, low:2972.940978077572, median:5691.176470588235, base:8674.642460170433, get unit() { return tr("分/45分钟"); }},
   {key:"objectives", get label() { return compactLabel("占领"); }, low:1.0, median:2.2283720930232653, base:4.5, get unit() { return tr("次"); }},
-  {key:"survival", get label() { return tr("存活"); }, low:24.73877775335822, median:44.5933109347034, base:61.51584492988853, unit:"%"},
+  {key:"lossPer45", get label() { return tr("生存"); }, low:3145, median:5987.575301204819, base:8754.162866449513, get unit() { return tr("分/45分钟"); }, lowerIsBetter:true},
   {key:"efficiency", get label() { return tr("效率"); }, low:199.09448818897638, median:247.1240661756352, base:305.7284220209258, get unit() { return tr("分/分钟"); }},
 ];
 export const preferenceAxes: (RadarAxis & {key:UnitClass; symbol:string; median:number})[] = [
@@ -40,7 +40,7 @@ export function radarFieldKey(axis: RadarAxis, field: RadarField) {
 
 // Values used by the last release with unversioned, value-based radar settings (v0.5.1).
 const previousCombatRanges: Record<string, [number, number]> = {
-  kills: [10, 50], objectives: [1, 3], survival: [30, 70], efficiency: [200, 340],
+  objectives: [1, 3], efficiency: [200, 340],
 };
 const previousPreferenceRanges: Record<string, [number, number, number]> = {
   recon: [4.781706406404668, 12.195121951219512, 22.86665379991257],
@@ -59,11 +59,13 @@ export function upgradeRadarBaselines(saved: Record<string, number>): Record<str
   if (saved.calibrationVersion >= 2) return saved;
   const values = { ...saved, calibrationVersion: 2 } as Record<string, number>;
   // The local preview already used the new fields before its first versioned save.
-  if (combatAxes.some(a => radarFieldKey(a, "median") in saved) ||
+  if ("kills.reference" in saved || "survival.reference" in saved || combatAxes.some(a => radarFieldKey(a, "median") in saved) ||
       preferenceAxes.some(a => radarFieldKey(a, "base") in saved)) return values;
 
   for (const axis of combatAxes) {
-    const [oldLow, oldHigh] = previousCombatRanges[axis.key];
+    const previous = previousCombatRanges[axis.key];
+    if (!previous) continue;
+    const [oldLow, oldHigh] = previous;
     const lowKey = radarFieldKey(axis, "low"), highKey = radarFieldKey(axis, "base");
     if (values[lowKey] === oldLow) delete values[lowKey];
     if (values[highKey] === oldHigh) delete values[highKey];
@@ -120,8 +122,10 @@ export function referenceValue(axis: RadarAxis) {
   return axis.median;
 }
 
-export function axisRatio(axis: RadarAxis, value: number) {
-  const { low, median, base } = axis;
+export function axisRatio(axis: RadarAxis, raw: number) {
+  // Orient the scale before interpolating; the settings and the CDF retain ascending raw values.
+  const [low, median, base, value] = axis.lowerIsBetter
+    ? [-axis.base, -axis.median, -axis.low, -raw] : [axis.low, axis.median, axis.base, raw];
 
   // When two quantiles coincide, a value at the reference belongs on the reference ring.
   if (value === median) return 0.5;
@@ -152,7 +156,7 @@ const playing = (f: PlayerFight) => f.mode === "ranked" && (f.team === "alpha" |
 export function playerAverages(fights: PlayerFight[]) {
   const combat = combatAxes.map(() => 0);
   const preferences = preferenceAxes.map(() => 0);
-  let games = 0, preferenceGames = 0, efficiencyGames = 0;
+  let games = 0, destructionGames = 0, lossGames = 0, preferenceGames = 0, efficiencyGames = 0;
   for (const f of fights.filter(playing)) {
     const values = preferenceAxes.map(axis => f.composition.find(c => c.class === axis.key)?.value ?? 0);
     const eligible = values.reduce((sum, value) => sum + value, 0);
@@ -164,18 +168,24 @@ export function playerAverages(fights: PlayerFight[]) {
     const perf = f.performance;
     if (!total || !perf) continue;
     games++;
-    combat[0] += perf.kills;
+    if (perf.destructionScore != null && perf.destructionScore >= 0 && f.durationSecs != null && f.durationSecs > 0) {
+      combat[0] += perf.destructionScore * 2700 / f.durationSecs;
+      destructionGames++;
+    }
     combat[1] += perf.objectives;
-    combat[2] += 100*Math.max(0,1-perf.losses/total);
+    if (perf.lossScore != null && perf.lossScore >= 0 && f.durationSecs != null && f.durationSecs > 0) {
+      combat[2] += perf.lossScore * 2700 / f.durationSecs;
+      lossGames++;
+    }
     if (perf.spawnedScore != null && perf.spawnedScore >= 0 && f.durationSecs != null && f.durationSecs > 0) {
       combat[3] += perf.spawnedScore * 60 / f.durationSecs;
       efficiencyGames++;
     }
   }
   return {
-    games, efficiencyGames,
+    games, destructionGames, lossGames, efficiencyGames,
     combat:combat.map((n,i) => {
-      const samples = i === 3 ? efficiencyGames : games;
+      const samples = i === 0 ? destructionGames : i === 2 ? lossGames : i === 3 ? efficiencyGames : games;
       return samples ? n/samples : null;
     }),
     preferenceGames, preferences:preferences.map(n => preferenceGames ? n/preferenceGames : 0),
