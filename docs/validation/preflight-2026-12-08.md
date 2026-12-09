@@ -12,3 +12,7 @@
 | `cargo check -p bax-app --tests --locked --features installed-updater,legacy-window-capture` | 可选采集配置编译通过；常规安装配置仍关闭采集。 |
 
 工具链：Rust 1.88.0、Node 22.16.0。窗口测试使用私有 Windows 桌面；迁移测试使用临时数据库。真实对局中的偶发卡死及输入法反馈仍按[实机对照步骤](desktop-startup-and-capture.md)跟踪。
+
+## 0.6.4 最终候选
+
+补充提交 `632523d` 将击毁与生存两轴限定为至少 15 分钟的排位，回归样本覆盖 899 秒与 900 秒。所有版本字段同步至 0.6.4 后重跑：Rust 406 项通过、4 项按配置忽略；前端 139 项通过；格式、严格 Clippy、类型检查及前端生产构建均通过。
