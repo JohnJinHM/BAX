@@ -11,6 +11,7 @@ mod replay_label_colors;
 mod snap;
 mod tray;
 mod updater;
+mod webview;
 #[cfg(windows)]
 mod win32;
 

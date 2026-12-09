@@ -9,6 +9,7 @@ pub mod model;
 
 use std::time::{Duration, Instant};
 
+use bax_core::{Connection, MatchId, Phase};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub use model::BattleStatus;
@@ -29,16 +30,54 @@ const HOLD_LIMIT: Duration = Duration::from_secs(300);
 /// 读不到的头几秒不动画面，之后才换成推算值并标出来。
 const ESTIMATE_AFTER_MISSES: u32 = 4;
 
+/// 某次截图本身明显阻塞后给游戏留出恢复时间。OCR 的计算时间不计入。
+#[cfg(any(windows, test))]
+fn capture_backoff(elapsed: Duration) -> Duration {
+    if elapsed >= Duration::from_secs(1) {
+        Duration::from_secs(30)
+    } else {
+        Duration::ZERO
+    }
+}
+
 /// 截一次游戏画面，读计分 HUD。启用空军预测且比赛进行中时截整个客户区，交给空军计时识别战机；
 /// 其余时候只截顶部一条。
 #[cfg(windows)]
-fn read_once(app: &AppHandle, whole: bool) -> Option<model::Reading> {
+fn read_once(
+    app: &AppHandle,
+    capture: &mut crate::win32::GameCapture,
+    whole: bool,
+    next_capture: &mut Instant,
+) -> Option<model::Reading> {
     let rows = if whole {
         hud::BASE_HEIGHT
     } else {
         hud::BASE_ROWS
     };
-    let shot = crate::win32::capture_game_top(rows)?;
+    let started = Instant::now();
+    let shot = match capture.read(rows) {
+        Ok(shot) => shot,
+        Err(err) => {
+            capture.reset();
+            *next_capture = Instant::now() + Duration::from_secs(30);
+            tracing::warn!(error = %format!("{err:#}"), "Windows 窗口采集不可用，30 秒后重试");
+            return None;
+        }
+    };
+    let elapsed = started.elapsed();
+    let pause = capture_backoff(elapsed);
+    // 冷启动 D3D 设备可能较慢，且首帧尚未到达；此时拆掉新会话会导致一直收不到首帧。
+    if shot.is_some() && !pause.is_zero() {
+        capture.reset();
+        *next_capture = Instant::now() + pause;
+        tracing::warn!(
+            elapsed_ms = elapsed.as_millis(),
+            whole,
+            pause_secs = pause.as_secs(),
+            "游戏窗口截图耗时过长，暂停采集"
+        );
+    }
+    let shot = shot?;
     let top = ((hud::BASE_ROWS * shot.client_height as f32 / hud::BASE_HEIGHT).ceil() as usize)
         .min(shot.height);
     if whole && shot.height == shot.client_height as usize {
@@ -61,7 +100,11 @@ fn read_once(app: &AppHandle, whole: bool) -> Option<model::Reading> {
 }
 
 #[cfg(not(windows))]
-fn read_once(_app: &AppHandle, _whole: bool) -> Option<model::Reading> {
+fn read_once(
+    _app: &AppHandle,
+    _whole: bool,
+    _next_capture: &mut Instant,
+) -> Option<model::Reading> {
     None
 }
 
@@ -76,19 +119,32 @@ pub fn enabled(ui: &std::collections::BTreeMap<String, serde_json::Value>) -> bo
             != Some(false)
 }
 
-/// 引擎是否认为本机正连着一场进行中的比赛（部署或对局阶段）。
-fn in_match(app: &AppHandle) -> bool {
-    use bax_core::{Connection, Phase};
-    app.try_state::<crate::app::AppState>()
-        .and_then(|state| {
-            let snapshot = state.engine.snapshot();
-            let current = snapshot.current.as_ref()?;
-            Some(
-                current.connection == Connection::Connected
-                    && matches!(current.phase, Phase::Deployment | Phase::InBattle),
-            )
-        })
-        .unwrap_or(false)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Capture {
+    Disabled,
+    Idle,
+    Live(MatchId),
+    Replay(MatchId),
+}
+
+/// 进入部署、对局或游戏回放后才启动窗口采集。
+fn capture_mode(
+    enabled: bool,
+    historical_file: bool,
+    replay: Option<MatchId>,
+    current: Option<(MatchId, Connection, Phase)>,
+) -> Capture {
+    if !enabled {
+        Capture::Disabled
+    } else if historical_file {
+        Capture::Idle
+    } else if let Some(id) = replay {
+        Capture::Replay(id)
+    } else if let Some((id, Connection::Connected, Phase::Deployment | Phase::InBattle)) = current {
+        Capture::Live(id)
+    } else {
+        Capture::Idle
+    }
 }
 
 /// 启动后台线程。读画面是阻塞调用，放在独立线程里，不占异步运行时。
@@ -98,6 +154,10 @@ pub fn start(app: AppHandle) {
         .spawn(move || {
             // 已经发给悬浮窗的读数和读到它的时刻，以及一次还没被认可的突变。
             let mut shown: Option<(model::Reading, Instant)> = None;
+            let mut last_mode = None;
+            #[cfg(windows)]
+            let mut capture = crate::win32::GameCapture::default();
+            let mut next_capture = Instant::now();
             let mut doubted: Option<model::Reading> = None;
             let (mut misses, mut reads, mut rejected, mut estimated) = (0u32, 0u64, 0u64, 0u64);
             loop {
@@ -106,17 +166,56 @@ pub fn start(app: AppHandle) {
                 } else {
                     IDLE_POLL
                 });
-                let snapshot = app.state::<crate::app::AppState>().engine.snapshot();
-                let predict_air = crate::overlay::air_prediction_enabled(&snapshot.ui);
-                let reading = if enabled(&snapshot.ui) {
-                    read_once(&app, predict_air && shown.is_some() && in_match(&app))
+                let state = app.state::<crate::app::AppState>();
+                let snapshot = state.engine.snapshot();
+                let mode = capture_mode(
+                    enabled(&snapshot.ui),
+                    snapshot.log.selected_file.is_some(),
+                    snapshot.replay.as_ref().map(|r| r.match_id),
+                    snapshot
+                        .current
+                        .as_ref()
+                        .map(|m| (m.match_id, m.connection, m.phase)),
+                );
+                if last_mode != Some(mode) {
+                    #[cfg(windows)]
+                    capture.reset();
+                    if shown.take().is_some() {
+                        let _ = app.emit(BATTLE_EVENT, Option::<&BattleStatus>::None);
+                        crate::overlay::sync_top_hud_cover(&app, false);
+                    }
+                    doubted = None;
+                    (misses, reads, rejected, estimated) = (0, 0, 0, 0);
+                    match mode {
+                        Capture::Disabled => tracing::info!("设置已关闭游戏画面采集"),
+                        Capture::Idle => tracing::info!("等待对局就绪，暂停游戏画面采集"),
+                        Capture::Live(id) => tracing::info!(match_id = id.0, "开始采集对局画面"),
+                        Capture::Replay(id) => {
+                            tracing::info!(match_id = id.0, "开始采集游戏回放画面")
+                        }
+                    }
+                    last_mode = Some(mode);
+                }
+                if matches!(mode, Capture::Disabled | Capture::Idle) {
+                    continue;
+                }
+                let live = matches!(mode, Capture::Live(_));
+                let predict_air = live && crate::overlay::air_prediction_enabled(&snapshot.ui);
+                let reading = if Instant::now() >= next_capture {
+                    read_once(
+                        &app,
+                        #[cfg(windows)]
+                        &mut capture,
+                        predict_air && shown.is_some(),
+                        &mut next_capture,
+                    )
                 } else {
                     None
                 };
                 let Some(reading) = reading else {
                     if let Some((last, at)) = shown {
                         misses += 1;
-                        let hold = in_match(&app) && at.elapsed() < HOLD_LIMIT;
+                        let hold = live && at.elapsed() < HOLD_LIMIT;
                         if !hold && misses >= MISSES_BEFORE_CLEAR {
                             tracing::info!(
                                 reads,
@@ -184,5 +283,60 @@ pub fn start(app: AppHandle) {
         });
     if let Err(error) = spawned {
         tracing::warn!(%error, "无法启动战况线程");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(feature = "legacy-window-capture"))]
+    #[test]
+    fn saved_preferences_cannot_restart_paused_capture() {
+        let settings = std::collections::BTreeMap::from([(
+            SETTINGS_KEY.into(),
+            serde_json::json!({"enabled":true}),
+        )]);
+        assert!(!enabled(&settings));
+        assert_eq!(
+            capture_mode(enabled(&settings), false, Some(MatchId(7)), None),
+            Capture::Disabled
+        );
+    }
+
+    #[test]
+    fn slow_capture_backs_off_without_changing_the_normal_poll_rate() {
+        assert_eq!(capture_backoff(Duration::from_millis(999)), Duration::ZERO);
+        assert_eq!(
+            capture_backoff(Duration::from_secs(1)),
+            Duration::from_secs(30)
+        );
+    }
+
+    #[test]
+    fn capture_requires_a_ready_live_match_or_game_replay() {
+        let id = MatchId(42);
+        let mode =
+            |connection, phase| capture_mode(true, false, None, Some((id, connection, phase)));
+        for phase in [Phase::WaitingRoom, Phase::Loading, Phase::Ended] {
+            assert_eq!(mode(Connection::Connected, phase), Capture::Idle);
+        }
+        for phase in [Phase::Deployment, Phase::InBattle] {
+            assert_eq!(mode(Connection::Connected, phase), Capture::Live(id));
+            for connection in [Connection::Disconnected, Connection::Reconnecting] {
+                assert_eq!(mode(connection, phase), Capture::Idle);
+            }
+        }
+        assert_eq!(capture_mode(true, false, None, None), Capture::Idle);
+        let live = Some((MatchId(1), Connection::Connected, Phase::InBattle));
+        assert_eq!(
+            capture_mode(true, false, Some(id), live),
+            Capture::Replay(id)
+        );
+        assert_eq!(
+            capture_mode(false, false, Some(id), live),
+            Capture::Disabled
+        );
+        assert_eq!(capture_mode(true, true, Some(id), live), Capture::Idle);
     }
 }

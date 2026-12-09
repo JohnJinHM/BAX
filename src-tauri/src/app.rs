@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bax_engine::diag::{self, DiagConfig, DiagHandle, DiagLevel, DiagSettings, StderrOutput};
 use bax_engine::{Engine, EngineConfig, Snapshot, SystemClock, default_data_dir};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tokio::sync::watch;
 
 use crate::{commands, hotkeys, overlay, placement, tray};
@@ -25,8 +26,8 @@ pub struct AppStatus {
     pub update: crate::updater::UpdateStatus,
     /// 系统观测到的显示且未最小化状态；不表示未被其他窗口遮挡。
     pub overlay_visible: bool,
-    pub window_capture_available: bool,
     pub overlay_locked: bool,
+    pub window_capture_available: bool,
     /// 注册失败的快捷键及原因。
     pub hotkey_errors: Vec<String>,
     pub data_dir: String,
@@ -182,6 +183,10 @@ pub fn run() {
             let snapshots = engine.subscribe();
             let ui = engine.snapshot().ui.clone();
             apply_diag_setting(&setup_diag, &ui);
+            #[cfg(windows)]
+            crate::webview::init(app.handle(), &data_dir).inspect_err(|err| {
+                tracing::error!(error = %format!("{err:#}"), "准备 WebView2 数据目录失败");
+            })?;
             app.manage(AppState {
                 engine,
                 status: Mutex::new(AppStatus {
@@ -207,11 +212,13 @@ pub fn run() {
             crate::updater::start(handle.clone());
             #[cfg(windows)]
             start_game_lifecycle(handle.clone(), &data_dir);
-            overlay::create(handle, &ui, !start_hidden)?;
-            tray::create(handle)?;
+            overlay::create(handle, &ui, !start_hidden)
+                .inspect_err(|err| tracing::error!(error = ?err, "创建悬浮窗失败"))?;
+            tray::create(handle)
+                .inspect_err(|err| tracing::error!(error = ?err, "创建托盘失败"))?;
             hotkeys::apply(handle, &ui);
             forward_snapshots(handle.clone(), snapshots);
-            // Capture pause: history forecasts run independently of the scoreboard reader.
+            // Capture pause: no WGC session or scoreboard poller in ordinary builds.
             if crate::battle::WINDOW_CAPTURE_AVAILABLE {
                 crate::battle::start(handle.clone());
             }
@@ -391,37 +398,45 @@ fn start_game_lifecycle(app: AppHandle, dir: &Path) {
 
 /// 打开主窗口；已经打开时把它带到前台。
 pub fn show_main_window(app: &AppHandle) {
-    // 单例与托盘回调是同步的。让它们先返回，WebView2 才能完成窗口创建。
-    static OPENING: Mutex<()> = Mutex::new(());
+    static OPENING: AtomicBool = AtomicBool::new(false);
+    if OPENING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // 从 UI 线程直接 run_on_main_thread 会立即执行。先从异步线程投递，
+    // 让托盘 / WM_COPYDATA / IPC 回调返回，再在 UI 线程上完成整个建窗流程。
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _opening = OPENING.lock().expect("打开主窗口");
-        open_or_focus_main(&app);
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        if let Err(err) = app.run_on_main_thread(move || {
+            if let Err(err) = open_or_focus_main(&handle) {
+                tracing::error!(error = ?err, "无法打开主窗口");
+            }
+            OPENING.store(false, Ordering::Release);
+        }) {
+            OPENING.store(false, Ordering::Release);
+            tracing::error!(error = ?err, "无法调度打开主窗口");
+        }
     });
 }
 
-fn open_or_focus_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
-    }
-    tracing::info!("打开主窗口");
-    let built = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
-        .title("BAX")
-        .inner_size(1120.0, 720.0)
-        .min_inner_size(800.0, 480.0)
-        .visible(false)
-        .build()
-        .and_then(|window| {
-            placement::attach(&window, || Ok(()));
-            window.show()?;
-            window.set_focus()
-        });
-    if let Err(err) = built {
-        tracing::error!(error = %err, "无法打开主窗口");
-    }
+fn open_or_focus_main(app: &AppHandle) -> tauri::Result<()> {
+    let window = if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        window.unminimize()?;
+        window
+    } else {
+        let window = crate::webview::builder(app, MAIN_LABEL, "index.html")
+            .title("BAX")
+            .inner_size(1120.0, 720.0)
+            .min_inner_size(800.0, 480.0)
+            .visible(false)
+            .build()?;
+        placement::attach(&window, || Ok(()));
+        window
+    };
+    window.show()?;
+    window.set_focus()?;
+    tracing::info!("主窗口已打开");
+    Ok(())
 }
 
 /// 在资源管理器里打开目录，或者打开所在目录并选中文件。

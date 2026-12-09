@@ -32,6 +32,8 @@
 
 悬浮窗问题修复：[切换窗口后的显示与置顶恢复](overlay-visibility.md)——增加延迟置顶、异常状态恢复及实际显示状态核验；恢复时序与私有桌面原生回归通过，维护者已确认本次问题修复并通过验收。
 
+桌面兼容性：[首次配置目录、主窗口重开、游戏画面采集与微软输入法](desktop-startup-and-capture.md)（#14–#16 的原生验证、候选窗层级与卡死对照步骤）。
+
 状态取值：未开始、进行中、通过、未通过、部分通过。
 
 对局回放：[1.3.0 时间线](replay-1.3.0-timeline.md)、[地图资源](replay-map-assets.md)、[真实对局预览](replay-real-match-preview.md)（地表分类、驻守、搭车与射弹分类）、[场景一致性](replay-scene-parity.md)（Rust 与 Python、TypeScript 两份实现的输出对照，高度网格、CSP 与资源大小）。

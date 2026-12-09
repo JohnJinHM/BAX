@@ -25,6 +25,7 @@
 | [0017](0017-anonymous-opening.md) | 匿名开局与统一 Windows 构建 | 已采纳 | 2026-12-01 |
 | [0018](0018-replay-renderer.md) | 对局回放用 three.js 渲染，每个兵种一个实例化的低多边形模型 | 已采纳 | 2026-12-02 |
 | [0019](0019-replay-in-app-and-ba-replay.md) | 回放场景由引擎整理，查看器同时用于比赛记录和独立的 BA-Briefing | 已采纳 | 2026-12-03 |
+| [0020](0020-game-window-capture.md) | 通过 Windows 合成器读取游戏计分栏 | 已采纳 | 2026-12-08 |
 
 ## 什么时候写
 

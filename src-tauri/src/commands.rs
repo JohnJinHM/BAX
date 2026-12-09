@@ -680,7 +680,7 @@ pub async fn import_history(
     .map_err(rejected("import_history"))
 }
 
-/// 窗口要在异步命令里创建：同步命令跑在主线程上，在那里建窗口会卡住事件循环。
+/// 各入口统一投递打开请求，由 UI 线程在回调返回后处理。
 #[tauri::command]
 pub async fn open_main_window(app: AppHandle) -> CommandResult {
     show_main_window(&app);

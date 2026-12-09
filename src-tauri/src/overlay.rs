@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    WebviewWindow, WindowEvent,
 };
 
 use crate::app::AppState;
@@ -163,7 +163,7 @@ pub fn create(
     show: bool,
 ) -> tauri::Result<()> {
     let settings: WindowSettings = read(ui, WINDOW_KEY);
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("overlay.html".into()))
+    let window = crate::webview::builder(app, LABEL, "overlay.html")
         .title("BAX 悬浮窗")
         .inner_size(WIDTH, INITIAL_HEIGHT)
         .decorations(false)
@@ -368,22 +368,30 @@ fn maintain_visibility(app: &AppHandle) -> bool {
     let before = crate::win32::window_state(hwnd.0);
     let overlay = app.state::<OverlayState>();
     let requested = overlay.visible_requested.load(Ordering::SeqCst);
+    let game = requested
+        .then(crate::win32::foreground_game_context)
+        .flatten();
     let reason = overlay.recovery.lock().ok().and_then(|mut recovery| {
         recovery.poll(
             std::time::Instant::now(),
             requested,
-            crate::win32::foreground_context(),
+            game,
             before.is_some_and(crate::win32::WindowState::healthy),
         )
     });
     if let Some(reason) = reason {
-        let applied = crate::win32::show_without_activating(hwnd.0);
+        let applied = match (reason, game) {
+            (recovery::Reason::ForegroundChanged, Some((game, _))) => {
+                crate::win32::keep_above_game(hwnd.0, game as *mut std::ffi::c_void)
+            }
+            _ => crate::win32::show_without_activating(hwnd.0),
+        };
         if !applied {
             tracing::warn!(?reason, ?before, "恢复悬浮窗显示或置顶失败");
         } else if reason == recovery::Reason::WindowState {
             tracing::info!(?before, "已恢复悬浮窗显示与置顶");
         } else {
-            tracing::debug!("切换窗口后重新置顶悬浮窗");
+            tracing::debug!("已检查悬浮窗与游戏的层叠顺序");
         }
     }
     let shown = crate::win32::window_state(hwnd.0).is_some_and(crate::win32::WindowState::shown);
@@ -536,7 +544,8 @@ pub fn on_alert(app: &AppHandle, ui: &BTreeMap<String, serde_json::Value>) {
         show_overlay = alerts.show_overlay,
         "提醒响应"
     );
-    if alerts.show_overlay {
+    // 已经可见时不为每次提醒抬高 Z 顺序，保留游戏聊天和其他应用候选窗的位置。
+    if alerts.show_overlay && !app.state::<AppState>().status().overlay_visible {
         set_visible(app, true, "提醒");
     }
     #[cfg(windows)]
@@ -556,7 +565,8 @@ pub fn on_air_ready(app: &AppHandle) {
     #[cfg(windows)]
     {
         let snapshot = app.state::<AppState>().engine.snapshot();
-        if crate::battle::enabled(&snapshot.ui) && air_prediction_enabled(&snapshot.ui)
+        if crate::battle::enabled(&snapshot.ui)
+            && air_prediction_enabled(&snapshot.ui)
             && read::<AlertSettings>(&snapshot.ui, ALERTS_KEY).sound
         {
             std::thread::spawn(|| {

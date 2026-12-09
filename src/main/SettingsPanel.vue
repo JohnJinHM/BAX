@@ -472,7 +472,7 @@ async function exportDiag() {
 
   <section class="card">
     <h2>{{ tr("快捷键") }}</h2>
-    <p class="hint">{{ tr("格式如 Ctrl+Alt+B。留空表示不使用。") }}</p>
+    <p class="hint">{{ tr("例如 Ctrl+Alt+B 或 F8。输入和选词键留给输入法；留空可停用该快捷键。") }}</p>
     <div class="grid">
       <label>{{ tr("显示 / 隐藏悬浮窗") }}</label>
       <input v-model="toggleOverlayKey" type="text" />

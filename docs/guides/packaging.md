@@ -18,7 +18,7 @@ ZIP 内有一层版本目录，包含 `bax-app.exe`、`bax-game-watch.exe`、`st
 
 便携包以 `bax.portable` 标记首次启动的数据目录。单独替换 EXE 后也会识别相邻的 `data/bax.db`。将数据库放在其他位置时，可显式设置 `BAX_DATA_DIR` 为该目录的绝对路径。ZIP 不包含已有用户数据；更新时退出 BAX，保留旧 `data/` 并复制到新版本目录。构建仅打包程序与资源，不扫描或覆盖用户解压后的目录。
 
-目标电脑需要已安装 WebView2 Runtime，便携包不会自动补装；WebView2 自身缓存不保证随 `data/` 搬迁。便携版与安装版共用应用身份，切换前退出已运行的 BAX。
+目标电脑需要已安装 WebView2 Runtime，便携包不会自动补装。BAX 启动时准备两个窗口共用的 WebView2 目录：优先沿用 `%LOCALAPPDATA%\com.bax.desktop`，该位置无法写入时使用 BAX 数据目录下的 `WebView2\`。若已设置 `WEBVIEW2_USER_DATA_FOLDER`，则使用指定位置；路径和准备失败的原因可在诊断日志中查到。便携版与安装版共用应用身份，切换前退出已运行的 BAX。
 
 ## 热更新开发
 

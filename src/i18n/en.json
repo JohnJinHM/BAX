@@ -1040,6 +1040,7 @@
   "导入": "Import",
   "颜色代码无效。请粘贴包含 11 项颜色的游戏导出代码。": "Invalid color code. Paste an exported game code containing all 11 colors.",
   "回放配色视角": "Replay color perspective",
+  "例如 Ctrl+Alt+B 或 F8。输入和选词键留给输入法；留空可停用该快捷键。": "Use a shortcut such as Ctrl+Alt+B or F8. Typing and candidate selection keys are reserved. Leave blank to disable.",
   "游戏画面采集": "Game capture",
   "仅读取前台游戏窗口，Windows 可能显示采集边框。关闭后仍显示玩家名单和对局计时。": "Read the game window only while it is in front. Windows may show a capture border. The roster and match timer stay visible when capture is off.",
   "按敌方历史战报预测首波、后续战机和整局核弹。启用后对局中保持展开；游戏画面采集仅用于己方冷却提醒。": "Forecast the opening wave, later aircraft and nuclear loads from opponents’ past matches. Keeps the overlay open during play. Only friendly cooldowns require game capture.",

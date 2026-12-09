@@ -224,7 +224,8 @@ fn redact_user_dirs(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut copied = 0;
     let mut search = 0;
-    while let Some(found) = ["\\users\\", "/users/"]
+    // 部分 IO 错误以 Debug 格式附带路径，反斜杠会成对出现。
+    while let Some(found) = [r"\\users\\", r"\users\", "/users/"]
         .iter()
         .filter_map(|p| lower[search..].find(p).map(|i| (search + i, p.len())))
         .min()
@@ -289,6 +290,12 @@ mod tests {
             "path=/Users/%USERNAME%/x"
         );
         assert_eq!(redact_user_dirs(r"C:\Users\Public\x"), r"C:\Users\Public\x");
+        assert_eq!(
+            redact_user_dirs(
+                r#"profile=C:\Users\Someone\AppData at path "C:\\Users\\Someone\\.tmp""#
+            ),
+            r#"profile=C:\Users\%USERNAME%\AppData at path "C:\\Users\\%USERNAME%\\.tmp""#
+        );
     }
 
     #[test]

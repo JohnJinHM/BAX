@@ -144,19 +144,34 @@ pub fn window_state(hwnd: *mut c_void) -> Option<WindowState> {
     }
 }
 
-/// 前台句柄与矩形用于检测窗口切换，不读取标题或进程信息。
-pub fn foreground_context() -> (usize, [i32; 4]) {
-    // SAFETY: RECT 在栈上；无前台窗口或取矩形失败时按空状态返回。
+/// 只为前台的断箭窗口恢复 Z 顺序，桌面应用和输入法候选窗出现时让系统管理层叠。
+pub fn foreground_game_context() -> Option<(usize, [i32; 4])> {
+    let hwnd = foreground_game()?;
+    let mut rect = RECT::default();
+    // SAFETY: RECT 在栈上，只查询游戏窗口。
+    (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some((
+        hwnd as usize,
+        [rect.left, rect.top, rect.right, rect.bottom],
+    ))
+}
+
+fn foreground_game() -> Option<HWND> {
+    use windows::core::w;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClassNameW};
+    // 先按前台窗口类过滤，桌面输入时不枚举其它窗口，也不读取正在输入的标题。
+    // SAFETY: 类名缓冲区大小以 UTF-16 单元计；常量字符串以 NUL 结尾。
     unsafe {
         let hwnd = GetForegroundWindow();
-        let mut rect: RECT = std::mem::zeroed();
-        if !hwnd.is_null() {
-            GetWindowRect(hwnd, &mut rect);
+        let mut class = [0u16; 32];
+        if hwnd.is_null() {
+            return None;
         }
-        (
-            hwnd as usize,
-            [rect.left, rect.top, rect.right, rect.bottom],
-        )
+        let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+        if class[..n as usize] != *w!("UnityWndClass").as_wide() {
+            return None;
+        }
+        (hwnd == FindWindowW(w!("UnityWndClass").as_ptr(), w!("BrokenArrow").as_ptr()))
+            .then_some(hwnd)
     }
 }
 
@@ -191,6 +206,38 @@ pub fn hide(hwnd: *mut c_void) -> bool {
         ShowWindow(hwnd as HWND, SW_HIDE);
     }
     window_state(hwnd).is_some_and(|state| !state.visible)
+}
+
+/// 只在游戏确实盖过悬浮窗时，把悬浮窗插到紧邻游戏的上一层。更上面的输入法候选窗保留原位。
+pub fn keep_above_game(overlay: HWND, game: HWND) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow};
+    // SAFETY: 仅沿 Z 顺序查询系统句柄；遍历设上限，避免其他线程重排窗口时重复访问。
+    unsafe {
+        let mut current = GetWindow(overlay, GW_HWNDPREV);
+        for _ in 0..512 {
+            if current.is_null() {
+                break;
+            }
+            if current == game {
+                let previous = GetWindow(game, GW_HWNDPREV);
+                return SetWindowPos(
+                    overlay,
+                    if previous.is_null() {
+                        HWND_TOPMOST
+                    } else {
+                        previous
+                    },
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
+                ) != 0;
+            }
+            current = GetWindow(current, GW_HWNDPREV);
+        }
+        true
+    }
 }
 
 /// 打开或关闭鼠标穿透。打开时窗口成为不透明度 100% 的分层窗口，点击落到下面的窗口上；
@@ -336,130 +383,315 @@ pub struct GameStrip {
     pub bgra: Vec<u8>,
 }
 
-/// 游戏窗口客户区在屏幕上的物理坐标 `(left, top, width, height)`。
+/// 游戏窗口客户区在屏幕上的物理坐标。
 pub fn game_client_screen_rect() -> Option<(i32, i32, i32, i32)> {
+    client_screen_rect(foreground_game()?)
+}
+
+fn client_screen_rect(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect};
-
-    let class: Vec<u16> = "UnityWndClass".encode_utf16().chain([0]).collect();
-    let title: Vec<u16> = "BrokenArrow".encode_utf16().chain([0]).collect();
-    // SAFETY: 字符串以 NUL 结尾；只查询游戏窗口几何坐标，不修改窗口。
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+    let mut client = RECT::default();
+    let mut origin = POINT::default();
+    // SAFETY: 只查询游戏窗口几何坐标，两个输出结构都在栈上。
     unsafe {
-        let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
-        if hwnd.is_null() || IsIconic(hwnd) != 0 {
-            return None;
-        }
-        let mut client = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if GetClientRect(hwnd, &mut client) == 0 || client.right < 640 || client.bottom < 360 {
-            return None;
-        }
-        let mut origin = POINT { x: 0, y: 0 };
-        if ClientToScreen(hwnd, &mut origin) == 0 {
-            return None;
-        }
-        Some((origin.x, origin.y, client.right, client.bottom))
+        (IsIconic(hwnd) == 0
+            && GetClientRect(hwnd, &mut client) != 0
+            && client.right >= 640
+            && client.bottom >= 360
+            && ClientToScreen(hwnd, &mut origin) != 0)
+            .then_some((origin.x, origin.y, client.right, client.bottom))
     }
 }
 
-/// 把游戏窗口自己的画面（不含盖在上面的其它窗口）顶部 `rows_per_1600` 行拷出来，行数按客户区高度折算。
-///
-/// 只向系统要窗口的画面，和截图工具一样，不读写游戏进程。游戏没开、最小化或拷贝失败时返回 `None`。
-pub fn capture_game_top(rows_per_1600: f32) -> Option<GameStrip> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect};
-
-    let class: Vec<u16> = "UnityWndClass".encode_utf16().chain([0]).collect();
-    let title: Vec<u16> = "BrokenArrow".encode_utf16().chain([0]).collect();
-    // SAFETY: 字符串以 NUL 结尾；只读取有效窗口的客户区尺寸。
-    unsafe {
-        let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
-        if hwnd.is_null() || IsIconic(hwnd) != 0 {
-            return None;
-        }
-        let mut client = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if GetClientRect(hwnd, &mut client) == 0 || client.right < 640 || client.bottom < 360 {
-            return None;
-        }
-        let (width, client_height) = (client.right, client.bottom);
-        let rows =
-            ((rows_per_1600 * client_height as f32 / 1600.0).ceil() as i32).clamp(1, client_height);
-        Some(GameStrip {
-            width: width as usize,
-            height: rows as usize,
-            client_height: client_height as usize,
-            bgra: capture_client_rows(hwnd, width, rows)?,
-        })
+// Default builds contain no WGC session implementation. Keep the old reader interface
+// so the legacy HUD/air algorithms remain available for an intentional opt-in build.
+#[cfg(feature = "legacy-window-capture")]
+pub use capture::GameCapture;
+#[cfg(not(feature = "legacy-window-capture"))]
+#[derive(Debug, Default)]
+pub struct GameCapture {
+    _private: (),
+}
+#[cfg(not(feature = "legacy-window-capture"))]
+impl GameCapture {
+    pub fn read(&mut self, _rows: f32) -> anyhow::Result<Option<GameStrip>> {
+        Ok(None)
     }
+    pub fn reset(&mut self) {}
 }
 
-fn capture_client_rows(hwnd: HWND, width: i32, rows: i32) -> Option<Vec<u8>> {
-    use windows_sys::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
+#[cfg(feature = "legacy-window-capture")]
+mod capture {
+    use super::{GameStrip, HWND, client_screen_rect, foreground_game};
+    use anyhow::{Context, Result, ensure};
+    use windows::Foundation::TimeSpan;
+    use windows::Graphics::{
+        Capture::*,
+        DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
+        SizeInt32,
     };
-    use windows_sys::Win32::Storage::Xps::PrintWindow;
-    // PW_CLIENTONLY | PW_RENDERFULLCONTENT：取游戏自己合成的画面，顶部被悬浮窗覆盖时仍可读。
-    const CLIENT_FULL_CONTENT: u32 = 0x1 | 0x2;
-    // SAFETY: 调用者从客户区取得正的尺寸；GDI 目标只容纳所需的顶端行。
-    // 读位图前先从 DC 换出，所有成功创建的句柄均在返回前释放。
-    unsafe {
-        let window_dc = GetDC(hwnd);
-        if window_dc.is_null() {
-            return None;
+    use windows::Win32::{
+        Foundation::{HMODULE, HWND as Window, RECT},
+        Graphics::{
+            Direct3D::D3D_DRIVER_TYPE_HARDWARE,
+            Direct3D11::*,
+            Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+            Dxgi::{Common::*, IDXGIDevice},
+        },
+        System::WinRT::{
+            Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess},
+            Graphics::Capture::IGraphicsCaptureItemInterop,
+            RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize,
+        },
+    };
+    use windows::core::{Interface, factory};
+
+    // 会话与 WinRT apartment 由同一战况线程创建、销毁。session 必须先于 apartment 释放。
+    #[derive(Default)]
+    pub struct GameCapture {
+        session: Option<Session>,
+        apartment: Option<Apartment>,
+    }
+    struct Apartment(std::marker::PhantomData<std::rc::Rc<()>>);
+    impl Apartment {
+        fn new() -> Result<Self> {
+            // SAFETY: 仅初始化当前线程，成功（含 S_FALSE）配对一次 RoUninitialize。
+            unsafe {
+                RoInitialize(RO_INIT_MULTITHREADED)?;
+            }
+            Ok(Self(std::marker::PhantomData))
         }
-        let strip_dc = CreateCompatibleDC(window_dc);
-        let strip_bitmap = CreateCompatibleBitmap(window_dc, width, rows);
-        let mut bgra = vec![0u8; width as usize * rows as usize * 4];
-        let mut copied = false;
-        if !strip_dc.is_null() && !strip_bitmap.is_null() {
-            let old_strip = SelectObject(strip_dc, strip_bitmap);
-            if !old_strip.is_null() {
-                let printed = PrintWindow(hwnd, strip_dc, CLIENT_FULL_CONTENT) != 0;
-                SelectObject(strip_dc, old_strip);
-                let mut info: BITMAPINFO = std::mem::zeroed();
-                info.bmiHeader = BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: width,
-                    // 负的高度表示自上而下
-                    biHeight: -rows,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB,
-                    biSizeImage: 0,
-                    biXPelsPerMeter: 0,
-                    biYPelsPerMeter: 0,
-                    biClrUsed: 0,
-                    biClrImportant: 0,
-                };
-                copied = printed
-                    && GetDIBits(
-                        strip_dc,
-                        strip_bitmap,
-                        0,
-                        rows as u32,
-                        bgra.as_mut_ptr().cast(),
-                        &mut info,
-                        DIB_RGB_COLORS,
-                    ) == rows;
+    }
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe {
+                RoUninitialize();
             }
         }
-        if !strip_bitmap.is_null() {
-            DeleteObject(strip_bitmap);
+    }
+
+    impl GameCapture {
+        pub fn reset(&mut self) {
+            self.session = None;
         }
-        if !strip_dc.is_null() {
-            DeleteDC(strip_dc);
+
+        pub fn read(&mut self, rows_per_1600: f32) -> Result<Option<GameStrip>> {
+            let Some((hwnd, rect)) =
+                foreground_game().and_then(|h| Some((h, client_screen_rect(h)?)))
+            else {
+                self.reset();
+                return Ok(None);
+            };
+            if self.apartment.is_none() {
+                self.apartment = Some(Apartment::new()?);
+            }
+            if self.session.as_ref().is_none_or(|s| s.hwnd != hwnd) {
+                self.reset();
+                self.session = Some(Session::open(hwnd)?);
+                tracing::info!("Windows Graphics Capture 游戏窗口会话已启动");
+                return Ok(None); // 首帧异步到达，设备初始化不计入慢帧退避。
+            }
+            self.session
+                .as_mut()
+                .context("缺少窗口采集会话")?
+                .read(rect, rows_per_1600)
         }
-        ReleaseDC(hwnd, window_dc);
-        copied.then_some(bgra)
+    }
+
+    struct Session {
+        hwnd: HWND,
+        session: GraphicsCaptureSession,
+        pool: Direct3D11CaptureFramePool,
+        size: SizeInt32,
+        direct: IDirect3DDevice,
+        device: ID3D11Device,
+        ctx: ID3D11DeviceContext,
+        staging: Option<(u32, u32, ID3D11Texture2D)>,
+    }
+    impl Drop for Session {
+        fn drop(&mut self) {
+            let _ = self.session.Close();
+            let _ = self.pool.Close();
+        }
+    }
+
+    const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+
+    impl Session {
+        fn open(hwnd: HWND) -> Result<Self> {
+            ensure!(
+                GraphicsCaptureSession::IsSupported()?,
+                "系统未提供 Windows 窗口采集"
+            );
+            let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+            let (mut device, mut ctx) = (None, None);
+            // SAFETY: 目标是调用者选中的窗口，COM 输出由 windows-rs 管理；不访问目标进程内存。
+            let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(Window(hwnd))? };
+            unsafe {
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_HARDWARE,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut ctx),
+                )?;
+            }
+            let device = device.context("缺少 D3D11 设备")?;
+            let direct: IDirect3DDevice =
+                unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)? }
+                    .cast()?;
+            let size = item.Size()?;
+            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&direct, FORMAT, 2, size)?;
+            let session = pool.CreateCaptureSession(&item)?;
+            let _ = session.SetIsCursorCaptureEnabled(false);
+            // 新系统支持生产端限帧；旧系统仍按战况线程的轮询间隔读回。
+            let _ = session.SetMinUpdateInterval(TimeSpan {
+                Duration: 5_000_000,
+            });
+            session.StartCapture()?;
+            Ok(Self {
+                hwnd,
+                session,
+                pool,
+                size,
+                direct,
+                device,
+                ctx: ctx.context("缺少 D3D11 上下文")?,
+                staging: None,
+            })
+        }
+
+        fn read(
+            &mut self,
+            rect: (i32, i32, i32, i32),
+            rows_per_1600: f32,
+        ) -> Result<Option<GameStrip>> {
+            // 没有帧立即返回。windows-rs 将成功返回的空 COM 指针表示为 Error::empty（HRESULT 0）。
+            let mut latest = None;
+            for _ in 0..2 {
+                match self.pool.TryGetNextFrame() {
+                    Ok(frame) => latest = Some(frame),
+                    Err(e) if e.code().0 == 0 => break,
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            let Some(frame) = latest else {
+                return Ok(None);
+            };
+            let size = frame.ContentSize()?;
+            if size.Width <= 0 || size.Height <= 0 {
+                return Ok(None);
+            }
+            if size != self.size {
+                drop(frame);
+                self.pool.Recreate(&self.direct, FORMAT, 2, size)?;
+                self.size = size;
+                return Ok(None);
+            }
+            let (x, y, w, h) = rect;
+            let rows = ((rows_per_1600 * h as f32 / 1600.).ceil() as i32).clamp(1, h);
+            let (left, top) = if (w, h) == (size.Width, size.Height) {
+                (0, 0)
+            } else {
+                let mut bounds = RECT::default();
+                // SAFETY: 扩展边框和客户区均为物理屏幕坐标，避开标题栏与不可见的缩放边框。
+                unsafe {
+                    DwmGetWindowAttribute(
+                        Window(self.hwnd),
+                        DWMWA_EXTENDED_FRAME_BOUNDS,
+                        (&raw mut bounds).cast(),
+                        size_of::<RECT>() as u32,
+                    )?;
+                }
+                if (bounds.right - bounds.left, bounds.bottom - bounds.top)
+                    != (size.Width, size.Height)
+                {
+                    return Ok(None);
+                }
+                (x - bounds.left, y - bounds.top)
+            };
+            if left < 0 || top < 0 || w > size.Width - left || h > size.Height - top {
+                return Ok(None);
+            }
+            let surface = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?;
+            let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
+            let (width, height) = (w as u32, rows as u32);
+            let region = D3D11_BOX {
+                left: left as u32,
+                top: top as u32,
+                front: 0,
+                right: left as u32 + width,
+                bottom: top as u32 + height,
+                back: 1,
+            };
+            // SAFETY: 只读回上面校验过的窗口矩形。Map 的行距可大于像素宽度，逐行拷贝后立即解除映射。
+            unsafe {
+                if self
+                    .staging
+                    .as_ref()
+                    .is_none_or(|(w, h, _)| (*w, *h) != (width, height))
+                {
+                    let desc = D3D11_TEXTURE2D_DESC {
+                        Width: width,
+                        Height: height,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_STAGING,
+                        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                        ..Default::default()
+                    };
+                    let mut staging = None;
+                    self.device
+                        .CreateTexture2D(&desc, None, Some(&mut staging))?;
+                    self.staging = Some((width, height, staging.context("缺少截图读回纹理")?));
+                }
+                let staging = &self.staging.as_ref().context("缺少截图读回纹理")?.2;
+                self.ctx
+                    .CopySubresourceRegion(staging, 0, 0, 0, 0, &texture, 0, Some(&region));
+                let stride = width as usize * 4;
+                let mut bgra = Vec::with_capacity(stride * height as usize);
+                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                self.ctx
+                    .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+                for row in 0..height as usize {
+                    bgra.extend_from_slice(std::slice::from_raw_parts(
+                        mapped
+                            .pData
+                            .cast::<u8>()
+                            .add(row * mapped.RowPitch as usize),
+                        stride,
+                    ));
+                }
+                self.ctx.Unmap(staging, 0);
+                Ok(Some(GameStrip {
+                    width: width as usize,
+                    height: height as usize,
+                    client_height: h as usize,
+                    bgra,
+                }))
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn smoke_read(
+        hwnd: HWND,
+        test: impl FnOnce(&mut dyn FnMut(f32) -> Result<Option<GameStrip>>),
+    ) -> Result<()> {
+        let _apartment = Apartment::new()?;
+        let mut session = Session::open(hwnd)?;
+        test(&mut |rows| session.read(client_screen_rect(hwnd).context("缺少测试客户区")?, rows));
+        Ok(())
     }
 }
 
@@ -503,22 +735,42 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "legacy-window-capture")]
+    #[ignore = "需要带 DWM 和 D3D11 的交互式 Windows 桌面"]
     fn hud_capture_matches_the_top_rows_of_a_full_capture() {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetSystemMetrics, SM_XVIRTUALSCREEN, WS_VISIBLE,
+        use windows::core::w;
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateSolidBrush, DeleteObject, FillRect, GetDC, GetMonitorInfoW,
+            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC,
         };
-        // 离屏的文本控件提供非纯色的顶部；两种高度都走实际的 PrintWindow。
-        let class = "STATIC\0".encode_utf16().collect::<Vec<_>>();
-        let title = "BAX HUD capture\0".encode_utf16().collect::<Vec<_>>();
-        // SAFETY: 字符串以 NUL 结尾。PrintWindow 需要可见标志，故将窗口置于虚拟桌面以外。
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GWL_STYLE, GetSystemMetrics, HWND_BOTTOM, MSG, PM_REMOVE,
+            PeekMessageW, SM_XVIRTUALSCREEN, SWP_SHOWWINDOW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        };
+        // 完全离屏时 DWM 可能不生产帧。仅在虚拟屏幕留一小条，放在 Z 顺序底部，不激活。
+        let (edge, y) = unsafe {
+            let monitor = MonitorFromPoint(
+                POINT {
+                    x: GetSystemMetrics(SM_XVIRTUALSCREEN),
+                    y: 0,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            );
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            assert_ne!(GetMonitorInfoW(monitor, &mut info), 0);
+            (info.rcMonitor.left, info.rcMonitor.top + 32)
+        };
         let window = TestWindow(unsafe {
             CreateWindowExW(
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                class.as_ptr(),
-                title.as_ptr(),
-                WS_POPUP | WS_VISIBLE,
-                GetSystemMetrics(SM_XVIRTUALSCREEN) - 650,
-                0,
+                w!("STATIC").as_ptr(),
+                w!("BAX HUD capture").as_ptr(),
+                WS_POPUP,
+                edge - 576,
+                y,
                 640,
                 360,
                 std::ptr::null_mut(),
@@ -528,27 +780,100 @@ mod tests {
             )
         });
         assert!(!window.0.is_null());
-        // 窗口刚创建时合成器可能还只有黑帧；等对照画面出现文字再比较。
-        let start = std::time::Instant::now();
-        let full = loop {
-            let frame = capture_client_rows(window.0, 640, 360).expect("完整客户区");
-            if frame[..640 * 39 * 4]
-                .chunks_exact(4)
-                .any(|px| px[..3] != frame[..3])
-            {
-                break frame;
+        unsafe {
+            SetWindowPos(
+                window.0,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+        capture::smoke_read(window.0, |read| {
+            let mut get = |rows| {
+                let (_, _, w, _) = client_screen_rect(window.0).expect("客户区");
+                let mark = RECT {
+                    left: w - 32,
+                    right: w - 22,
+                    top: 12,
+                    bottom: 19,
+                };
+                let start = std::time::Instant::now();
+                let mut frames = 0;
+                loop {
+                    // 合成器只在内容有变化时提供新帧；显式刷新本线程的测试控件。
+                    unsafe {
+                        let mut msg = MSG::default();
+                        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                            DispatchMessageW(&msg);
+                        }
+                        windows_sys::Win32::Graphics::Gdi::InvalidateRect(
+                            window.0,
+                            std::ptr::null(),
+                            1,
+                        );
+                        windows_sys::Win32::Graphics::Gdi::UpdateWindow(window.0);
+                        let dc = GetDC(window.0);
+                        let red = CreateSolidBrush(0x0000ff);
+                        assert_ne!(FillRect(dc, &mark, red), 0);
+                        DeleteObject(red);
+                        ReleaseDC(window.0, dc);
+                    }
+                    if let Some(frame) = read(rows).expect("WGC 读回") {
+                        frames += 1;
+                        // 标记紧贴两条已知的客户区边界，标题栏或边框偏移一个像素都会失败。
+                        let red = |x: i32, y: i32| {
+                            let offset = (frame.width * y as usize + x as usize) * 4;
+                            let p = &frame.bgra[offset..offset + 3];
+                            p[2] > 180 && p[0] < 60 && p[1] < 60
+                        };
+                        if red(mark.left, mark.top)
+                            && red(mark.right - 1, mark.bottom - 1)
+                            && !red(mark.left - 1, mark.top)
+                            && !red(mark.left, mark.top - 1)
+                        {
+                            break frame.bgra;
+                        }
+                    }
+                    assert!(
+                        start.elapsed().as_secs() < 5,
+                        "未收到标记位置正确的合成帧：width={w}, rows={rows}，已读 {frames} 帧"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+            };
+            let full = get(1600.);
+            let top = get(170.);
+            assert_eq!(full.len(), 640 * 360 * 4);
+            assert_eq!(top.len(), 640 * 39 * 4);
+            assert_eq!(top, full[..top.len()]);
+            // 同一会话从无边框切为带标题栏并改变尺寸，标记仍须精确落在客户区坐标。
+            unsafe {
+                SetWindowLongW(
+                    window.0,
+                    GWL_STYLE,
+                    (WS_OVERLAPPEDWINDOW | WS_VISIBLE) as i32,
+                );
+                assert_ne!(
+                    SetWindowPos(
+                        window.0,
+                        HWND_BOTTOM,
+                        edge - 700,
+                        y,
+                        800,
+                        500,
+                        SWP_NOACTIVATE | SWP_FRAMECHANGED
+                    ),
+                    0
+                );
             }
-            assert!(start.elapsed().as_secs() < 2, "未取得带文字的对照画面");
-            std::thread::sleep(std::time::Duration::from_millis(16));
-        };
-        let top = capture_client_rows(window.0, 640, 39).expect("顶部计分栏");
-        assert_eq!(top.len(), 640 * 39 * 4);
-        assert!(
-            top.chunks_exact(4)
-                .zip(full.chunks_exact(4))
-                .all(|(a, b)| a[..3] == b[..3]),
-            "顶端行的像素和方向应一致"
-        );
+            let (_, _, width, height) = client_screen_rect(window.0).expect("调整后的窗口客户区");
+            let resized = get(1600.);
+            assert_eq!(resized.len(), (width * height * 4) as usize);
+        })
+        .expect("启动窗口合成采集");
     }
 
     fn above(first: HWND, second: HWND) -> bool {
@@ -626,6 +951,16 @@ mod tests {
                 assert!(show_without_activating(blocker.0));
                 assert!(above(blocker.0, overlay.0));
                 assert!(window_state(overlay.0).expect("window").topmost);
+                let candidate = create();
+                assert!(show_without_activating(candidate.0));
+                assert!(keep_above_game(overlay.0, blocker.0));
+                assert!(above(overlay.0, blocker.0));
+                assert!(above(candidate.0, overlay.0));
+                assert!(keep_above_game(overlay.0, blocker.0));
+                assert!(
+                    above(candidate.0, overlay.0),
+                    "无需恢复时也应保持候选窗在前"
+                );
                 assert!(show_without_activating(overlay.0));
                 assert!(
                     above(overlay.0, blocker.0),

@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 /// 前台句柄与矩形；同一窗口切换分辨率或全屏尺寸也需要重新置顶。
-pub type Foreground = (usize, [i32; 4]);
+type GameWindow = (usize, [i32; 4]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -13,7 +13,7 @@ pub enum Reason {
 
 #[derive(Debug, Default)]
 pub struct Recovery {
-    foreground: Option<Foreground>,
+    foreground: Option<GameWindow>,
     followups: [Option<Instant>; 2],
     retry_after: Option<Instant>,
 }
@@ -23,16 +23,16 @@ impl Recovery {
         &mut self,
         now: Instant,
         requested: bool,
-        foreground: Foreground,
+        foreground: Option<GameWindow>,
         healthy: bool,
     ) -> Option<Reason> {
-        if !requested {
+        if !requested || foreground.is_none() {
             *self = Self::default();
             return None;
         }
-        // 切窗期间 GetForegroundWindow 可能短暂返回 NULL，不用它重置恢复计时。
-        if foreground.0 != 0 && self.foreground != Some(foreground) {
-            self.foreground = Some(foreground);
+        // 前台离开游戏时已取消旧的置顶请求，回到游戏才重新计时。
+        if self.foreground != foreground {
+            self.foreground = foreground;
             self.followups = [
                 Some(now + Duration::from_millis(250)),
                 Some(now + Duration::from_secs(1)),
@@ -61,8 +61,8 @@ impl Recovery {
 mod tests {
     use super::*;
 
-    const GAME: Foreground = (1, [0, 0, 1920, 1080]);
-    const OTHER: Foreground = (2, [0, 0, 1920, 1080]);
+    const GAME: Option<GameWindow> = Some((1, [0, 0, 1920, 1080]));
+    const OTHER: Option<GameWindow> = Some((2, [0, 0, 1920, 1080]));
 
     #[test]
     fn reasserts_after_switch_even_when_topmost_flag_survives_then_stops() {
@@ -146,11 +146,18 @@ mod tests {
     }
 
     #[test]
-    fn null_foreground_does_not_restart_the_switch_timer() {
+    fn leaving_game_for_an_editor_or_ime_cancels_pending_raises() {
         let mut recovery = Recovery::default();
         let now = Instant::now();
         recovery.poll(now, true, GAME, true);
-        recovery.poll(now + Duration::from_millis(100), true, (0, [0; 4]), true);
+        for ms in [100, 250, 1000, 2000] {
+            assert_eq!(
+                recovery.poll(now + Duration::from_millis(ms), true, None, false),
+                None
+            );
+        }
+        let now = now + Duration::from_secs(3);
+        assert_eq!(recovery.poll(now, true, GAME, true), None);
         assert_eq!(
             recovery.poll(now + Duration::from_millis(250), true, GAME, true),
             Some(Reason::ForegroundChanged)
@@ -163,7 +170,7 @@ mod tests {
         let now = Instant::now();
         recovery.poll(now, true, GAME, true);
         recovery.poll(now + Duration::from_secs(2), true, GAME, true);
-        let resized = (GAME.0, [0, 0, 2560, 1440]);
+        let resized = Some((1, [0, 0, 2560, 1440]));
         assert_eq!(
             recovery.poll(now + Duration::from_secs(3), true, resized, true),
             None
