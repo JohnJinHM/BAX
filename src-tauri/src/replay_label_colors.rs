@@ -39,9 +39,14 @@ pub fn read() -> Option<ReplayLabelColors> {
     };
 
     let key = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey_with_flags(r"Software\SteelBalalaikaStudio\BrokenArrow", KEY_QUERY_VALUE)
+        .open_subkey_with_flags(
+            r"Software\SteelBalalaikaStudio\BrokenArrow",
+            KEY_QUERY_VALUE,
+        )
         .ok()?;
-    let value = key.get_raw_value("labels_colors_settings_h3487652475").ok()?;
+    let value = key
+        .get_raw_value("labels_colors_settings_h3487652475")
+        .ok()?;
     if value.vtype != REG_BINARY {
         return None;
     }
