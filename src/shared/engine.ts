@@ -42,6 +42,7 @@ export interface AppStatus {
   };
   overlayVisible: boolean;
   overlayLocked: boolean;
+  windowCaptureAvailable: boolean;
   /** 注册失败的快捷键及原因 */
   hotkeyErrors: string[];
   dataDir: string;
@@ -138,7 +139,6 @@ export const commands = {
   calibrate: (elapsedMs: number) => invoke<void>("calibrate", { elapsedMs }),
   setUiSetting: (key: string, value: JsonValue) => invoke<void>("set_ui_setting", { key, value }),
   setOverlayLocked: (locked: boolean) => invoke<void>("set_overlay_locked", { locked }),
-  dismissEnemyAirTimer: (key: string) => invoke<void>("dismiss_enemy_air_timer", { key }),
   getOverlayCover: () => invoke<HudCover>("get_overlay_cover"),
   /** 锁按钮的位置，物理像素，相对窗口左上角；锁定后鼠标在这里时仍可点击。 */
   setOverlayHotspot: (

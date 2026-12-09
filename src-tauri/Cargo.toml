@@ -13,6 +13,8 @@ name = "bax-app"
 path = "src/main.rs"
 
 [features]
+# Temporarily opt-in only: legacy screen-derived HUD / friendly aircraft timers.
+legacy-window-capture = []
 default = []
 installed-updater = []
 

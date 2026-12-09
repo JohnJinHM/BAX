@@ -556,7 +556,7 @@ pub fn on_air_ready(app: &AppHandle) {
     #[cfg(windows)]
     {
         let snapshot = app.state::<AppState>().engine.snapshot();
-        if read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).air_prediction_enabled
+        if crate::battle::enabled(&snapshot.ui) && air_prediction_enabled(&snapshot.ui)
             && read::<AlertSettings>(&snapshot.ui, ALERTS_KEY).sound
         {
             std::thread::spawn(|| {
@@ -580,9 +580,8 @@ fn cover_enabled(app: &AppHandle) -> bool {
     read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).cover_top_hud
 }
 
-pub fn air_prediction_enabled(app: &AppHandle) -> bool {
-    let snapshot = app.state::<AppState>().engine.snapshot();
-    read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).air_prediction_enabled
+pub fn air_prediction_enabled(ui: &BTreeMap<String, serde_json::Value>) -> bool {
+    read::<Appearance>(ui, APPEARANCE_KEY).air_prediction_enabled
 }
 
 pub fn get_cover(app: &AppHandle) -> HudCover {
@@ -833,16 +832,21 @@ mod appearance_tests {
     #[test]
     fn air_prediction_requires_explicit_opt_in() {
         let mut ui = BTreeMap::new();
-        assert!(!read::<Appearance>(&ui, APPEARANCE_KEY).air_prediction_enabled);
+        assert!(!air_prediction_enabled(&ui));
         ui.insert(
             APPEARANCE_KEY.into(),
             serde_json::json!({ "airMinimized": false }),
         );
-        assert!(!read::<Appearance>(&ui, APPEARANCE_KEY).air_prediction_enabled);
+        assert!(!air_prediction_enabled(&ui));
         ui.insert(
             APPEARANCE_KEY.into(),
             serde_json::json!({ "airPredictionEnabled": true }),
         );
-        assert!(read::<Appearance>(&ui, APPEARANCE_KEY).air_prediction_enabled);
+        assert!(air_prediction_enabled(&ui));
+        ui.insert(
+            crate::battle::SETTINGS_KEY.into(),
+            serde_json::json!({ "enabled": false }),
+        );
+        assert!(air_prediction_enabled(&ui));
     }
 }

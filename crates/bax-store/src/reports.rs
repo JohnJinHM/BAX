@@ -510,6 +510,43 @@ impl Store {
         rows.map(|r| r.map_err(Into::into)).collect()
     }
 
+    /// Lightweight keys for the air predictor. Fetch a raw report only when its stamp changes.
+    pub fn air_history_keys(
+        &self,
+        player: Option<PlayerId>,
+        since: i64,
+        before: i64,
+        exclude: MatchId,
+        limit: u32,
+    ) -> Result<Vec<(MatchId, i64)>> {
+        // Keep the personal path on report_units_by_player; an optional OR here scans the
+        // entire archive once per opponent, including unrelated large report pages.
+        let sql = if player.is_some() {
+            "SELECT i.match_id,r.fetched_at FROM report_player_units i
+             JOIN match_reports r USING(match_id) JOIN report_modes m USING(match_id)
+             WHERE i.player_id=?4 AND i.start_time>=?1 AND i.start_time<?2 AND i.match_id<>?3
+             AND m.raw_mode='ranked' AND r.fetched_at<?2
+             ORDER BY i.start_time DESC,i.match_id DESC LIMIT ?5"
+        } else {
+            "SELECT r.match_id,r.fetched_at FROM match_reports r JOIN report_modes m USING(match_id)
+             WHERE m.raw_mode='ranked' AND r.start_time>=?1 AND r.start_time<?2 AND r.fetched_at<?2 AND r.match_id<>?3
+             ORDER BY r.start_time DESC,r.match_id DESC LIMIT ?5"
+        };
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(
+            params![
+                since,
+                before,
+                id_to_db(exclude.get()),
+                player.map(|p| id_to_db(p.get())),
+                limit
+            ],
+            |r| Ok((MatchId(id_from_db(r.get(0)?)), r.get(1)?)),
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
     pub fn rated_player_report_ids(&self, id: PlayerId) -> Result<Vec<MatchId>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT i.match_id FROM report_player_units i JOIN classified_reports c USING(match_id)

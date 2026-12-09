@@ -58,7 +58,6 @@
       <button id="battle">重放战况</button>
       <button id="toggle-cover">切换顶部横条 / 窄栏</button>
       <button id="alert-demo">触发闪烁红字提醒</button>
-      <button id="nuke-demo">触发开局核弹预警</button>
       <button id="reset-pos">悬浮窗复位</button>
     </div>
     <script type="module">
@@ -149,18 +148,6 @@
             killLead: 900, killNeed: 100, killSpare: 1899,
             alertWindow: true,
             alerts: ["getKills", "limitLosses", "rushZone", "holdZone"],
-            staleSecs: 0,
-          });
-        });
-        document.querySelector("#nuke-demo").addEventListener("click", () => {
-          previewOverlayStage("battle");
-          void emit("bax://battle", {
-            phase: 1, phaseRemaining: 880, remaining: 2680,
-            own: { conquest: 0, destroyed: 0, zones: 3, conquestStars: 0, conquestChange: null, conquestStarsAtEnd: 0, killStars: 0 },
-            enemy: { conquest: 0, destroyed: 0, zones: 3, conquestStars: 0, conquestChange: null, conquestStarsAtEnd: 0, killStars: 0 },
-            killLead: 0, killNeed: 1000, killSpare: 999,
-            alertWindow: false,
-            alerts: [],
             staleSecs: 0,
           });
         });

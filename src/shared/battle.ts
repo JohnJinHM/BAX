@@ -2,7 +2,7 @@
 // 对应 src-tauri/src/battle/model.rs 的 BattleStatus。
 
 import { listen } from "@tauri-apps/api/event";
-import { shallowRef, type ShallowRef } from "vue";
+import { shallowRef, watch, type Ref, type ShallowRef } from "vue";
 
 const BATTLE_EVENT = "bax://battle";
 
@@ -43,16 +43,13 @@ export interface BattleStatus {
   staleSecs: number;
 }
 
-const battle = shallowRef<BattleStatus | null>(null);
-let subscribed = false;
-
-/** 最新的战况；HUD 不在画面上时为 null。 */
-export function useBattle(): ShallowRef<BattleStatus | null> {
-  if (!subscribed) {
-    subscribed = true;
-    void listen<BattleStatus | null>(BATTLE_EVENT, (event) => {
-      battle.value = event.payload;
-    });
-  }
+/** Legacy capture stream. Default builds install no listener. */
+export function useBattle(available: Readonly<Ref<boolean>>): ShallowRef<BattleStatus | null> {
+  const battle = shallowRef<BattleStatus | null>(null);
+  watch(available, (enabled, _, onCleanup) => {
+    if (!enabled) { battle.value = null; return; }
+    const subscription = listen<BattleStatus | null>(BATTLE_EVENT, event => { battle.value = event.payload; });
+    onCleanup(() => { void subscription.then(stop => stop()); });
+  }, { immediate: true });
   return battle;
 }

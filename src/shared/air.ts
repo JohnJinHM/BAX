@@ -1,4 +1,4 @@
-// 空军计时：己方卡组里的战机卡 + 敌方固定翼多信号追踪，状态全部由外壳维护（ADR-0004）。
+// 空军计时：己方卡组里的战机卡 + 敌方分阶段历史预测，状态全部由外壳维护（ADR-0004）。
 // 对应 src-tauri/src/air.rs 的 AirStatus。
 
 import { invoke } from "@tauri-apps/api/core";
@@ -32,57 +32,14 @@ export interface AirCard extends AirDelays {
   timers: AirTimerView[];
 }
 
-export interface EnemyNukeSuspect {
-  playerId: number;
-  planes: string[];
-  seenGames: number;
-  totalGames: number;
+export interface AirCandidate {
+  unitId: number; name: string; image: string; role: number;
+  percent: number; games: number; players: number; weapons: string[]; kitGames: number; otherLongRange: [number, number][];
 }
-
-export interface EnemyThreat {
-  unitId: number;
-  name: string;
-  cost: number;
-  destroyed: number;
-  outOfAmmo: number;
-  options: string[];
-  seenGames: number;
-  players: number;
-  nuke: boolean;
-}
-
-/** 一名敌方玩家近期战报里常带的固定翼，最常见的在前；挂在开局名单里这名玩家的那一行 */
-export interface EnemyPlayerAir {
-  playerId: number;
-  /** 读到的这名玩家的 1.3.x 战报场数 */
-  games: number;
-  planes: { unitId: number; name: string; seenGames: number }[];
-}
-
-export type EnemyConfidence = "confirmed" | "likely";
-
-export interface EnemyTimer {
-  key: string;
-  unitId: number;
-  name: string;
-  cost: number;
-  options: string[];
-  startedAt: number;
-  readyAt: number;
-  readyAtMin: number;
-  readyAtMax: number;
-  confidence: EnemyConfidence;
-  visualHit: boolean;
-}
-
 export interface EnemyAirStatus {
-  country: string | null;
-  intelReports: number;
-  spotted: number;
-  nukeSuspects: EnemyNukeSuspect[];
-  threats: EnemyThreat[];
-  players: EnemyPlayerAir[];
-  timers: EnemyTimer[];
+  matchKey: string; opening: AirCandidate[]; later: AirCandidate[];
+  openingCount: [number, number] | null; nukes: [number, number] | null;
+  covered: number; opponents: number; playerGames: number; backgroundGames: number;
 }
 
 export interface AirStatus {

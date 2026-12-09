@@ -9,7 +9,7 @@ pub mod model;
 
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub use model::BattleStatus;
 
@@ -65,26 +65,20 @@ fn read_once(_app: &AppHandle, _whole: bool) -> Option<model::Reading> {
     None
 }
 
-fn enabled(app: &AppHandle) -> bool {
-    use tauri::Manager;
-    app.try_state::<crate::app::AppState>()
-        .map(|state| {
-            state
-                .engine
-                .snapshot()
-                .ui
-                .get(SETTINGS_KEY)
-                .and_then(|value| value.get("enabled"))
-                .and_then(|value| value.as_bool())
-                != Some(false)
-        })
-        .unwrap_or(true)
+pub const WINDOW_CAPTURE_AVAILABLE: bool = cfg!(feature = "legacy-window-capture");
+
+pub fn enabled(ui: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+    WINDOW_CAPTURE_AVAILABLE
+        && ui
+            .get(SETTINGS_KEY)
+            .and_then(|value| value.get("enabled"))
+            .and_then(|value| value.as_bool())
+            != Some(false)
 }
 
 /// 引擎是否认为本机正连着一场进行中的比赛（部署或对局阶段）。
 fn in_match(app: &AppHandle) -> bool {
     use bax_core::{Connection, Phase};
-    use tauri::Manager;
     app.try_state::<crate::app::AppState>()
         .and_then(|state| {
             let snapshot = state.engine.snapshot();
@@ -112,8 +106,9 @@ pub fn start(app: AppHandle) {
                 } else {
                     IDLE_POLL
                 });
-                let predict_air = crate::overlay::air_prediction_enabled(&app);
-                let reading = if enabled(&app) {
+                let snapshot = app.state::<crate::app::AppState>().engine.snapshot();
+                let predict_air = crate::overlay::air_prediction_enabled(&snapshot.ui);
+                let reading = if enabled(&snapshot.ui) {
                     read_once(&app, predict_air && shown.is_some() && in_match(&app))
                 } else {
                     None

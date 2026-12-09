@@ -32,15 +32,6 @@ pub struct TabCard {
     pub cooling_pie: Option<f32>,
 }
 
-/// 画面 3D 战场区域里检测到的敌方固定翼空中标记。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EnemyAirScan {
-    /// 识别到的敌方空中盾牌标记数量（排除青/蓝/绿友方色）。
-    pub spotted: u32,
-    /// 其中出现红色受损填充的敌方空中盾牌数量。
-    pub damaged: u32,
-}
-
 const GLYPH_H: usize = 12;
 const GLYPH_MAX_W: usize = 120;
 
@@ -455,102 +446,6 @@ fn measure_tab_pie(frame: &Frame<'_>, y_base: f32, s: f32) -> Option<f32> {
         }
     }
     Some((sweep as f32 / 36.0).clamp(0.0, 1.0))
-}
-
-/// 轻量扫描 3D 战场空域中的敌方空中盾牌标记（暗色/红渐变的下尖盾牌 + 高亮非友方色机影 + 右侧高度/雷达小圆标）。
-pub fn enemy_air_markers(frame: &Frame<'_>) -> EnemyAirScan {
-    let s = frame.scale();
-    if s <= 0.0 || frame.width < 640 || frame.height < 360 {
-        return EnemyAirScan::default();
-    }
-    let x0 = (frame.width as f32 * 0.16).round() as i32;
-    let x1 = (frame.width as f32 * 0.89).round() as i32;
-    let y0 = (frame.height as f32 * 0.12).round() as i32;
-    let y1 = (frame.height as f32 * 0.76).round() as i32;
-    let step = (6.0 * s).round().max(3.0) as usize;
-    let dx_half = (32.0 * s).round() as i32;
-    let dy_half = (20.0 * s).round() as i32;
-    let min_sep = (56.0 * s).round() as i32;
-
-    let is_enemy_bright = |(r, g, b): (u8, u8, u8)| -> bool {
-        let yellow = r > 205 && g > 195 && b < 80;
-        let red = r > 205 && g < 85 && b < 85;
-        let magenta = r > 185 && g < 90 && b > 155;
-        let orange = r > 215 && (95..=170).contains(&g) && b < 70;
-        yellow || red || magenta || orange
-    };
-    let is_dark_shield = |(r, g, b): (u8, u8, u8)| -> bool { r < 55 && g < 55 && b < 60 };
-    let is_red_damage = |(r, g, b): (u8, u8, u8)| -> bool {
-        r > 175 && g < 55 && b < 55 && r.saturating_sub(g) > 130
-    };
-
-    let mut centers: Vec<(i32, i32, bool)> = Vec::new();
-    for y in (y0..y1).step_by(step) {
-        for x in (x0..x1).step_by(step) {
-            let p = frame.rgb(x, y);
-            if !is_enemy_bright(p) {
-                continue;
-            }
-            if centers
-                .iter()
-                .any(|&(cx, cy, _)| (cx - x).abs() < min_sep && (cy - y).abs() < min_sep)
-            {
-                continue;
-            }
-            let (mut dark, mut bright, mut red_dmg, mut total) = (0u32, 0u32, 0u32, 0u32);
-            let inner_step = (4.0 * s).round().max(2.0) as usize;
-            for yy in ((y - dy_half).max(y0)..=(y + dy_half).min(y1)).step_by(inner_step) {
-                for xx in ((x - dx_half).max(x0)..=(x + dx_half).min(x1)).step_by(inner_step) {
-                    let q = frame.rgb(xx, yy);
-                    total += 1;
-                    if is_dark_shield(q) {
-                        dark += 1;
-                    } else if is_red_damage(q) {
-                        red_dmg += 1;
-                    }
-                    if is_enemy_bright(q) {
-                        bright += 1;
-                    }
-                }
-            }
-            if total == 0 {
-                continue;
-            }
-            let bg_ratio = (dark + red_dmg) as f32 / total as f32;
-            let fg_ratio = bright as f32 / total as f32;
-            if !(0.22..=0.78).contains(&bg_ratio) || !(0.08..=0.55).contains(&fg_ratio) {
-                continue;
-            }
-            let mut side_badge = 0u32;
-            for yy in ((y - dy_half).max(y0)..=(y + dy_half).min(y1)).step_by(inner_step) {
-                for xx in ((x + (28.0 * s) as i32).min(x1)..=(x + (56.0 * s) as i32).min(x1))
-                    .step_by(inner_step)
-                {
-                    let (r, g, b) = frame.rgb(xx, yy);
-                    let yellow_dot = r > 200 && g > 175 && b < 85;
-                    let white_dot = r > 215 && g > 215 && b > 215;
-                    let red_dot = r > 195 && g < 70 && b < 70;
-                    if yellow_dot || white_dot || red_dot {
-                        side_badge += 1;
-                    }
-                }
-            }
-            if side_badge >= 3 {
-                let damaged = red_dmg as f32 / total as f32 >= 0.14;
-                centers.push((x, y, damaged));
-                if centers.len() >= 12 {
-                    break;
-                }
-            }
-        }
-        if centers.len() >= 12 {
-            break;
-        }
-    }
-    EnemyAirScan {
-        spotted: centers.len() as u32,
-        damaged: centers.iter().filter(|&&(_, _, d)| d).count() as u32,
-    }
 }
 
 #[cfg(test)]

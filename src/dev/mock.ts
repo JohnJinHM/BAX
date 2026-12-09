@@ -12,6 +12,8 @@ import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
+// Anonymized walk-forward forecast at the start of archived match 10080804.
+import forecastExample from "./air-forecast.json";
 import airCatalog from "../../src-tauri/src/air/catalog.json";
 
 /** 预览页控制按钮使用虚构快照模拟阶段变化，不进入正式构建。 */
@@ -19,6 +21,7 @@ export function previewOverlayStage(stage: "waitingRoom" | "loading" | "deployme
   const match = fixtureSnapshot.current;
   if (!match) return;
   match.matchId = 8999927;
+  if (new URLSearchParams(location.search).has("air")) void emit("bax://air", previewAir());
   match.phase = stage === "battle" ? "inBattle" : stage === "exited" ? "ended" : stage;
   match.connection = stage === "exited" ? "disconnected" : "connected";
   match.endedAt = match.phase === "ended" ? Date.now() : null;
@@ -221,30 +224,7 @@ function previewAir() {
   const own = ([["284", 2], ["287", 1], ["297", 2], ["282", 2], ["299", 1]] as const).map(([id, copies], i) => ({
     key: `own:${i}`, ...standard(id), copies, airborne: i === 0 ? 1 : 0, timers: timers[i] ?? [],
   }));
-  const su57 = standard("44");
-  const f22 = standard("297");
-  const su57Ready = at - 90_000 + su57.destroyed * 1000;
-  const f22Ready = at - 40_000 + f22.destroyed * 1000;
-  const enemy = {
-    country: "Russia",
-    intelReports: 18,
-    spotted: 2,
-    nukeSuspects: [
-      { playerId: 101, planes: ["MiG-31K (S)"], seenGames: 2, totalGames: 5 },
-      { playerId: 104, planes: ["Tu-160"], seenGames: 1, totalGames: 4 },
-    ],
-    threats: [
-      { unitId: f22.unitId, name: f22.name, cost: f22.cost, destroyed: f22.destroyed, outOfAmmo: f22.outOfAmmo, options: f22.options, seenGames: 7, players: 2, nuke: false },
-    ],
-    players: [
-      { playerId: 101, games: 5, planes: [{ unitId: su57.unitId, name: su57.name, seenGames: 4 }, { unitId: 169, name: "Su-35S", seenGames: 2 }] },
-      { playerId: 103, games: 6, planes: [{ unitId: 309, name: "MiG-35", seenGames: 3 }] },
-    ],
-    timers: [
-      { key: "enemy:44:1", unitId: su57.unitId, name: su57.name, cost: su57.cost, options: su57.options, startedAt: at - 90_000, readyAt: su57Ready, readyAtMin: su57Ready, readyAtMax: su57Ready, confidence: "confirmed", visualHit: true },
-      { key: "enemy:297:2", unitId: f22.unitId, name: f22.name, cost: f22.cost, options: f22.options, startedAt: at - 40_000, readyAt: f22Ready, readyAtMin: f22Ready - 70_000, readyAtMax: f22Ready + 60_000, confidence: "likely", visualHit: false },
-    ],
-  };
+  const enemy = { ...forecastExample, matchKey: `${fixtureSnapshot.current?.matchId}:${fixtureSnapshot.current?.discoveredAt}` };
   return { gameVersion: airCatalog.gameVersion, deck: "预览卡组", own, namesKnown: !new URLSearchParams(location.search).has("nonames"), enemy };
 }
 
@@ -332,6 +312,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       ...(skin ? { id: skin } : {}),
     };
   }
+  if (params.has("air")) {
+    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, airPredictionEnabled: true, airMinimized: false };
+  }
   if (options.collapsed || options.playerPreview) {
     const overlay = fixtureSnapshot.ui["ui.overlay"];
     fixtureSnapshot.ui["ui.overlay"] = {
@@ -393,6 +376,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   let overlayLocked = options.locked ?? false;
   const appStatus = () => ({
+    windowCaptureAvailable: false,
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
     overlayVisible: true,
     overlayLocked,
@@ -478,14 +462,6 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_air_status":
         return airState;
-      case "dismiss_enemy_air_timer": {
-        const { key } = args as { key: string };
-        if (airState) {
-          airState.enemy.timers = airState.enemy.timers.filter(t => t.key !== key);
-          void emit("bax://air", structuredClone(airState));
-        }
-        return null;
-      }
       case "get_overlay_cover":
         return params.has("cover") ? { active: true, width: 622, height: 115 } : { active: false, width: 0, height: 0 };
       case "export_diag":

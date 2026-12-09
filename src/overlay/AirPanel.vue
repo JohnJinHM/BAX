@@ -1,21 +1,19 @@
 <script setup lang="ts">
 import { tr } from "../i18n/vue";
-// 空军计时：只显示需要注意的——己方在等冷却的战机（就绪时闪几秒再消失），对方正在走的计时。
-// 在场的、随时能出动的都不显示；对手常带什么、谁可能带核弹在开局名单里（见 OverlayApp.vue）。
-// - 己方未校准的存活返场标为 `≤上限`，被战机页饼图校准后显示精确秒数；
-// - 敌方推断项带 `?` 和 CD 区间，每条敌机计时可以点 `×` 删除误报并降低该造价本局权重。
+import AirForecast from "./AirForecast.vue";
 import { computed, onUnmounted, ref } from "vue";
 
-import type { AirCard, AirStatus, EnemyTimer } from "../shared/air";
-import { chipState, clock, delayTitle, READY_LINGER_MS, shortPlane as short } from "../shared/air-timers";
+import type { AirCard, AirStatus } from "../shared/air";
+import { chipState, clock, delayTitle, shortPlane as short } from "../shared/air-timers";
 
 const props = defineProps<{
   air: AirStatus;
+  matchKey: string; post: boolean; showOwn: boolean; showForecast: boolean;
   minimized: boolean;
   compact?: boolean;
   draggable?: boolean;
 }>();
-const emit = defineEmits<{ toggle: []; dismiss: [key: string] }>();
+const emit = defineEmits<{ toggle: [] }>();
 const drag = computed(() => (props.draggable ? "" : undefined));
 
 const now = ref(Date.now());
@@ -36,48 +34,11 @@ function ownTimeLabel(card: AirCard): string | null {
 }
 
 // 只列在等冷却的和刚就绪的。核弹机 CD 为 46 分钟（一局只可能用一次），不展示。
-const ownCards = computed(() => props.air.own.filter(c => !c.nuke && (state(c).nextIn != null || state(c).justReady)));
+const ownCards = computed(() => !props.showOwn ? [] : props.air.own.filter(c => !c.nuke && (state(c).nextIn != null || state(c).justReady)));
 /** 卡组里有战机，但还没学到机名字形：这时认不出在场的是哪架，计时不会自己开始。 */
-const needsNames = computed(() => !props.air.namesKnown && props.air.own.some(c => !c.nuke));
+const needsNames = computed(() => props.showOwn && !props.air.namesKnown && props.air.own.some(c => !c.nuke));
 
-const enemyTimers = computed(() =>
-  props.air.enemy.timers
-    .filter(t => Math.max(t.readyAt, t.readyAtMax) + READY_LINGER_MS > now.value)
-    .sort((a, b) => a.readyAt - b.readyAt),
-);
-
-const hasAnything = computed(() => ownCards.value.length > 0 || needsNames.value || enemyTimers.value.length > 0);
-
-function enemyTimeLabel(t: EnemyTimer): string | null {
-  const maxReady = Math.max(t.readyAt, t.readyAtMax);
-  if (maxReady <= now.value) return null;
-  const hasRange = t.readyAtMax - t.readyAtMin >= 15_000;
-  if (hasRange) {
-    const lo = Math.max(0, Math.ceil((t.readyAtMin - now.value) / 1000));
-    const hi = Math.max(0, Math.ceil((t.readyAtMax - now.value) / 1000));
-    return `${clock(lo)}~${clock(hi)}`;
-  }
-  const left = Math.max(0, Math.ceil((t.readyAt - now.value) / 1000));
-  return `${t.confidence === "likely" ? "~" : ""}${clock(left)}`;
-}
-
-function enemyProgress(t: EnemyTimer): number {
-  return Math.min(1, Math.max(0, (now.value - t.startedAt) / Math.max(1, t.readyAt - t.startedAt)));
-}
-
-function enemyTimerTitle(t: EnemyTimer): string {
-  const lines = [tr("敌方 {0}{1} · {2} 分", t.name, t.confidence === "likely" ? tr("（推断）") : "", t.cost)];
-  if (t.options.length) lines.push(t.options.join(" + "));
-  if (t.readyAtMax - t.readyAtMin >= 15_000) {
-    lines.push(tr("阵亡冷却区间 {0}~{1}（同价位存在多种挂载）", clock(Math.round((t.readyAtMin - t.startedAt) / 1000)), clock(Math.round((t.readyAtMax - t.startedAt) / 1000))));
-  } else {
-    lines.push(tr("阵亡冷却 {0}", clock(Math.round((t.readyAt - t.startedAt) / 1000))));
-  }
-  lines.push(t.confidence === "confirmed"
-    ? (t.visualHit ? tr("多信号确认（空中标记 + 击杀跳变 + 敌方战报）") : tr("高置信度锁定（击杀跳变 + 敌方战报）"))
-    : tr("推断匹配（存在偏差可能，点 × 可删除误报并降低该造价权重）"));
-  return lines.join("\n");
-}
+const hasAnything = computed(() => props.showForecast || ownCards.value.length > 0 || needsNames.value);
 
 function ownCardTitle(card: AirCard): string {
   const base = delayTitle(card.name, card, { cost: card.cost, options: card.options });
@@ -93,7 +54,7 @@ function ownCardTitle(card: AirCard): string {
 <template>
   <section v-if="hasAnything && (!compact || !minimized)" class="air" :class="{ minimized, compact }" :data-tauri-drag-region="drag">
     <div v-if="!compact" class="air-head" :data-tauri-drag-region="drag">
-      <button type="button" class="air-toggle" :title="minimized ? tr('展开空军计时') : tr('收起空军计时')" :aria-expanded="!minimized" @click="emit('toggle')">
+      <button type="button" class="air-toggle" :title="minimized ? tr('展开空军面板') : tr('收起空军面板')" :aria-expanded="!minimized" @click="emit('toggle')">
         <span class="air-caret" :class="{ open: !minimized }">▸</span>{{ tr("空军") }}
       </button>
       <span v-if="!minimized && needsNames" class="air-hint" :title="tr('首次使用新卡组时打开一次左侧战机页，之后永久缓存')">{{ tr("开一次战机页以缓存字形") }}</span>
@@ -120,28 +81,7 @@ function ownCardTitle(card: AirCard): string {
         </div>
       </div>
 
-      <div v-if="enemyTimers.length" class="air-line enemy-line" :data-tauri-drag-region="drag">
-        <span class="line-tag enemy" :title="tr('敌方固定翼：按击杀值跳变和对手以往的战报推断出的阵亡冷却')">{{ tr("敌") }}</span>
-        <div class="chips" :data-tauri-drag-region="drag">
-          <span
-            v-for="t in enemyTimers" :key="t.key" class="chip enemy-cd"
-            :class="[t.confidence, { ready: enemyTimeLabel(t) == null }]"
-            :title="enemyTimerTitle(t)"
-          >
-            <span class="chip-name">{{ short(t.name) }}{{ t.confidence === "likely" ? "?" : "" }}</span>
-            <span v-if="enemyTimeLabel(t) != null" class="chip-time num">{{ enemyTimeLabel(t) }}</span>
-            <span v-else class="chip-ready enemy-ready">{{ tr("就绪") }}</span>
-            <button
-              type="button"
-              class="chip-dismiss"
-              :title="tr('误报：删除此条并降低该造价本局权重')"
-              :aria-label="tr('删除误报')"
-              @click.stop="emit('dismiss', t.key)"
-            >×</button>
-            <span class="chip-bar enemy-bar" :style="{ transform: `scaleX(${enemyProgress(t)})` }" />
-          </span>
-        </div>
-      </div>
+      <AirForecast v-if="showForecast" :forecast="air.enemy.matchKey === matchKey ? air.enemy : null" :post="post" :key="matchKey" />
     </div></div>
   </section>
 </template>
@@ -195,23 +135,6 @@ function ownCardTitle(card: AirCard): string {
   position: absolute; inset: auto 0 0; height: 2px; transform-origin: left;
   background: var(--bax-friend); opacity: .8; transition: transform 500ms linear;
 }
-
-.chip.enemy-cd {
-  background: color-mix(in srgb, var(--bax-foe) 14%, transparent);
-  border-color: color-mix(in srgb, var(--bax-foe) 60%, transparent);
-  padding-right: 3px;
-}
-.chip.enemy-cd.likely { border-style: dashed; }
-.chip.enemy-cd .chip-name { font-weight: 600; color: var(--bax-foe); }
-.chip.enemy-cd .chip-time { color: var(--bax-overlay-value); }
-.chip-dismiss {
-  flex: none; display: inline-grid; place-items: center;
-  width: 13px; height: 13px; margin-left: 1px; padding: 0; border: 0; border-radius: 2px;
-  background: transparent; color: var(--bax-muted); font-size: 11px; line-height: 1; cursor: pointer;
-}
-.chip-dismiss:hover { background: color-mix(in srgb, var(--bax-foe) 35%, transparent); color: #fff; }
-.chip-bar.enemy-bar { background: var(--bax-foe); }
-.enemy-ready { color: var(--bax-foe); }
 
 @keyframes air-ready {
   0%, 100% { opacity: 1; }

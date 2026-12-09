@@ -25,6 +25,7 @@ pub struct AppStatus {
     pub update: crate::updater::UpdateStatus,
     /// 系统观测到的显示且未最小化状态；不表示未被其他窗口遮挡。
     pub overlay_visible: bool,
+    pub window_capture_available: bool,
     pub overlay_locked: bool,
     /// 注册失败的快捷键及原因。
     pub hotkey_errors: Vec<String>,
@@ -154,7 +155,6 @@ pub fn run() {
             commands::reveal_file_location,
             commands::fetch_report,
             commands::get_air_status,
-            commands::dismiss_enemy_air_timer,
             commands::get_overlay_cover,
         ])
         .setup(move |app| {
@@ -185,6 +185,7 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 status: Mutex::new(AppStatus {
+                    window_capture_available: crate::battle::WINDOW_CAPTURE_AVAILABLE,
                     update,
                     data_dir: data_dir.display().to_string(),
                     diag_dir: setup_diag
@@ -210,7 +211,10 @@ pub fn run() {
             tray::create(handle)?;
             hotkeys::apply(handle, &ui);
             forward_snapshots(handle.clone(), snapshots);
-            crate::battle::start(handle.clone());
+            // Capture pause: history forecasts run independently of the scoreboard reader.
+            if crate::battle::WINDOW_CAPTURE_AVAILABLE {
+                crate::battle::start(handle.clone());
+            }
             crate::air::start(handle.clone());
             Ok(())
         })

@@ -381,11 +381,6 @@ pub fn get_air_status(state: State<'_, crate::air::AirState>) -> crate::air::Air
 }
 
 #[tauri::command]
-pub fn dismiss_enemy_air_timer(app: AppHandle, key: String) {
-    crate::air::dismiss_enemy_timer(&app, &key);
-}
-
-#[tauri::command]
 pub fn get_overlay_cover(app: AppHandle) -> overlay::HudCover {
     overlay::get_cover(&app)
 }

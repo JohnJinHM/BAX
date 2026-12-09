@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { h } from 'vue';
+import { renderToString } from 'vue/server-renderer';
+import { createServer } from 'vite';
+import vue from '@vitejs/plugin-vue';
+
+const read = name => readFile(new URL(name, import.meta.url), 'utf8').then(JSON.parse);
+const icons = await read('../src/overlay/forecast-loadouts.json');
+const archive = await read('../src/dev/air-forecast.json');
+
+test('the HUD atlas covers every forecast weapon and identifies each ARM by name', async () => {
+  const catalog = await read('../src-tauri/src/air/forecast-catalog.json');
+  for (const plane of Object.values(catalog))
+    for (const [, , kit] of Object.values(plane.mounts))
+      for (const [flag, name] of kit) assert.equal(icons[name]?.[1], flag, name);
+  const image = await readFile(new URL('../public/ui-icons/air/forecast-loadouts.png', import.meta.url));
+  assert.equal(image.readUInt32BE(16), 84);
+  assert.equal(image.readUInt32BE(20), 36 * Object.keys(icons).length);
+  assert.equal(new Set(Object.values(icons).map(([slot]) => slot)).size, Object.keys(icons).length);
+});
+
+test('forecast rows show two named stores, orange only on ARM, and overflow by distinct types', async () => {
+  const server = await createServer({ configFile: false, plugins: [vue()], appType: 'custom',
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] }, logLevel: 'error' });
+  try {
+    const { default: Forecast } = await server.ssrLoadModule('/src/overlay/AirForecast.vue');
+    const su = archive.later.find(r => r.name === 'Su-34');
+    const render = weapons => renderToString(h(Forecast, { post: true,
+      forecast: { ...archive, later: [{ ...su, weapons }] } }));
+    const row = await render(su.weapons);
+    assert.match(row, /class="(?:arm weapon|weapon arm)"[^]*?2× Kh-31P/);
+    assert.match(row, /class="weapon"[^]*?6× ODAB-500/);
+    assert.doesNotMatch(row, /class="extra"|反辐射|对地/);
+    for (const name of ['Kh-31P', 'ODAB-500'])
+      assert.ok(row.includes(`mask-position:0 ${-12 * icons[name][0]}px`), name);
+    const multi = await render(['2× AGM-88 HARM', '2× JSOW 1000lb', '4× AIM-174', '2× Mk84 2000lb']);
+    assert.equal((multi.match(/class="weapon-name"/g) ?? []).length, 2);
+    assert.match(multi, /4× AIM-174/);
+    assert.match(multi, /class="extra"[^>]*>\+2</);
+    assert.doesNotMatch(await render(['1× Uncatalogued']), /class="silhouette"|class="extra"/);
+    assert.match(await render([]), /class="unspecified"/);
+  } finally { await server.close(); }
+});
