@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { createServer } from 'vite';
 
-const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
 after(() => vite.close());
 const { isRadarActiveAt, prepareScene, radarLabelAt, radarStatusAt } = await vite.ssrLoadModule('/src/replay/scene.ts');
 

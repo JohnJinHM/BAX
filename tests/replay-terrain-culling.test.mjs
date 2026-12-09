@@ -3,7 +3,8 @@ import test, { after } from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
 
-const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
 after(() => vite.close());
 const { heightfieldTerrain } = await vite.ssrLoadModule('/src/replay/terrain.ts');
 const { perspectiveClipPlanes, ReplayStage } = await vite.ssrLoadModule('/src/replay/stage.ts');

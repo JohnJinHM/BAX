@@ -453,13 +453,13 @@ mod tests {
         });
         data["1"]["TransferredUnitData"] = data["0"]["UnitData"].clone();
         let raw = json!({"matchInfo":{"StartTime":100,"EndTime":1200,"Data":data}});
-        let g = parse(&raw.to_string()).unwrap();
+        let g = parse(&raw.to_string()).expect("complete ranked report fixture");
         let p = &g.players[&0];
         assert_eq!(
             (p.opening, p.nukes, p.seen[0].len(), p.seen[1].len()),
             (2, 1, 1, 1)
         );
-        assert_eq!(p.seen[1].keys().next().unwrap().0, 315);
+        assert_eq!(p.seen[1].keys().next().map(|key| key.0), Some(315));
         assert_eq!(g.players[&1].opening, 0);
         let mut bad = raw;
         bad["matchInfo"]["Data"]["1"]["UnitData"] = json!({});
@@ -491,22 +491,22 @@ mod tests {
     /// BAX_AIR_TEST_DB=<archive> cargo test -p bax-app --lib walk_forward -- --ignored --nocapture
     #[test]
     #[ignore = "requires a local ranked archive"]
-    fn walk_forward() {
+    fn walk_forward() -> anyhow::Result<()> {
         use bax_core::Team;
         let path = std::env::var("BAX_AIR_TEST_DB").expect("set BAX_AIR_TEST_DB");
-        let db = bax_store::Store::open_read_only(std::path::Path::new(&path)).unwrap();
+        let db = bax_store::Store::open_read_only(std::path::Path::new(&path))?;
         let mut history = History::default();
         let mut evaluated = 0;
         let mut hits = [0; 3];
         let mut nuclear_positive = 0;
-        for m in db.recent_matches(100).unwrap().into_iter().rev() {
+        for m in db.recent_matches(100)?.into_iter().rev() {
             let Some(team @ (Team::Alpha | Team::Bravo)) = m.self_team else {
                 continue;
             };
-            if db.report_mode(m.id).unwrap() != Some(bax_store::MatchMode::Ranked) {
+            if db.report_mode(m.id)? != Some(bax_store::MatchMode::Ranked) {
                 continue;
             }
-            let Some(r) = db.report(m.id).unwrap() else {
+            let Some(r) = db.report(m.id)? else {
                 continue;
             };
             let Ok(envelope) = serde_json::from_str::<Envelope>(&r.raw) else {
@@ -518,8 +518,7 @@ mod tests {
             }
             let Some(truth) = parse(&r.raw) else { continue };
             let enemies: Vec<_> = db
-                .match_players(m.id)
-                .unwrap()
+                .match_players(m.id)?
                 .into_iter()
                 .filter(|p| {
                     matches!(p.team, Some(Team::Alpha | Team::Bravo)) && p.team != Some(team)
@@ -533,9 +532,7 @@ mod tests {
             {
                 continue;
             }
-            let f = history
-                .forecast(&db, "example", m.id, before, &enemies)
-                .unwrap();
+            let f = history.forecast(&db, "example", m.id, before, &enemies)?;
             let (Some(count), Some(nukes)) = (f.opening_count, f.nukes) else {
                 continue;
             };
@@ -553,7 +550,7 @@ mod tests {
             hits[2] += u32::from(top);
             evaluated += 1;
             if std::env::var("BAX_AIR_EXAMPLE").ok().as_deref() == Some(&m.id.to_string()) {
-                println!("EXAMPLE {}", serde_json::to_string(&f).unwrap());
+                println!("EXAMPLE {}", serde_json::to_string(&f)?);
             }
         }
         println!(
@@ -564,5 +561,6 @@ mod tests {
             evaluated > 0,
             "no complete supported matches with prior opponent history"
         );
+        Ok(())
     }
 }

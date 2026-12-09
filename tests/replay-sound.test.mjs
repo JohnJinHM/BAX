@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test, { after } from 'node:test';
 import { createServer } from 'vite';
 
-const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
 after(() => vite.close());
 const { soundEvents, firingCue } = await vite.ssrLoadModule('/src/replay/sound-events.ts');
 const { prepareScene, sampleTrack, shotFlight } = await vite.ssrLoadModule('/src/replay/scene.ts');

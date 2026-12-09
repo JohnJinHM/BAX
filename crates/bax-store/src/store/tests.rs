@@ -943,7 +943,7 @@ fn migrating_existing_data_leaves_a_backup_beside_the_database() {
 
 #[test]
 fn v16_backfills_official_destruction_scores_and_refreshes_replaced_reports() -> Result<()> {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("临时迁移测试目录");
     let path = dir.path().join("bax.db");
     let raw = r#"{"matchInfo":{"Data":{"1":{"Destruction":2,"DestructionScore":950},"2":{},"3":{"Destruction":1},"4":{"DestructionScore":null},"5":{"DestructionScore":0},"6":{"DestructionScore":-1},"7":{"Destruction":null}}}}"#;
     {
@@ -971,7 +971,7 @@ fn v16_backfills_official_destruction_scores_and_refreshes_replaced_reports() ->
 #[test]
 fn v17_backfills_loss_points_without_inheriting_survival_or_assuming_missing_scores() -> Result<()>
 {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("临时迁移测试目录");
     let path = dir.path().join("bax.db");
     let raw = r#"{"matchInfo":{"Data":{"1":{"Losses":2,"LossesScore":800},"2":{},"3":{"Losses":1},"4":{"LossesScore":null},"5":{"LossesScore":0},"6":{"LossesScore":-1},"7":{"Losses":null}}}}"#;
     {
