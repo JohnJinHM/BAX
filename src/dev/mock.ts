@@ -402,7 +402,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   let overlayLocked = options.locked ?? false;
+  let banMonitorEnabled = false;
+  let demoNotice = params.has("notice");
   const appStatus = () => ({
+    banMonitorEnabled,
+    notice: demoNotice ? { id: "dev-notice", kind: "bans", checkedAt: 1796853600, players: [[103, "Cypress"]] } : null,
     windowCaptureAvailable: params.has("air") && !lineupScene,
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
     overlayVisible: true,
@@ -484,6 +488,14 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_app_status":
         return appStatus();
+      case "set_ban_monitor":
+        banMonitorEnabled = Boolean((args as { enabled: boolean }).enabled);
+        void emit("bax://app", appStatus());
+        return null;
+      case "notice_presented":
+        demoNotice = false;
+        void emit("bax://app", appStatus());
+        return null;
       case "set_overlay_locked": {
         overlayLocked = Boolean((args as { locked?: boolean }).locked);
         void emit("bax://app", appStatus());

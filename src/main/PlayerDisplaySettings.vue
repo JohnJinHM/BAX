@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { tr } from "../i18n/vue";
 import { computed, ref, shallowRef, watch } from "vue";
-import { commands, errorText, useSnapshot } from "../shared/engine";
+import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
 import { badgeGroups, badgeSymbol, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
   pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
 import PlayerDisplayOverrides from "./PlayerDisplayOverrides.vue";
@@ -9,6 +9,15 @@ import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
 
 const snapshot = useSnapshot();
+const appStatus = useAppStatus();
+async function toggleBanMonitor(event: Event) {
+  const input = event.target as HTMLInputElement;
+  saving.value = true;
+  failure.value = "";
+  try { await commands.setBanMonitor(input.checked); }
+  catch (e) { input.checked = appStatus.value?.banMonitorEnabled ?? false; failure.value = errorText(e); }
+  finally { saving.value = false; }
+}
 const form = shallowRef(displaySettings(snapshot.value));
 const saving = ref(false);
 const failure = ref("");
@@ -133,6 +142,11 @@ const exampleCard = computed(() => {
         </div>
         <PlayerDisplayOverrides :page="page" :settings="form" @change="setOverride(page, $event)" />
       </details>
+      <div class="page-exceptions">
+        <label class="group-toggle"><input type="checkbox" :checked="appStatus?.banMonitorEnabled ?? false" :disabled="!appStatus"
+          aria-describedby="ban-monitor-description" @change="toggleBanMonitor" />{{ tr("封禁监测") }}</label>
+        <p id="ban-monitor-description" class="mode-hint">{{ tr("每 6 小时与 BATrace 公开封禁榜对照。首次同步只建立基线；已收录玩家新上榜时，在对局外提醒一次。") }}</p>
+      </div>
     </fieldset>
     <p v-if="failure" class="error" role="alert">{{ failure }}</p>
   </section>

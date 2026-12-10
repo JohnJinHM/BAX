@@ -23,6 +23,8 @@ pub const MAIN_LABEL: &str = "main";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStatus {
+    pub notice: Option<crate::notices::Notice>,
+    pub ban_monitor_enabled: bool,
     pub update: crate::updater::UpdateStatus,
     /// 系统观测到的显示且未最小化状态；不表示未被其他窗口遮挡。
     pub overlay_visible: bool,
@@ -103,6 +105,8 @@ pub fn run() {
             crate::updater::install_update,
             crate::updater::open_releases,
             commands::get_app_status,
+            crate::notices::set_ban_monitor,
+            crate::notices::notice_presented,
             commands::get_game_autostart,
             commands::set_game_autostart,
             commands::refresh_players,
@@ -211,6 +215,13 @@ pub fn run() {
             app.manage(crate::air::AirState::default());
 
             let handle = app.handle();
+            match crate::notices::Notices::load(&data_dir, !start_hidden) {
+                Ok(notices) => {
+                    app.manage(notices);
+                    crate::notices::start(handle.clone());
+                }
+                Err(_) => tracing::warn!("公告状态读取失败，已暂停公告与封禁监测"),
+            }
             crate::updater::start(handle.clone());
             #[cfg(windows)]
             start_game_lifecycle(handle.clone(), &data_dir);

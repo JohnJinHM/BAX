@@ -346,6 +346,23 @@ impl Store {
 
     // ------------------------------------------------------------ 玩家
 
+    /// 对变化的少量 ID 使用玩家主键和战报玩家索引，只返回本机已收录的账号。
+    pub fn known_player_ids(
+        &self,
+        ids: impl IntoIterator<Item = PlayerId>,
+    ) -> Result<std::collections::BTreeSet<PlayerId>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM players WHERE id=?1) OR EXISTS(SELECT 1 FROM report_player_units WHERE player_id=?1)"
+        )?;
+        let mut known = std::collections::BTreeSet::new();
+        for id in ids {
+            if stmt.query_row([id_to_db(id.0)], |row| row.get::<_, bool>(0))? {
+                known.insert(id);
+            }
+        }
+        Ok(known)
+    }
+
     /// 搜索摘要只补充身份，不覆盖完整资料或产生同场记录。
     pub fn save_player_identity(
         &self,

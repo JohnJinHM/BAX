@@ -105,6 +105,56 @@ pub struct BatraceClient {
 }
 
 impl BatraceClient {
+    /// BATrace 公开封禁榜：只请求整榜，不上传本机玩家 ID。
+    pub async fn ban_board(
+        &self,
+    ) -> Result<std::collections::BTreeMap<PlayerId, String>, ApiError> {
+        self.ban_board_at("https://dash.batrace.top").await
+    }
+
+    async fn ban_board_at(
+        &self,
+        base: &str,
+    ) -> Result<std::collections::BTreeMap<PlayerId, String>, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            id: PlayerId,
+            #[serde(default)]
+            name: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Page {
+            leaderboard: Vec<Row>,
+            total: usize,
+            offset: usize,
+        }
+        let page = self
+            .fetch_at::<Page>(
+                upstream::EndpointSource::BatraceDash,
+                base,
+                "leaderboard.ban",
+                "/api/leaderboard/ban?limit=100000&offset=0",
+                None,
+            )
+            .await?
+            .data;
+        let invalid = || ApiError::Decode("封禁榜为空、不完整或包含无效记录".into());
+        if page.offset != 0 || page.total == 0 || page.total != page.leaderboard.len() {
+            return Err(invalid());
+        }
+        let mut result = std::collections::BTreeMap::new();
+        for row in page.leaderboard {
+            if row.id.0 == 0
+                || result
+                    .insert(row.id, row.name.unwrap_or_default())
+                    .is_some()
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(result)
+    }
+
     pub fn with_request_observer(mut self, observer: Arc<dyn RequestObserver>) -> Self {
         self.request_observer = Some(observer);
         self

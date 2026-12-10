@@ -34,8 +34,14 @@ export interface HudCover {
   height: number;
 }
 
+export type SpecialNotice =
+  | { id: string; kind: "release"; title: string; text: string }
+  | { id: string; kind: "bans"; players: [number, string][]; checkedAt: number };
+
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
+  notice: SpecialNotice | null;
+  banMonitorEnabled: boolean;
   update: {
     currentVersion: string; canInstall: boolean; automatic: boolean; build: string;
     state: string; version: string | null; notes: string | null;
@@ -122,6 +128,8 @@ export interface SourceCheck {
 }
 
 export const commands = {
+  setBanMonitor: (enabled: boolean) => invoke<void>("set_ban_monitor", { enabled }),
+  noticePresented: (id: string) => invoke<void>("notice_presented", { id }),
   getGameAutostart: () => invoke<boolean>("get_game_autostart"),
   setGameAutostart: (enabled: boolean) => invoke<void>("set_game_autostart", { enabled }),
   checkDataSources: () => invoke<SourceCheck[]>("check_data_sources"),

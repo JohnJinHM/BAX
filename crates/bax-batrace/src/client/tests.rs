@@ -557,3 +557,45 @@ async fn rate_limit_cooldown_is_shared_with_authoritative_lookups() {
         1
     );
 }
+#[tokio::test]
+async fn ban_board_accepts_only_a_complete_nonempty_unique_public_listing() {
+    for (body, good) in [
+        (
+            r#"{"offset":0,"total":2,"leaderboard":[{"id":3,"name":"Ibis"},{"id":7,"name":"Finch"}]}"#,
+            true,
+        ),
+        (
+            r#"{"offset":0,"total":2,"leaderboard":[{"id":3,"name":"Ibis"}]}"#,
+            false,
+        ),
+        (
+            r#"{"offset":1,"total":1,"leaderboard":[{"id":3,"name":"Ibis"}]}"#,
+            false,
+        ),
+        (
+            r#"{"offset":0,"total":2,"leaderboard":[{"id":3},{"id":3}]}"#,
+            false,
+        ),
+        (r#"{"offset":0,"total":1,"leaderboard":[{"id":0}]}"#, false),
+        (r#"{"offset":0,"total":0,"leaderboard":[]}"#, false),
+        (r#"{"reports":[{"id":3,"abnormal":true}]}"#, false),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/leaderboard/ban"))
+            .and(query_param("offset", "0"))
+            .respond_with(json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let r = client(&server).ban_board_at(&server.uri()).await;
+        if good {
+            assert_eq!(
+                r.expect("完整榜").keys().copied().collect::<Vec<_>>(),
+                [PlayerId(3), PlayerId(7)]
+            );
+        } else {
+            assert!(r.is_err(), "{body}");
+        }
+    }
+}

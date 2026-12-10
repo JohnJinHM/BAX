@@ -204,6 +204,10 @@ pub struct Engine {
 }
 
 impl Engine {
+    pub async fn ban_board(&self) -> Result<BTreeMap<PlayerId, String>, ApiError> {
+        self.client.ban_board().await
+    }
+
     pub async fn check_data_sources(&self) -> Vec<bax_batrace::client::SourceCheck> {
         self.client.check_sources().await
     }

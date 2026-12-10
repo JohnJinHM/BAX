@@ -8,6 +8,7 @@ import { logStatus } from "../shared/match-presentation";
 import { useSkin } from "../shared/skin";
 import HistoryPanel from "./HistoryPanel.vue";
 import MatchPanel from "./MatchPanel.vue";
+import SpecialNoticeDialog from "./SpecialNoticeDialog.vue";
 import { canGoBack, currentTab as tab, goBack, openTab, tabs, type Tab } from "./navigation";
 import PlayersPanel from "./PlayersPanel.vue";
 import RemindersPanel from "./RemindersPanel.vue";
@@ -53,6 +54,7 @@ const apiLine = computed(() => {
 
 <template>
   <div class="shell">
+    <SpecialNoticeDialog />
     <nav>
       <div class="brand-row">
         <button type="button" class="back" :disabled="!canGoBack" :title="tr('返回上一页')" :aria-label="tr('返回上一页')" @click="goBack">

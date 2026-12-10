@@ -5,6 +5,7 @@ mod commands;
 #[cfg(windows)]
 pub mod game_watch;
 mod hotkeys;
+mod notices;
 mod overlay;
 mod placement;
 mod replay_label_colors;

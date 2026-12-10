@@ -55,6 +55,7 @@ pub(super) enum EndpointSource {
     GameApi,
     GameReports,
     Batrace,
+    BatraceDash,
 }
 
 impl EndpointSource {
@@ -63,13 +64,14 @@ impl EndpointSource {
             Self::GameApi => "upstream",
             Self::GameReports => "reports",
             Self::Batrace => "batrace",
+            Self::BatraceDash => "batrace-dash",
         }
     }
 
     fn data_source(self) -> ApiSource {
         match self {
             Self::GameApi | Self::GameReports => ApiSource::Stb,
-            Self::Batrace => ApiSource::Batrace,
+            Self::Batrace | Self::BatraceDash => ApiSource::Batrace,
         }
     }
 }

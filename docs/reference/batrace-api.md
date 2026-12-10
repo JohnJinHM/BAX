@@ -22,6 +22,10 @@ BAX 现在优先查询 `https://api.brokenarrowgame.tech/user/{id}` 获取基础
 
 下列接口说明保留 BATrace 原有路径和字段，供补充源与兼容归档使用。
 
+### 公开封禁榜
+
+2026-12-09 核对公开页面：旧排行榜 `/leaderboard?tab=ban` 转到 [Trace Express 的封禁分页](https://dash.batrace.top/trace-express?tab=bans)。该分页向排行榜组件传入 `type: "ban"`；数据路径为 `GET https://dash.batrace.top/api/leaderboard/ban`。用 `offset=0&limit=100000` 取得 `leaderboard`、`offset`、`total`，所含 5,020 条记录的游戏 ID 均有效且唯一，与 `total` 一致。客户端只读取 `id` 与显示用的 `name`，封禁状态仅取榜单成员关系。使用与基线规则见[版本公告与封禁监测](../guides/releases.md#版本公告与封禁监测)。
+
 ## 接入方式
 
 | 项目 | 取值 |
