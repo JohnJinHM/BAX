@@ -3,6 +3,7 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+from forecast_store import store_label
 
 root = Path(sys.argv[1])
 read = lambda name: json.loads((root / name).read_bytes())
@@ -15,7 +16,7 @@ country_ids = {u["Id"]: u["CountryId"] for u in units if u["CountryId"] in (1, 2
 dest.with_name("unit-countries.json").write_text(json.dumps(country_ids, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf8")
 planes = {p["Id"]: p for p in units if p["CategoryType"] in (5, 6)}
 ammo = {r["Id"]: r for r in table("Ammunitions")}
-weapon_names = {r["Id"]: r["HUDName"] or r["Name"] for r in table("Weapons")}
+weapon_rows = {r["Id"]: r for r in table("Weapons")}
 turrets = {r["Id"]: r for r in table("Turrets")}
 mods = {r["Id"]: r["UnitId"] for r in table("Modifications")}
 slots, weapons, rounds, defaults = (defaultdict(list) for _ in range(4))
@@ -62,14 +63,15 @@ for uid, p in sorted(planes.items()):
                     labels[4 if aid == 533 else 2, a["HUDName"] or n] += qty
                 elif n.startswith(("Bomb ", "Rocket ", "Missile AGM ", "Missile AT ", "Missile Cruise ")):
                     flags |= 8
-                    labels[8, a["HUDName"] or n] += qty
+                    labels[8, store_label(a, weapon_rows[wid])] += qty
                 elif n.startswith("Missile A2A ") or (p["CategoryType"] == 5 and n.startswith("Missile AA ")):
                     flags |= 16
                     labels[16, a["HUDName"] or n] += qty
                 elif n.startswith(("Round ", "Shell ", "Bullet ")):
                     gun = True
             if gun:
-                labels[32, weapon_names[wid].strip()] += 1
+                w = weapon_rows[wid]
+                labels[32, (w["HUDName"] or w["Name"]).strip()] += 1
         if labels or flags or nuke:
             mounts[tid] = [flags, nuke, [[f, name, amount] for (f, name), amount in sorted(labels.items())]]
     result[uid] = {"name": p["HUDName"] or p["Name"], "image": p["ThumbnailFileName"], "fixed": fixed, "slots": groups, "mounts": mounts}

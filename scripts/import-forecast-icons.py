@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from PIL import Image
+from forecast_store import store_label
 
 repo = Path(__file__).resolve().parents[1]
 tables = Path(sys.argv[1]) / "tables"
@@ -21,13 +22,13 @@ def table(name):
     return json.loads((tables / f"{name}.json").read_bytes())
 
 
-ammo = {a["Id"]: a["HUDName"] or a["Name"] for a in table("Ammunitions")}
+ammo = {a["Id"]: a for a in table("Ammunitions")}
 weapons = {w["Id"]: w for w in table("Weapons")}
 icons = defaultdict(Counter)
 for link in table("WeaponAmmunitions"):
-    name = ammo[link["AmmunitionId"]]
     if str(link["UnitId"]) in catalog and link["Quantity"] > 0:
         w = weapons[link["WeaponId"]]
+        name = store_label(ammo[link["AmmunitionId"]], w)
         if name in roles:
             icons[name][w["HUDIcon"]] += 1
         gun = (w["HUDName"] or w["Name"]).strip()

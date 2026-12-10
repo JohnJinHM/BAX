@@ -10,6 +10,21 @@ const read = name => readFile(new URL(name, import.meta.url), 'utf8').then(JSON.
 const icons = await read('../src/overlay/forecast-loadouts.json');
 const archive = await read('../src/dev/air-forecast.json');
 
+test('actual aircraft options preserve distinct bomb variants and quantities', async () => {
+  const catalog = await read('../src-tauri/src/air/forecast-catalog.json');
+  for (const [plane, option, name, count] of [
+    ['Su-57', 1106, 'PBK-500U', 2], ['Su-34', 1143, 'RBK-500', 4],
+    ['Su-34', 1141, 'FAB-500ShL', 4], ['Su-24M2', 1174, 'FAB-250ShL', 4],
+    ['F-15E Strike Eagle', 2060, 'Mk82 Snakeye', 8],
+  ]) {
+    const p = Object.values(catalog).find(p => p.name === plane);
+    const turrets = p.slots.find(s => option in s.choices).choices[option];
+    const bombs = turrets.flatMap(t => p.mounts[t]?.[2] ?? []).filter(([role]) => role === 8);
+    assert.deepEqual([...new Set(bombs.map(([, label]) => label))], [name], plane);
+    assert.equal(bombs.reduce((sum, [, , qty]) => sum + qty, 0), count);
+  }
+});
+
 test('the HUD atlas covers every forecast weapon and identifies each ARM by name', async () => {
   const catalog = await read('../src-tauri/src/air/forecast-catalog.json');
   for (const plane of Object.values(catalog))
