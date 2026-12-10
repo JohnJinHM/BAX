@@ -183,9 +183,12 @@ mod tests {
     #[test]
     fn a_matched_version_resolves_explicit_option_names_and_thumbnails() {
         let version = Some("1.2.2.1");
-        assert_eq!(appearance(version, 3, &[]).unwrap().name, "BMP-3");
-        assert_eq!(appearance(version, 3, &[470, 470]).unwrap().name, "BMP-3M");
-        let epokha = appearance(version, 3, &[471]).unwrap();
+        assert_eq!(appearance(version, 3, &[]).expect("基础单位").name, "BMP-3");
+        assert_eq!(
+            appearance(version, 3, &[470, 470]).expect("改装单位").name,
+            "BMP-3M"
+        );
+        let epokha = appearance(version, 3, &[471]).expect("改装单位");
         assert_eq!(epokha.name, "BMP-3M Epokha");
         assert!(epokha.configuration[0].contains("Epokha"));
         assert_eq!(
@@ -193,7 +196,9 @@ mod tests {
             Some("RU_BMP3_EPOKHA-Label.webp")
         );
         assert_eq!(
-            appearance(version, 3, &[413, 999_999]).unwrap().name,
+            appearance(version, 3, &[413, 999_999])
+                .expect("基础单位")
+                .name,
             "BMP-3"
         );
         assert!(appearance(version, 999_999, &[470]).is_none());
@@ -201,8 +206,16 @@ mod tests {
 
     #[test]
     fn an_unversioned_appearance_keeps_consistent_names_but_no_costs() {
-        assert_eq!(appearance(None, 3, &[470]).unwrap().name, "BMP-3M");
-        assert_eq!(appearance(None, 3, &[999_999]).unwrap().name, "BMP-3");
+        assert_eq!(
+            appearance(None, 3, &[470])
+                .expect("各目录一致的改装单位")
+                .name,
+            "BMP-3M"
+        );
+        assert_eq!(
+            appearance(None, 3, &[999_999]).expect("基础单位").name,
+            "BMP-3"
+        );
         assert!(kinds(None)[&3].base_cost.is_none());
         assert!(exact(Some("1.2.2")).is_none());
     }

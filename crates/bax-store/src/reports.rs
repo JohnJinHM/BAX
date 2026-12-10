@@ -539,11 +539,7 @@ impl Store {
     }
 
     /// 最近各场的原出兵单位类型，包含没有可识别单位的场次。
-    pub fn recent_player_units(
-        &self,
-        id: PlayerId,
-        limit: u32,
-    ) -> Result<Vec<RecentPlayerUnits>> {
+    pub fn recent_player_units(&self, id: PlayerId, limit: u32) -> Result<Vec<RecentPlayerUnits>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT i.match_id, i.unit_ids, m.game_version FROM report_player_units i JOIN classified_reports c USING(match_id)
              LEFT JOIN matches m ON m.id=i.match_id

@@ -129,13 +129,13 @@ fn only_multiplayer_reports_fill_recent_samples_after_mode_changes() -> crate::R
         assert_eq!(store.report_mode(MatchId(mid))?, Some(mode));
     }
     assert_eq!(store.player_fights(id, None)?.len(), 6);
-    assert_eq!(store.recent_player_units(id, 1)?[0].0, MatchId(2));
+    assert_eq!(store.recent_player_units(id, 1)?[0].match_id, MatchId(2));
     record(&mut store, 2, 100, true, true);
     store
         .conn
         .execute("UPDATE matches SET scenario='Map_Skirmish' WHERE id=2", [])?;
     assert_eq!(store.report_mode(MatchId(2))?, Some(MatchMode::Pve));
-    assert_eq!(store.recent_player_units(id, 1)?[0].0, MatchId(1));
+    assert_eq!(store.recent_player_units(id, 1)?[0].match_id, MatchId(1));
     record(&mut store, 1, 100, true, true);
     store.conn.execute(
         "UPDATE match_players SET team='spectators' WHERE match_id=1 AND player_id=101",
@@ -149,7 +149,7 @@ fn only_multiplayer_reports_fill_recent_samples_after_mode_changes() -> crate::R
         Default::default(),
         t(20),
     )?;
-    assert_eq!(store.recent_player_units(id, 1)?[0].0, MatchId(3));
+    assert_eq!(store.recent_player_units(id, 1)?[0].match_id, MatchId(3));
     Ok(())
 }
 

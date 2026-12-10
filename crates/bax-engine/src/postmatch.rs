@@ -389,7 +389,7 @@ mod tests {
             .players
             .iter()
             .find(|p| p.id == PlayerId(11))
-            .unwrap();
+            .expect("玩家 11");
         assert_eq!(player.composition[0].class, report::UnitClass::Ifv);
         assert_eq!(player.composition[0].value, 0);
     }
@@ -408,15 +408,15 @@ mod tests {
                 ..Default::default()
             };
             let analysis = load_view(&store, id, &replay)
-                .unwrap()
-                .unwrap()
+                .expect("读取")
+                .expect("战报")
                 .analysis
-                .unwrap();
+                .expect("多人战报");
             analysis
                 .players
                 .iter()
                 .find(|p| p.id == PlayerId(11))
-                .unwrap()
+                .expect("玩家 11")
                 .composition[0]
                 .value
         };
