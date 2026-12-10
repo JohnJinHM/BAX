@@ -372,6 +372,29 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     m.teams = []; m.labels = {};
     fixtureSnapshot.reminders = [];
   }
+  // Independent links into the actual overlay. Keep the opening fixture at deployment
+  // until the reviewer chooses the next scene, even if the tab stays open for a while.
+  const lineupScene = params.get("lineupScene");
+  if (["waiting", "opening", "later"].includes(lineupScene ?? "") && fixtureSnapshot.current) {
+    const m = fixtureSnapshot.current;
+    m.mode = "ranked";
+    m.phase = lineupScene === "waiting" ? "waitingRoom" : lineupScene === "opening" ? "deployment" : "inBattle";
+    m.clock = lineupScene === "later" ? { startAt: Date.now() - 180_000, source: "logEstimate" } : null;
+    fixtureSnapshot.alert = null;
+    fixtureSnapshot.reminders = [];
+    fixtureSnapshot.ui["ui.overlay"] = {
+      ...fixtureSnapshot.ui["ui.overlay"] as object, width: 340, scale: 1, expanded: true, autoExpand: false, airMinimized: false,
+    };
+    const unnamed = m.players.find(p => p.id === 103);
+    if (unnamed) unnamed.name = unnamed.logName = "Cypress";
+    if (lineupScene === "waiting") {
+      m.rosterKnown = false; m.selfTeam = null; m.teams = [];
+      m.connectingNames = m.players.map(p => p.logName ?? p.name ?? "").filter(Boolean);
+      m.players = m.players.filter(p => p !== unnamed).map(p => ({ ...p, team: null }));
+      m.pendingNames = { Cypress: "searching" };
+      m.inferredParties = []; m.inferredTeammates = [];
+    }
+  }
   if (params.has("replay") && fixtureSnapshot.current) {
     const id = Number(params.get("replay")) || 8999927;
     fixtureSnapshot.replay = {
