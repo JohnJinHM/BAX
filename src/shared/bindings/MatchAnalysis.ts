@@ -15,7 +15,7 @@ export type MatchAnalysis = { matchId: MatchId, startTime: Timestamp | null, dur
  */
 minutes: number, 
 /**
- * 是否每个实例都在单位目录里查到了基础价格。缺少目录数据可能影响分类和缺价单位的估算。
+ * 是否每个实例都有单位目录条目，且有实际价格或可用的目录基础价格。
  */
 catalogComplete: boolean, 
 /**

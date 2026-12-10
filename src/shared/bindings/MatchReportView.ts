@@ -20,8 +20,4 @@ specs: { [key in PlayerId]: Array<SpecPreference> }, analysis: MatchAnalysis | n
 /**
  * 日志里的地图名。
  */
-map: string | null, selfId: PlayerId | null, selfTeam: Team | null, fetchedAt: Timestamp, 
-/**
- * 用到的单位目录的获取时间；还没有目录时为 `None`。
- */
-catalogFetchedAt: Timestamp | null, isDraw: boolean, };
+map: string | null, selfId: PlayerId | null, selfTeam: Team | null, fetchedAt: Timestamp, isDraw: boolean, };

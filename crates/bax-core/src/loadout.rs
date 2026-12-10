@@ -70,11 +70,7 @@ pub fn loadout_values(id: i64, unit: &Unit, options: &[i64]) -> Option<(i64, f64
 
 /// Price a complete loadout only against its recorded game version.
 pub fn price(version: Option<&str>, id: i64, options: &[i64]) -> Option<i64> {
-    if version != Some(VERSION) {
-        return None;
-    }
-    let (points, _) = loadout_values(id, CATALOG.units.get(&id)?, options)?;
-    (points >= 0).then_some(points)
+    crate::unit_catalog::exact(version)?.price(id, options)
 }
 
 /// Normalise recorded nonnegative prices, including string-valued replay fields.

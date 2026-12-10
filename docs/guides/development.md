@@ -149,7 +149,8 @@ npm --prefix "$briefingRepo" run sync -- "$verifiedBax"
 | `bax logs pregame [文件] [--all]` | 对照加载前玩家线索、跟踪器接收结果与正式名单，定位缺人来自日志还是状态合并 |
 | `bax logs import [--recent N]` | 把历史日志里的比赛导入长期库，用于统计以前同场的次数 |
 | `bax run [--json]` | 无界面运行引擎，打印每次状态变化（Ctrl+C 结束） |
-| `bax api player <ID>` / `match <ID>` / `units` | 通过主源与 BATrace 查询，`--raw` 输出兼容响应（主源会进行字段转换） |
+| `bax api player <ID>` / `match <ID>` | 查询在线数据，`--raw` 输出字段转换后的兼容响应 |
+| `bax api units` | 读取最新内置 BA-Units 单位目录，`--raw` 输出 JSON |
 | `bax api sources` | 查询主源玩家资料、战报及 BATrace 补充接口的状态 |
 | `bax api check-cache <原型缓存>` | 用原型 `elo_cache.sqlite` 里的真实响应检查数据模型，不联网 |
 | `bax reports [--limit N]` | 最近比赛的战报获取情况：比赛结束后多久取到、试了几次、还在等的下一次时刻（验证 3）；只读，不升级长期库 |
@@ -165,6 +166,16 @@ npm --prefix "$briefingRepo" run sync -- "$verifiedBax"
 ```
 
 `.local/` 不入库。库里的警告写到标准错误，用 `BAX_LOG` 或 `RUST_LOG` 调整详细程度，例如 `$env:BAX_LOG = "bax_engine=debug"`。全局参数 `--diag-file` 另外写一份与桌面应用相同格式的诊断日志，例如用 `bax run --diag-file` 复现问题时保留记录。
+
+## 更新单位目录
+
+目录随 BAX 编译，打包与运行时直接读取仓库里的精简数据。在仓库根目录运行：
+
+```powershell
+node scripts/import-unit-catalog.mjs C:/Projects/BA-Units
+```
+
+BA-Units 的当前 `output` 提供 1.3.0（`97c654c`）。脚本从同一仓库的历史提交读取 1.1.0.2（`ed40c89`）、1.1.1.1（`dcfbca0`）、1.2.0.3（`00116fd`）和 1.2.2.1（`148a890`）。更新游戏版本时保留已有目录，按来源导出增加版本。可选的第二个路径指向 BA-DeckEditor 的缩略图目录，脚本会导入可用的本机改型图标。
 
 ## 测试数据
 

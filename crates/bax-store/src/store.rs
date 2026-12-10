@@ -288,7 +288,6 @@ pub struct EncounterSummary {
 #[derive(Debug)]
 pub struct Store {
     pub(crate) conn: Connection,
-    pub(crate) unit_catalog: std::cell::RefCell<Option<crate::reports::CatalogEntry>>,
 }
 
 impl Store {
@@ -314,7 +313,7 @@ impl Store {
     }
 
     fn open_at(path: Option<&Path>) -> Result<Store> {
-        let conn = db::open_with_data_migrations(path, MIGRATIONS, true, |conn, version| {
+        let mut conn = db::open_with_data_migrations(path, MIGRATIONS, true, |conn, version| {
             // 在完整索引结构就绪后统一回填，包括已经使用第 11 版的库。
             if version == 12 {
                 crate::reports::backfill_player_units(conn)?;
@@ -333,14 +332,12 @@ impl Store {
             }
             Ok(())
         })?;
+        crate::reports::values::refresh_catalog_values(&mut conn)?;
         Ok(Store::from_connection(conn))
     }
 
     fn from_connection(conn: Connection) -> Self {
-        Self {
-            conn,
-            unit_catalog: Default::default(),
-        }
+        Self { conn }
     }
 
     pub fn schema_version(&self) -> Result<u32> {

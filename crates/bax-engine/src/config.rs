@@ -44,8 +44,6 @@ pub struct EngineConfig {
     pub report_spacing: Duration,
     /// 启动时补上多久以内结束、还没有战报的比赛。
     pub report_catch_up: Duration,
-    /// 单位目录多久刷新一次。
-    pub catalog_max_age: Duration,
 }
 
 impl EngineConfig {
@@ -73,7 +71,6 @@ impl EngineConfig {
             report_poll_interval: Duration::from_secs(30),
             report_spacing: Duration::from_millis(1500),
             report_catch_up: Duration::from_secs(3 * 24 * 3600),
-            catalog_max_age: Duration::from_secs(7 * 24 * 3600),
         }
     }
 }

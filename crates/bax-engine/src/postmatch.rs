@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bax_batrace::model::{MatchInfo, UnitsResponse};
-use bax_core::report::{self, MatchAnalysis, PlayerInput, ReportInput, UnitInput, UnitKind};
+use bax_batrace::model::MatchInfo;
+use bax_core::report::{self, MatchAnalysis, PlayerInput, ReportInput, UnitInput};
+use bax_core::unit_catalog;
 use bax_core::{MatchId, PlayerId, Team, Timestamp};
 use bax_store::{ReportMeta, Store};
 use serde::Serialize;
@@ -11,9 +12,6 @@ use serde::Serialize;
 #[cfg(all(test, feature = "ts"))]
 mod palette;
 mod supply;
-
-/// 参考数据里单位目录的键。
-pub(crate) use bax_store::UNIT_CATALOG_KEY as UNITS_KEY;
 
 /// 一场比赛的战后分析，界面按需读取。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -33,8 +31,6 @@ pub struct MatchReportView {
     pub self_id: Option<PlayerId>,
     pub self_team: Option<Team>,
     pub fetched_at: Timestamp,
-    /// 用到的单位目录的获取时间；还没有目录时为 `None`。
-    pub catalog_fetched_at: Option<Timestamp>,
     pub is_draw: bool,
 }
 
@@ -108,7 +104,7 @@ fn refund_in_match(time: Option<i64>, spawn: Option<i64>, end: Option<i64>) -> O
     })
 }
 
-pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
+fn report_input(id: MatchId, info: &MatchInfo, version: Option<&str>) -> ReportInput {
     // The compact records are on recipients, including people who handed the unit back.
     let mut received = HashMap::<_, Vec<_>>::new();
     for (recipient, player) in info.players() {
@@ -166,11 +162,20 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
                         last_controller: None,
                         actual_cost: u.cost,
                         destruction_score: None,
-                        loadout: crate::cooldowns::report_loadout(u.id?, &u.option_ids),
+                        loadout: if version == Some(crate::cooldowns::VERSION) {
+                            crate::cooldowns::report_loadout(u.id?, &u.option_ids)
+                        } else {
+                            bax_core::loadout::price(version, u.id?, &u.option_ids).map(|points| {
+                                report::LoadoutStats {
+                                    points,
+                                    death_cooldown_secs: None,
+                                }
+                            })
+                        },
                         metrics: unit_metrics(u),
                         key: key.clone(),
                         option_ids: u.option_ids.clone(),
-                        appearance: crate::variants::resolve(u.id?, &u.option_ids),
+                        appearance: unit_catalog::appearance(version, u.id?, &u.option_ids),
                         unit_id: u.id?,
                         spawn_time: u.spawn_time,
                         death_time: end.filter(|_| !refunded),
@@ -200,43 +205,6 @@ pub(crate) fn report_input(id: MatchId, info: &MatchInfo) -> ReportInput {
         players,
         ..ReportInput::new(id)
     }
-}
-
-fn stored_catalog(store: &Store) -> bax_store::Result<(bax_store::UnitCatalog, Option<Timestamp>)> {
-    store.unit_catalog(|raw| match serde_json::from_str::<UnitsResponse>(raw) {
-        Ok(units) => Some(catalog(&units)),
-        Err(err) => {
-            tracing::warn!(error = %err, "单位目录无法解析");
-            None
-        }
-    })
-}
-
-pub(crate) fn cached_catalog(store: &Store) -> bax_store::Result<bax_store::UnitCatalog> {
-    stored_catalog(store).map(|(kinds, _)| kinds)
-}
-
-pub(crate) fn catalog(units: &UnitsResponse) -> HashMap<i64, UnitKind> {
-    units
-        .units
-        .iter()
-        .filter_map(|u| {
-            let name = u
-                .hud_name
-                .clone()
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| u.name.clone());
-            Some((
-                u.id?,
-                UnitKind {
-                    name,
-                    category: u.category_type,
-                    role: u.role,
-                    base_cost: u.cost,
-                },
-            ))
-        })
-        .collect()
 }
 
 /// 从长期库读出一场比赛的战报并统计。没有战报时为 `None`。
@@ -305,14 +273,17 @@ pub(crate) fn load_view(
         self_id: record.as_ref().and_then(|m| m.self_id),
         self_team: record.as_ref().and_then(|m| m.self_team),
         fetched_at: stored.fetched_at,
-        catalog_fetched_at: None,
     };
     if !matches!(mode, crate::MatchMode::Ranked | crate::MatchMode::Custom) {
         return Ok(Some(view));
     }
-    let (kinds, catalog_fetched_at) = stored_catalog(store).map_err(|e| e.to_string())?;
-
-    let mut input = report_input(id, &info);
+    let version = replay.game_version.as_deref().or_else(|| {
+        record
+            .as_ref()
+            .and_then(|record| record.game_version.as_deref())
+    });
+    let kinds = unit_catalog::kinds(version);
+    let mut input = report_input(id, &info, version);
     let online = crate::replay::cached_unit_values(store, id)?;
     let match_end = input.end_time.filter(|&t| t > 0);
     for p in &mut input.players {
@@ -369,7 +340,7 @@ pub(crate) fn load_view(
             .filter_map(|p| {
                 Some((
                     p.id,
-                    crate::specs::infer(deployed.get(&p.id)?)?
+                    crate::specs::infer(deployed.get(&p.id)?, version)?
                         .into_iter()
                         .map(|id| crate::specs::entry(vec![id], 1))
                         .collect(),
@@ -377,7 +348,7 @@ pub(crate) fn load_view(
             })
             .collect();
     }
-    let mut analysis = report::analyze(&input, &kinds);
+    let mut analysis = report::analyze(&input, kinds);
     // 战报里没有名字的，用档案或日志里的名字补上
     for p in &mut analysis.players {
         if p.name.is_none()
@@ -386,9 +357,8 @@ pub(crate) fn load_view(
             p.name = record.display_name().map(str::to_owned);
         }
     }
-    view.supply = supply::consumption(&info, &analysis, &kinds);
+    view.supply = supply::consumption(&info, &analysis, kinds, version);
     view.analysis = Some(analysis);
-    view.catalog_fetched_at = catalog_fetched_at;
     Ok(Some(view))
 }
 
@@ -397,31 +367,62 @@ mod tests {
     use super::*;
 
     const REPORT: &str = include_str!("../../../fixtures/batrace/match_report.json");
-    const UNITS: &str = include_str!("../../../fixtures/batrace/units.json");
 
     #[test]
-    fn catalog_is_reused_until_replaced_even_at_the_same_time() -> bax_store::Result<()> {
-        let dir = tempfile::tempdir().expect("temp");
-        let path = dir.path().join("archive.db");
-        let reader = Store::open(&path)?;
-        let mut writer = Store::open(&path)?;
-        let at = Timestamp::from_secs(10);
-        assert!(cached_catalog(&reader)?.is_empty());
-        writer.set_reference(UNITS_KEY, UNITS, at)?;
-        let first = cached_catalog(&reader)?;
-        assert!(!first.is_empty());
-        writer.set_reference("unrelated", "{}", at)?;
-        assert!(std::sync::Arc::ptr_eq(&first, &cached_catalog(&reader)?));
-        writer.set_reference(
-            UNITS_KEY,
-            r#"{"units":[{"id":123456,"name":"Replacement"}]}"#,
-            at,
-        )?;
-        let next = cached_catalog(&reader)?;
-        assert!(!std::sync::Arc::ptr_eq(&first, &next));
-        assert_eq!(next[&123456].name.as_deref(), Some("Replacement"));
-        assert_eq!(next.len(), 1);
-        Ok(())
+    fn an_unversioned_archive_gets_offline_metadata_but_no_catalog_price() {
+        let mut store = Store::open_in_memory().expect("库");
+        let raw = r#"{"matchInfo":{"Data":{"11":{"UnitData":{"a":{"Id":3}}},"22":{"TeamId":1}}}}"#;
+        store
+            .save_report(
+                MatchId(70),
+                raw,
+                Default::default(),
+                Timestamp::from_secs(50),
+            )
+            .expect("归档");
+        let view = load_view(&store, MatchId(70), &Default::default())
+            .expect("读取")
+            .expect("战报");
+        let analysis = view.analysis.expect("多人战报");
+        assert_eq!(analysis.unit_names[&3], "BMP-3");
+        let player = analysis
+            .players
+            .iter()
+            .find(|p| p.id == PlayerId(11))
+            .unwrap();
+        assert_eq!(player.composition[0].class, report::UnitClass::Ifv);
+        assert_eq!(player.composition[0].value, 0);
+    }
+
+    #[test]
+    fn archived_estimates_use_the_replay_version_and_keep_recorded_costs() {
+        let mut store = Store::open_in_memory().expect("库");
+        let raw = r#"{"matchInfo":{"Data":{"11":{"UnitData":{"a":{"Id":20},"b":{"Id":20,"Cost":37}}},"22":{"TeamId":1}}}}"#;
+        let id = MatchId(71);
+        store
+            .save_report(id, raw, Default::default(), Timestamp::from_secs(50))
+            .expect("归档");
+        let deployed_value = |version: &str| {
+            let replay = crate::replay::ReplayAnalysis {
+                game_version: Some(version.into()),
+                ..Default::default()
+            };
+            let analysis = load_view(&store, id, &replay)
+                .unwrap()
+                .unwrap()
+                .analysis
+                .unwrap();
+            analysis
+                .players
+                .iter()
+                .find(|p| p.id == PlayerId(11))
+                .unwrap()
+                .composition[0]
+                .value
+        };
+        assert_eq!(deployed_value("1.1.0.2"), 137);
+        assert_eq!(deployed_value("1.3.0"), 147);
+        assert_eq!(deployed_value("1.3.1"), 37);
     }
 
     #[test]
@@ -436,7 +437,7 @@ mod tests {
             }}}}),
         )
         .expect("测试战报");
-        let input = report_input(MatchId(1), &info);
+        let input = report_input(MatchId(1), &info, None);
         let ends: BTreeMap<_, _> = input.players[0]
             .units
             .iter()
@@ -637,10 +638,9 @@ mod tests {
             .expect("战报")
             .match_info
             .expect("有内容");
-        let units: UnitsResponse = serde_json::from_str(UNITS).expect("目录");
-        let input = report_input(MatchId(1), &info);
+        let input = report_input(MatchId(1), &info, None);
         assert!(!input.players.is_empty());
-        let analysis = report::analyze(&input, &catalog(&units));
+        let analysis = report::analyze(&input, unit_catalog::kinds(None));
         assert_eq!(analysis.players.len(), input.players.len());
         let sorties: u32 = analysis.players.iter().map(|p| p.sorties).sum();
         let instances: usize = input.players.iter().map(|p| p.units.len()).sum();
@@ -667,19 +667,11 @@ mod tests {
             .expect("读")
             .expect("有战报");
         assert_eq!(view.fetched_at, Timestamp::from_secs(10));
-        assert_eq!(view.catalog_fetched_at, None);
         assert!(
             !view.analysis.expect("多人战报").catalog_complete,
-            "没有目录时成本不完整"
+            "版本未知且没有记录价格时成本不完整"
         );
 
-        store
-            .set_reference(UNITS_KEY, UNITS, Timestamp::from_secs(20))
-            .expect("存目录");
-        let view = load_view(&store, MatchId(1), &Default::default())
-            .expect("读")
-            .expect("有战报");
-        assert_eq!(view.catalog_fetched_at, Some(Timestamp::from_secs(20)));
         assert!(
             load_view(&store, MatchId(2), &Default::default())
                 .expect("读")

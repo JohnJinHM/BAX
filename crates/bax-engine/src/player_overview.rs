@@ -1,7 +1,6 @@
 //! Compact projections for the overlay's player hover card.
 use crate::{
-    ProfileSummary, UnitPreference, engine::OpeningUnit, postmatch,
-    radar_distribution::PlayerTotals,
+    ProfileSummary, UnitPreference, engine::OpeningUnit, radar_distribution::PlayerTotals,
 };
 use bax_core::{PlayerId, report::UnitKind};
 use bax_store::Store;
@@ -87,13 +86,16 @@ pub(crate) fn from_archive(store: &Store, id: PlayerId) -> bax_store::Result<Pla
     let profile = store
         .player(id)?
         .and_then(|p| ProfileSummary::from_json(p.profile_json.as_deref()?));
-    let catalog = postmatch::cached_catalog(store)?;
+    let catalog = bax_core::unit_catalog::kinds(None);
     let mut totals = PlayerTotals::default();
     let mut deployed = ModelTotals::default();
     let mut opening = ModelTotals::default();
     let mut recent = 0;
     store.visit_player_overview_games(id, |game, start, deployments| {
-        totals.add(&game, &catalog);
+        totals.add(
+            &game,
+            bax_core::unit_catalog::kinds(game.game_version.as_deref()),
+        );
         if recent >= 20 {
             return;
         }
@@ -134,8 +136,8 @@ pub(crate) fn from_archive(store: &Store, id: PlayerId) -> bax_store::Result<Pla
             mean(totals.efficiency, totals.efficiency_games),
         ],
         preference: totals.preference.preference(),
-        deployed: deployed.ranking(&catalog, false),
-        opening: opening.ranking(&catalog, true),
+        deployed: deployed.ranking(catalog, false),
+        opening: opening.ranking(catalog, true),
     })
 }
 
@@ -151,16 +153,11 @@ mod tests {
     -> bax_store::Result<()> {
         let mut store = Store::open_in_memory()?;
         let start = Timestamp::from_millis(1_000_000);
-        store.set_reference(
-            postmatch::UNITS_KEY,
-            r#"{"units":[{"id":10,"category_type":0},{"id":20,"category_type":1}]}"#,
-            start,
-        )?;
         for id in 1..=23 {
             let mut player = json!({"Id":1,"Destruction":id,"DestructionScore":id*120,"LossesScore":id*60,"TotalSpawnedUnitScore":30,
-                "UnitData":{"a":{"Id":10,"Cost":30,"SpawnTime":1179},"b":{"Id":20,"Cost":70,"SpawnTime":1180}}});
+                "UnitData":{"a":{"Id":29,"Cost":30,"SpawnTime":1179},"b":{"Id":57,"Cost":70,"SpawnTime":1180}}});
             if id == 1 {
-                player["UnitData"]["old"] = json!({"Id":99,"Cost":9999,"SpawnTime":1000});
+                player["UnitData"]["old"] = json!({"Id":999999,"Cost":9999,"SpawnTime":1000});
             }
             if id == 22 {
                 player["TeamId"] = json!(100);
@@ -203,11 +200,11 @@ mod tests {
                 .iter()
                 .map(|m| (m.unit.id, m.games, m.score))
                 .collect::<Vec<_>>(),
-            [(20, 20, 1400), (10, 20, 600)]
+            [(57, 20, 1400), (29, 20, 600)]
         );
         assert_eq!(view.opening.samples, 20);
         assert_eq!(view.opening.top.len(), 1);
-        assert_eq!(view.opening.top[0].unit.id, 10);
+        assert_eq!(view.opening.top[0].unit.id, 29);
         let empty = from_archive(&store, PlayerId(999))?;
         assert_eq!(empty.combat, [None; 4]);
         assert_eq!(empty.opening.samples, 0);

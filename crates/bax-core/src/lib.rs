@@ -11,6 +11,7 @@ pub mod reminder;
 pub mod report;
 pub mod roster;
 pub mod time;
+pub mod unit_catalog;
 
 pub use event::{ExitCause, LogEvent, RoomKind, RoomStatus};
 pub use ids::{MatchId, PlayerId};

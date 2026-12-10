@@ -21,7 +21,7 @@ use serde::Serialize;
 use crate::{MatchId, PlayerId, Team, Timestamp};
 
 /// 单位目录里的一项。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct UnitKind {
     pub name: Option<String>,
     pub category: Option<i64>,
@@ -262,7 +262,7 @@ pub struct MatchAnalysis {
     pub bravo_points: Option<i64>,
     /// 时间线的分钟数，至少为 1。
     pub minutes: u32,
-    /// 是否每个实例都在单位目录里查到了基础价格。缺少目录数据可能影响分类和缺价单位的估算。
+    /// 是否每个实例都有单位目录条目，且有实际价格或可用的目录基础价格。
     pub catalog_complete: bool,
     /// Alpha 在前。
     pub teams: Vec<TeamReport>,
@@ -511,7 +511,9 @@ pub fn analyze(input: &ReportInput, catalog: &HashMap<i64, UnitKind>) -> MatchAn
 
         for u in own {
             let kind = catalog.get(&u.unit_id);
-            if kind.and_then(|k| k.base_cost).is_none() {
+            if kind.is_none()
+                || (u.actual_cost.is_none() && kind.and_then(|k| k.base_cost).is_none())
+            {
                 catalog_complete = false;
             }
             let class = kind.map_or(UnitClass::Other, |k| UnitClass::of(k.category, k.role));

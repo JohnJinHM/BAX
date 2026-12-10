@@ -153,9 +153,9 @@ enum ApiCommand {
         #[arg(long)]
         raw: bool,
     },
-    /// 查询单位目录
+    /// 读取内置 BA-Units 单位目录
     Units {
-        /// 输出响应原文
+        /// 输出目录中的单位数据（JSON）
         #[arg(long)]
         raw: bool,
     },

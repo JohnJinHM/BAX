@@ -73,5 +73,3 @@ pub use snapshot::{
 };
 pub use strength::{PlayStyle, StrengthRating};
 pub use unit_preferences::{UnitPreference, preferences as cached_unit_preferences};
-
-mod variants;

@@ -438,19 +438,18 @@ async fn source_checks_validate_payloads_and_throttle_button_presses() {
     mock(&primary, "/fights/fight_9845804.json", report(), 1).await;
     mock(&fallback, "/api/players/info", json!({"info":null}), 0).await;
     mock(&fallback, "/api/players/search", json!({"players":[]}), 1).await;
-    mock(&fallback, "/api/units", json!({"units":[{"id":1}]}), 1).await;
     let client = client(&primary, &fallback);
     let a = client.check_sources().await;
     let b = client.check_sources().await;
-    assert_eq!(a.len(), 6);
-    assert_eq!(b.len(), 6);
+    assert_eq!(a.len(), 5);
+    assert_eq!(b.len(), 5);
     assert!(
         a[0].available
             && a[1].available
             && a[2].available
             && !a[3].available
-            && a[4].available
-            && a[5].available
+            && a[4].available,
+        "{a:?}"
     );
 }
 
@@ -546,13 +545,13 @@ async fn game_api_cooldown_covers_replays_and_probes_but_leaves_other_sources_av
             .is_err()
     );
     let checks = c.check_sources().await;
-    assert_eq!(checks.len(), 6);
+    assert_eq!(checks.len(), 5);
     assert!(matches!(checks[0].retry_after_secs, Some(119..=120)));
     assert_eq!(checks[0].retry_after_secs, checks[2].retry_after_secs);
     assert_eq!(game.received_requests().await.expect("requests").len(), 1);
     let other_calls = other.received_requests().await.expect("requests").len();
     println!("HTTP during STB cooldown: game API = 0; checks on other sources = {other_calls}");
-    assert_eq!(other_calls, 4);
+    assert_eq!(other_calls, 3);
     assert_eq!(
         c.shared.lock().expect("state").cooldowns[GAME_API].0,
         deadline

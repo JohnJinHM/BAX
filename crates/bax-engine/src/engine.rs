@@ -618,11 +618,12 @@ impl Engine {
             let rows = store
                 .player_fights(id, self_id)
                 .map_err(|err| err.to_string())?;
-            let catalog = postmatch::cached_catalog(store).map_err(|e| e.to_string())?;
             let fights = rows
                 .into_iter()
                 .map(|row| {
-                    let specs = crate::specs::infer(&row.units)
+                    let version = row.game_version.as_deref();
+                    let catalog = bax_core::unit_catalog::kinds(version);
+                    let specs = crate::specs::infer(&row.units, version)
                         .into_iter()
                         .flatten()
                         .map(|id| crate::specs::entry(vec![id], 1))
@@ -632,7 +633,7 @@ impl Engine {
                         .filter(|_| row.mode == crate::MatchMode::Ranked);
                     let values = model_values
                         .as_ref()
-                        .and_then(|models| crate::unit_preferences::class_values(&catalog, models));
+                        .and_then(|models| crate::unit_preferences::class_values(catalog, models));
                     let mut composition = BTreeMap::new();
                     let mut opening = Vec::new();
                     let mut deployed_units = Vec::new();
@@ -1084,7 +1085,6 @@ impl Engine {
                     .map_err(|e| e.to_string())?;
                 Ok((
                     crate::reports::ReportEvent {
-                        catalog_changed: false,
                         pending: store.pending_reports().map_err(|e| e.to_string())?,
                         archived: Some((id, players)),
                     },

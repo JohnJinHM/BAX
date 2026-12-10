@@ -532,7 +532,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
         {{ tr("队伍与玩家的合计使用本场战报的原始统计。{0}点玩家一行展开他的单位明细。", priceHint) }}
       </p>
       <p v-if="!view.analysis.catalogComplete" class="error">
-        {{ tr("{0}单位名称和估算价值可能不全。", view.catalogFetchedAt == null ? tr("还没有单位目录，") : tr("有单位不在单位目录里，")) }}
+        {{ tr("部分单位的目录分类或价格缺失，出兵价值统计可能不完整。") }}
       </p>
     </template>
     <template v-else-if="!view && !loading">

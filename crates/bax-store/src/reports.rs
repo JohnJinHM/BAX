@@ -1,10 +1,9 @@
-//! 战后战报：原文归档、待获取队列、参考数据（单位目录），以及比赛记录列表。
+//! 战后战报：原文归档、待获取队列、参考数据和比赛记录列表。
 //!
 //! 战报原文按接口返回的样子整份保存，口径变了可以重新解析。待获取队列跨重启保留：
 //! 应用在战报出来之前退出，下次启动接着等。
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bax_core::{MatchId, Phase, PlayerId, Team, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -13,21 +12,17 @@ use serde::Serialize;
 use crate::Result;
 use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db, team_to_db};
 
-pub const UNIT_CATALOG_KEY: &str = "batrace.units";
-pub type UnitCatalog = Arc<HashMap<i64, bax_core::report::UnitKind>>;
-
-#[derive(Debug)]
-pub(crate) struct CatalogEntry {
-    stamp: Option<(Timestamp, i64)>,
-    fetched_at: Option<Timestamp>,
-    kinds: UnitCatalog,
-}
-
-/// 归档的一份原文。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredRaw {
     pub raw: String,
     pub fetched_at: Timestamp,
+}
+
+#[derive(Debug)]
+pub struct RecentPlayerUnits {
+    pub match_id: MatchId,
+    pub units: BTreeSet<i64>,
+    pub game_version: Option<String>,
 }
 
 /// 同一数据库快照中的战报原文和出兵单位。
@@ -224,6 +219,7 @@ pub struct FightPerformance {
 pub struct RadarGame {
     pub player: PlayerId,
     pub match_id: MatchId,
+    pub game_version: Option<String>,
     pub deployed: i64,
     pub destruction_score: Option<i64>,
     pub objectives: i64,
@@ -244,6 +240,7 @@ pub struct StoredPlayerFight {
     pub deployment: Vec<(i64, u32, Option<i64>)>,
     pub model_values: Option<BTreeMap<i64, i64>>,
     pub id: MatchId,
+    pub game_version: Option<String>,
     pub has_local_log: bool,
     pub played_together: bool,
     pub relation: Option<crate::Relation>,
@@ -297,9 +294,10 @@ impl Store {
         };
         let sql = format!(
             "SELECT i.player_id, i.match_id, i.destruction_score, i.objectives, i.loss_score, i.spawned_score,
-                    r.duration_secs, i.model_values, {deployment_column}, r.start_time
+                    r.duration_secs, i.model_values, {deployment_column}, r.start_time, m.game_version
              FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
+             LEFT JOIN matches m ON m.id=i.match_id
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
              WHERE c.mode='ranked' AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha'
                        WHEN 1 THEN 'bravo' END) IN ('alpha','bravo') {scope}"
@@ -327,6 +325,7 @@ impl Store {
                 RadarGame {
                     player: PlayerId(id_from_db(row.get(0)?)),
                     match_id: MatchId(id_from_db(row.get(1)?)),
+                    game_version: row.get(10)?,
                     destruction_score: row.get(2)?,
                     objectives: row.get(3)?,
                     loss_score: row.get(4)?,
@@ -346,11 +345,12 @@ impl Store {
     pub fn visit_ranked_values(
         &self,
         ids: &[PlayerId],
-        mut visit: impl FnMut(PlayerId, BTreeMap<i64, i64>),
+        mut visit: impl FnMut(PlayerId, BTreeMap<i64, i64>, Option<String>),
     ) -> Result<()> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT i.player_id, i.model_values FROM report_player_units i
+            "SELECT i.player_id, i.model_values, m.game_version FROM report_player_units i
              JOIN classified_reports c USING(match_id)
+             LEFT JOIN matches m ON m.id=i.match_id
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
              WHERE i.player_id IN (SELECT value FROM json_each(?1)) AND c.mode='ranked'
                AND COALESCE(mp.team, CASE i.team_id WHEN 0 THEN 'alpha' WHEN 1 THEN 'bravo' END)
@@ -361,7 +361,7 @@ impl Store {
         while let Some(row) = rows.next()? {
             let deployment = serde_json::from_str(&row.get::<_, String>(1)?)
                 .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?;
-            visit(PlayerId(id_from_db(row.get(0)?)), deployment);
+            visit(PlayerId(id_from_db(row.get(0)?)), deployment, row.get(2)?);
         }
         Ok(())
     }
@@ -426,7 +426,7 @@ impl Store {
                      LEFT JOIN match_players log ON log.match_id=s.match_id AND log.player_id=s.player_id
                      LEFT JOIN players profile ON profile.id=s.player_id WHERE s.match_id=i.match_id), i.spawned_score, c.mode, ",
              include_str!("reports/is-draw.sql"),
-             ", i.model_values, i.destruction_score, i.loss_score FROM report_player_units i JOIN match_reports r USING(match_id)
+             ", i.model_values, i.destruction_score, i.loss_score, m.game_version FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN matches m ON m.id=i.match_id
              LEFT JOIN match_players mp ON mp.match_id=i.match_id AND mp.player_id=i.player_id
@@ -493,6 +493,7 @@ impl Store {
                 deployment: serde_json::from_str(&row.get::<_, String>(11)?)
                     .map_err(|e| crate::StoreError::Corrupt(e.to_string()))?,
                 id: MatchId(id_from_db(row.get(0)?)),
+                game_version: row.get(24)?,
                 has_local_log: row.get(9)?,
                 played_together,
                 relation,
@@ -542,15 +543,20 @@ impl Store {
         &self,
         id: PlayerId,
         limit: u32,
-    ) -> Result<Vec<(MatchId, BTreeSet<i64>)>> {
+    ) -> Result<Vec<RecentPlayerUnits>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT i.match_id, i.unit_ids FROM report_player_units i JOIN classified_reports c USING(match_id)
+            "SELECT i.match_id, i.unit_ids, m.game_version FROM report_player_units i JOIN classified_reports c USING(match_id)
+             LEFT JOIN matches m ON m.id=i.match_id
              WHERE i.player_id = ?1 AND c.mode = 'ranked' ORDER BY i.start_time DESC, i.match_id DESC LIMIT ?2",
         )?;
         let mut rows = stmt.query(params![id_to_db(id.get()), limit])?;
         let mut reports = Vec::new();
         while let Some(row) = rows.next()? {
-            reports.push((MatchId(id_from_db(row.get(0)?)), indexed_units(row)?));
+            reports.push(RecentPlayerUnits {
+                match_id: MatchId(id_from_db(row.get(0)?)),
+                units: indexed_units(row)?,
+                game_version: row.get(2)?,
+            });
         }
         Ok(reports)
     }
@@ -892,7 +898,7 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// 参考数据（例如单位目录）的原文。
+    /// 参考数据的原文。
     pub fn reference(&self, key: &str) -> Result<Option<StoredRaw>> {
         Ok(self
             .conn
@@ -909,65 +915,12 @@ impl Store {
             .optional()?)
     }
 
-    pub fn reference_time(&self, key: &str) -> Result<Option<Timestamp>> {
-        Ok(self
-            .conn
-            .prepare_cached("SELECT fetched_at FROM reference_data WHERE key=?1")?
-            .query_row([key], |row| row.get::<_, i64>(0))
-            .optional()?
-            .map(Timestamp::from_millis))
-    }
-
-    pub fn unit_catalog(
-        &self,
-        parse: impl FnOnce(&str) -> Option<HashMap<i64, bax_core::report::UnitKind>>,
-    ) -> Result<(UnitCatalog, Option<Timestamp>)> {
-        let mut version = self.conn.prepare_cached(
-            "SELECT fetched_at, COALESCE((SELECT CAST(value AS INTEGER) FROM settings
-                     WHERE key='batrace.units.revision'), 0)
-             FROM reference_data WHERE key=?1",
-        )?;
-        let stamp = version
-            .query_row([UNIT_CATALOG_KEY], |row| {
-                Ok((Timestamp::from_millis(row.get(0)?), row.get(1)?))
-            })
-            .optional()?;
-        let mut cache = self.unit_catalog.borrow_mut();
-        if let Some(entry) = cache.as_ref().filter(|entry| entry.stamp == stamp) {
-            return Ok((entry.kinds.clone(), entry.fetched_at));
-        }
-        let parsed = if stamp.is_some() {
-            self.reference(UNIT_CATALOG_KEY)?
-                .and_then(|stored| parse(&stored.raw).map(|kinds| (kinds, Some(stored.fetched_at))))
-        } else {
-            None
-        };
-        let (kinds, fetched_at) = parsed.unwrap_or_default();
-        let kinds = UnitCatalog::new(kinds);
-        *cache = Some(CatalogEntry {
-            stamp,
-            fetched_at,
-            kinds: kinds.clone(),
-        });
-        Ok((kinds, fetched_at))
-    }
-
     pub fn set_reference(&mut self, key: &str, raw: &str, at: Timestamp) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute(
+        self.conn.execute(
             "INSERT INTO reference_data(key, raw, fetched_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET raw = excluded.raw, fetched_at = excluded.fetched_at",
             params![key, raw, at.as_millis()],
         )?;
-        if key == UNIT_CATALOG_KEY {
-            // Cross-connection invalidation also covers two replacements in the same millisecond.
-            tx.execute(
-                "INSERT INTO settings(key,value) VALUES('batrace.units.revision','1')
-                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",
-                [],
-            )?;
-        }
-        tx.commit()?;
         Ok(())
     }
 

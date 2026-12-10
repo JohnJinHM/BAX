@@ -21,12 +21,11 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::clock::Clock;
 use crate::config::EngineConfig;
-use crate::postmatch::{UNITS_KEY, report_meta};
+use crate::postmatch::report_meta;
 
 /// 归档状态的变化，发给对局会话放进快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReportEvent {
-    pub catalog_changed: bool,
     pub pending: u32,
 
     /// 刚刚存进来的战报及需要刷新专精统计的玩家。
@@ -46,8 +45,6 @@ pub(crate) struct ReportTiming {
     pub spacing: Duration,
     /// 启动时补上多久以内结束的比赛。
     pub catch_up: Duration,
-    /// 单位目录多久刷新一次。
-    pub catalog_max_age: Duration,
 }
 
 impl ReportTiming {
@@ -58,7 +55,6 @@ impl ReportTiming {
             poll: config.report_poll_interval,
             spacing: config.report_spacing,
             catch_up: config.report_catch_up,
-            catalog_max_age: config.catalog_max_age,
         }
     }
 
@@ -81,8 +77,6 @@ const UNPLAYED_GAVE_UP: &str = "比赛没打起来就结束了，站点通常不
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(5 * 60);
 /// 被拒绝（403、人机验证）时至少等多久。
 const REJECTED_PAUSE: Duration = Duration::from_secs(30 * 60);
-/// 单位目录取失败后多久再试。
-const CATALOG_RETRY: Duration = Duration::from_secs(30 * 60);
 /// 一轮最多处理几场。
 const BATCH: u32 = 10;
 /// 启动时最多补几场。
@@ -103,8 +97,7 @@ impl ReportWorker {
             pending = self.store.pending_reports().unwrap_or(0),
             "战后归档启动"
         );
-        let mut catalog_retry_at: Option<Timestamp> = None;
-        self.publish(None, false);
+        self.publish(None);
         loop {
             self.catch_up();
             let now = self.clock.now();
@@ -118,9 +111,6 @@ impl ReportWorker {
                 }
                 self.attempt(item).await;
                 tokio::time::sleep(self.timing.spacing).await;
-            }
-            if catalog_retry_at.is_none_or(|at| at <= self.clock.now()) {
-                catalog_retry_at = self.ensure_catalog().await;
             }
 
             let now = self.clock.now();
@@ -169,7 +159,7 @@ impl ReportWorker {
             }
         }
         if queued > 0 {
-            self.publish(None, false);
+            self.publish(None);
         }
     }
 
@@ -216,7 +206,7 @@ impl ReportWorker {
                     players = fetched.data.data.len(),
                     "战报已归档"
                 );
-                self.publish(Some((id, players)), false);
+                self.publish(Some((id, players)));
             }
             Err(err) => {
                 let unplayed = is_unplayed(item.battle_ms);
@@ -241,50 +231,14 @@ impl ReportWorker {
                     next_in_secs = next.map(|n| n.millis_since(now) / 1000),
                     "还没有取到战报"
                 );
-                self.publish(None, false);
+                self.publish(None);
             }
         }
     }
 
-    /// 有战报而单位目录缺失或过期时取一次。返回下一次允许尝试的时刻。
-    async fn ensure_catalog(&mut self) -> Option<Timestamp> {
-        let now = self.clock.now();
-        let has_reports = self.store.report_count().unwrap_or(0) > 0;
-        let fresh = self
-            .store
-            .reference_time(UNITS_KEY)
-            .ok()
-            .flatten()
-            .is_some_and(|c| now.millis_since(c) < self.timing.catalog_max_age.as_millis() as i64);
-        if !has_reports || fresh {
-            return None;
-        }
-        match self.client.units().await {
-            Ok(fetched) => {
-                let count = fetched.data.units.len();
-                if let Err(err) = self.store.set_reference(UNITS_KEY, &fetched.raw, now) {
-                    tracing::warn!(error = %err, "保存单位目录失败");
-                    return Some(now.plus_millis(CATALOG_RETRY.as_millis() as i64));
-                }
-                tracing::info!(units = count, "单位目录已更新");
-                // 目录影响已有战报的解读，让界面重新读取
-                self.publish(None, true);
-                None
-            }
-            Err(err) => {
-                tracing::info!(error = %err, "单位目录获取失败");
-                Some(now.plus_millis(CATALOG_RETRY.as_millis() as i64))
-            }
-        }
-    }
-
-    fn publish(&self, archived: Option<(MatchId, BTreeSet<PlayerId>)>, catalog_changed: bool) {
+    fn publish(&self, archived: Option<(MatchId, BTreeSet<PlayerId>)>) {
         let pending = self.store.pending_reports().unwrap_or(0);
-        let _ = self.events.send(ReportEvent {
-            pending,
-            archived,
-            catalog_changed,
-        });
+        let _ = self.events.send(ReportEvent { pending, archived });
     }
 }
 
@@ -419,7 +373,6 @@ mod tests {
             poll: mins(1),
             spacing: mins(1),
             catch_up: mins(1),
-            catalog_max_age: mins(1),
         };
         assert_eq!(timing.schedule_for(Some(48)), &[mins(1), mins(5)]);
         assert_eq!(timing.schedule_for(Some(20 * 60_000)), &[mins(1), mins(60)]);

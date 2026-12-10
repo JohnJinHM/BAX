@@ -12,17 +12,18 @@ const { computed } = loadTs('vue');
 afterEach(() => setLocale('zh-CN'));
 
 test('archived unit loadouts and unnamed models follow the active language', () => {
-  const catalog = loadTs('../crates/bax-engine/src/unit-variants.json');
-  const caption = catalog.options.find(option => option.id === 347).config;
+  const catalog = loadTs('../crates/bax-core/src/unit-catalog/1.2.2.1.json');
+  const caption = catalog.options[347][7];
+  const captions = Object.values(catalog.options).map(option => option[7]);
   const reading = computed(() => [loadoutCaption(caption), unitName('单位 #900010')]);
   assert.deepEqual(reading.value, [caption, '单位 #900010']);
   setLocale('en');
   assert.deepEqual(reading.value, ['Outer pylons · 8x Hellfire-L F&F missiles', 'Unit #900010']);
-  for (const {config} of catalog.options) assert.doesNotMatch(loadoutCaption(config), /\p{Script=Han}/u, config);
+  for (const config of captions) assert.doesNotMatch(loadoutCaption(config), /\p{Script=Han}/u, config);
   assert.equal(loadoutCaption('Custom · Mk IV'), 'Custom · Mk IV');
   assert.equal(unitName('AH-64D Longbow'), 'AH-64D Longbow');
   setLocale('zh-CN');
-  for (const {config} of catalog.options) assert.equal(loadoutCaption(config), config);
+  for (const config of captions) assert.equal(loadoutCaption(config), config);
   assert.deepEqual(reading.value, [caption, '单位 #900010']);
 });
 

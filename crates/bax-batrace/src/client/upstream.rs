@@ -568,12 +568,6 @@ impl BatraceClient {
                 "players.search",
                 format!("{base}/api/players/search?q=JohnLemon&limit=1"),
             ),
-            (
-                "BATrace · 单位目录",
-                "batrace",
-                "units",
-                format!("{base}/api/units"),
-            ),
         ]);
         let mut jobs = tokio::task::JoinSet::new();
         for (index, (name, source, endpoint, url)) in targets.into_iter().enumerate() {
@@ -586,28 +580,26 @@ impl BatraceClient {
                         .await?;
                     let mut value: Value = serde_json::from_str(&raw)
                         .map_err(|_| ApiError::Decode("返回内容不是有效 JSON".into()))?;
-                    let valid =
-                        match endpoint {
-                            "players.info" => profile(&value, PlayerId(367171)).is_ok(),
-                            "match" => {
-                                normalize_report(&mut value).is_ok()
-                                    && decode::<MatchInfo>(value.clone())
-                                        .is_ok_and(|r| !r.data.is_empty())
-                            }
-                            "players.trace" => {
-                                value.get("traceCount").and_then(Value::as_u64).is_some()
-                            }
-                            "players.search" => value.get("players").is_some_and(Value::is_array),
-                            "players.recent" => serde_json::from_value::<Vec<String>>(value)
-                                .is_ok_and(|ids| {
-                                    ids.iter().all(|id| {
-                                        id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0)
-                                    })
-                                }),
-                            "units" => decode::<UnitsResponse>(value)
-                                .is_ok_and(|r| !r.data.units.is_empty()),
-                            _ => false,
-                        };
+                    let valid = match endpoint {
+                        "players.info" => profile(&value, PlayerId(367171)).is_ok(),
+                        "match" => {
+                            normalize_report(&mut value).is_ok()
+                                && decode::<MatchInfo>(value.clone())
+                                    .is_ok_and(|r| !r.data.is_empty())
+                        }
+                        "players.trace" => {
+                            value.get("traceCount").and_then(Value::as_u64).is_some()
+                        }
+                        "players.search" => value.get("players").is_some_and(Value::is_array),
+                        "players.recent" => {
+                            serde_json::from_value::<Vec<String>>(value).is_ok_and(|ids| {
+                                ids.iter().all(|id| {
+                                    id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0)
+                                })
+                            })
+                        }
+                        _ => false,
+                    };
                     if valid {
                         Ok(())
                     } else {
