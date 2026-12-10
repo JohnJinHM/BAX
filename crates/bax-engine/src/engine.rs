@@ -1058,6 +1058,19 @@ impl Engine {
 
     /// 导出本场战报。玩家档案和本地比赛记录共用相同的归档。
     pub async fn report_file(&self, id: MatchId) -> Result<PathBuf, CommandError> {
+        let raw = self.read_or_fetch_report(id).await?;
+        let dir = self.store_path.with_file_name("match-reports");
+        tokio::task::spawn_blocking(move || crate::match_files::export_report(&dir, id, &raw))
+            .await
+            .map_err(|e| CommandError::Rejected(e.to_string()))?
+            .map_err(|e| CommandError::Rejected(format!("保存战报文件失败：{e}")))
+    }
+
+    pub async fn lookup_match_report(&self, id: MatchId) -> Result<(), CommandError> {
+        self.read_or_fetch_report(id).await.map(drop)
+    }
+
+    async fn read_or_fetch_report(&self, id: MatchId) -> Result<String, CommandError> {
         let archived = self
             .read(move |store| {
                 if store.report_cancelled(id).map_err(|e| e.to_string())? {
@@ -1077,13 +1090,7 @@ impl Engine {
                 self.archive_fetched_report(id, report).await?
             }
         };
-        let dir = self.store_path.with_file_name("match-reports");
-        let path =
-            tokio::task::spawn_blocking(move || crate::match_files::export_report(&dir, id, &raw))
-                .await
-                .map_err(|e| CommandError::Rejected(e.to_string()))?
-                .map_err(|e| CommandError::Rejected(format!("保存战报文件失败：{e}")))?;
-        Ok(path)
+        Ok(raw)
     }
 
     async fn archive_fetched_report(

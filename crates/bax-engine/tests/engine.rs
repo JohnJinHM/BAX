@@ -1675,7 +1675,45 @@ async fn match_file_follows_the_selected_id_then_exports_or_downloads_its_report
         .await;
     // 玩家档案必须导出 JSON，即使本场也有可定位的日志。
     std::fs::write(&outside, finished_match(id.get())).expect("恢复测试日志");
-    let file = engine.report_file(id).await.expect("下载玩家战报");
+    let unseen = MatchId(91_000_008);
+    assert!(
+        engine
+            .match_report(unseen)
+            .await
+            .expect("本机查询")
+            .is_none()
+    );
+    Mock::given(method("GET"))
+        .and(path("/api/match"))
+        .and(query_param("matchid", unseen.to_string()))
+        .respond_with(json(report))
+        .expect(1)
+        .mount(&fx.server)
+        .await;
+    engine
+        .lookup_match_report(unseen)
+        .await
+        .expect("读取本机未见的对局");
+    engine
+        .lookup_match_report(unseen)
+        .await
+        .expect("重复查询复用归档");
+    assert!(
+        engine
+            .match_report(unseen)
+            .await
+            .expect("战报详情")
+            .is_some()
+    );
+    engine.lookup_match_report(id).await.expect("按编号读取");
+    assert!(
+        engine
+            .match_report(id)
+            .await
+            .expect("读取本机战报")
+            .is_some()
+    );
+    let file = engine.report_file(id).await.expect("复用按编号归档的战报");
     let expected = fx.dir.path().join("match-reports/fight_7000001.json");
     assert_eq!(file, expected);
     assert_eq!(

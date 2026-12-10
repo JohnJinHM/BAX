@@ -540,6 +540,15 @@ pub async fn match_history(
 
 /// 一场比赛的战后分析；还没有战报时为 null。
 #[tauri::command]
+pub async fn lookup_match_report(state: State<'_, AppState>, id: MatchId) -> CommandResult {
+    state
+        .engine
+        .lookup_match_report(id)
+        .await
+        .map_err(rejected("lookup_match_report"))
+}
+
+#[tauri::command]
 pub async fn match_report(
     state: State<'_, AppState>,
     id: u64,

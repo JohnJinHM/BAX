@@ -673,6 +673,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         if (cmd === "download_replay_file") return null;
         return cmd === "match_replay" ? replay : replayScene(id);
       }
+      case "lookup_match_report":
+        if (!fixtureReport(Number((args as { id: number }).id))) throw new Error("预览中没有此战报");
+        return null;
       case "match_report": {
         const report = fixtureReport(Number((args as { id?: number } | undefined)?.id));
         if (report && reportMode !== "ranked") {

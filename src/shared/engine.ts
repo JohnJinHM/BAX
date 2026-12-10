@@ -193,6 +193,7 @@ export const commands = {
   matchHistory: (limit = 100, offset = 0, query = "", player: number | null = null) => invoke<HistoryRow[]>("match_history", { limit, offset, query, player }),
   /** 一场比赛的战后分析；还没有战报时为 null。 */
   matchReport: (id: number) => invoke<MatchReportView | null>("match_report", { id }),
+  lookupMatchReport: (id: number) => invoke<void>("lookup_match_report", { id }),
   matchDestructions: (id: number) => invoke<MatchDestructions | null>("match_destructions", { id }),
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
   replayLabelColors: () => invoke<ReplayLabelColors | null>("replay_label_colors"),
