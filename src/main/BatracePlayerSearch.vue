@@ -10,6 +10,7 @@ import { archiveBadges } from "../shared/roster";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import SidebarIdentity from "./SidebarIdentity.vue";
+import PlayerBanBadge from "./PlayerBanBadge.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { usePlayerValues } from "../shared/usePlayerValues";
@@ -86,8 +87,9 @@ async function search() {
     <li v-for="hit in result.players" :key="hit.id">
       <div class="result" :class="{ selected: selected === hit.id }" @click="emit('select', hit)">
         <SidebarIdentity>
-          <template #name><button type="button" class="nickname" :title="hit.name || `ID ${hit.id}`" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button></template>
+          <template #name><button type="button" class="nickname" :class="{ 'banned-nickname': profiles[hit.id]?.rank === -1 && hit.name }" :title="hit.name || `ID ${hit.id}`" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button></template>
           <template #value><small v-if="hit.level != null" class="hint">{{ tr("等级 {0}", hit.level) }}</small></template>
+          <PlayerBanBadge v-if="profiles[hit.id]?.rank === -1" />
           <PlayerRatingBadge :rating="playerRatings[hit.id]" />
           <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, profiles[hit.id], profiles[hit.id]?.traceCount)" />

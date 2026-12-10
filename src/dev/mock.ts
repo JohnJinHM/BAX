@@ -734,7 +734,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "cached_badge_profiles": {
         const { ids } = args as { ids: number[] };
         return Object.fromEntries(fixtureHits("").filter(p => ids.includes(p.id) && (!emptyPlayers || knownPlayers.has(p.id)))
-          .map(p => [p.id, { level: p.level, rating: p.rating, traceCount: p.traceCount }]));
+          .map(p => [p.id, { level: p.level, rating: p.rating, rank: p.rank, traceCount: p.traceCount }]));
       }
       case "search_batrace_players": {
         const query = (args as { query: string }).query.trim().toLowerCase();

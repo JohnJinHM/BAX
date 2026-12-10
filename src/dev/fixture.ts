@@ -227,6 +227,7 @@ export function fixtureHits(query: string): PlayerHit[] {
       name: p.name,
       logName: p.logName,
       rating: p.profile?.rating ?? null,
+      rank: p.profile?.rank ?? null,
       level: p.profile?.level ?? null,
       traceCount: p.traceCount,
       observedWarnings: fixtureSnapshot.current?.labels[p.id]?.map(tag => tag.symbol)

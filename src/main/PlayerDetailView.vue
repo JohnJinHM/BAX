@@ -25,6 +25,7 @@ import Sparkline from "./Sparkline.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
 import { ratingMode } from "../shared/player-display";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
+import PlayerBanBadge from "./PlayerBanBadge.vue";
 import type { PlayerRating } from "../shared/usePlayerRatings";
 
 const props = defineProps<{ id: number; searchHit?: PlayerSearchHit | null; playerRating?: PlayerRating; preference?: UnitPreference }>();
@@ -141,10 +142,11 @@ watch(() => {
   if (count != null && count !== detail.value?.traceCount) queueReload();
 });
 
-const title = computed(() => {
+const nickname = computed(() => {
   const d = detail.value;
-  return d?.name ?? d?.logName ?? props.searchHit?.name ?? `ID ${props.id}`;
+  return d?.name ?? d?.logName ?? props.searchHit?.name;
 });
+const title = computed(() => nickname.value ?? `ID ${props.id}`);
 
 const historyPoints = computed(() =>
   (detail.value?.history ?? [])
@@ -235,7 +237,8 @@ async function refresh(id: number, manual = true) {
   <section class="card detail">
     <div class="row head">
       <div class="identity">
-        <h2>{{ title }}</h2>
+        <h2 :class="{ 'banned-nickname': detail?.profile?.rank === -1 && nickname }">{{ title }}</h2>
+        <PlayerBanBadge v-if="detail?.profile?.rank === -1" />
         <UnitPreferenceBadge :preference="preference" />
         <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
         <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"

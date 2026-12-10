@@ -15,6 +15,7 @@ import { openPlayer, playerSource, selectedPlayer, setPlayerSource } from "./nav
 import BatracePlayerSearch from "./BatracePlayerSearch.vue";
 import PlayerDetailView from "./PlayerDetailView.vue";
 import SidebarIdentity from "./SidebarIdentity.vue";
+import PlayerBanBadge from "./PlayerBanBadge.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { shown } from "../shared/player-display";
@@ -147,8 +148,9 @@ function title(hit: PlayerHit): string {
             @click="openPlayer(hit.id)"
           >
             <SidebarIdentity>
-              <template #name><span class="name" :title="title(hit)">{{ title(hit) }}</span></template>
+              <template #name><span class="name" :class="{ 'banned-nickname': hit.rank === -1 && (hit.name || hit.logName) }" :title="title(hit)">{{ title(hit) }}</span></template>
               <template #value><span class="elo num">{{ rating(hit.rating) }}</span></template>
+              <PlayerBanBadge v-if="hit.rank === -1" />
               <PlayerRatingBadge :rating="sidebarRatings[hit.id]" />
               <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
               <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />

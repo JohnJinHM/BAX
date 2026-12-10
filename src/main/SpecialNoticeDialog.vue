@@ -34,15 +34,29 @@ async function dismiss() {
   shown.value = undefined;
   if (!failure.value) void present();
 }
+let pressedBackdrop = false;
+function onBackdrop(event: MouseEvent) {
+  if (event.target !== dialog.value || !dialog.value) return false;
+  const { left, right, top, bottom } = dialog.value.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+function backdropClick(event: MouseEvent) {
+  if (pressedBackdrop && onBackdrop(event)) void dismiss();
+  pressedBackdrop = false;
+}
 watch(() => status.value?.notice, present);
 onMounted(() => { void present(); document.addEventListener("visibilitychange", present); });
 onUnmounted(() => document.removeEventListener("visibilitychange", present));
 </script>
 
 <template>
-  <dialog ref="dialog" class="special-notice" aria-labelledby="special-title" @cancel.prevent="dismiss">
+  <dialog ref="dialog" class="special-notice" aria-labelledby="special-title" @cancel.prevent="dismiss"
+    @pointerdown="pressedBackdrop = onBackdrop($event)" @click.self="backdropClick">
     <template v-if="shown">
-      <small>{{ tr("BAX 公告") }}</small>
+      <header>
+        <small>{{ tr("BAX 公告") }}</small>
+        <button class="notice-close" type="button" :aria-label="tr('关闭公告')" :title="tr('关闭公告')" :disabled="marking" @click="dismiss">×</button>
+      </header>
       <h2 id="special-title">{{ shown.kind === 'release' ? displayLabel(shown.title) : tr("已收录玩家的封禁状态有变化") }}</h2>
       <p v-if="shown.kind === 'release'">{{ displayLabel(shown.text) }}</p>
       <template v-else>
@@ -61,6 +75,9 @@ onUnmounted(() => document.removeEventListener("visibilitychange", present));
 <style scoped>
 .special-notice { box-sizing:border-box; width:min(29rem, calc(100vw - 32px)); max-height:80vh; overflow:auto; padding:22px; background:var(--bax-surface); color:var(--bax-fg); border:1px solid var(--bax-border); border-top:3px solid var(--bax-accent); border-radius:var(--bax-radius-sm); box-shadow:0 12px 48px #0005; }
 dialog::backdrop { background:#0007; }
+header { display:flex; align-items:center; justify-content:space-between; }
+.notice-close { display:grid; place-items:center; width:1.5em; height:1.5em; margin:-8px -8px -8px 0; padding:0; border:0; background:transparent; color:var(--bax-muted); font-size:calc(22px * var(--bax-font-scale)); line-height:1; }
+.notice-close:hover { background:var(--bax-surface-2); color:var(--bax-fg); }
 small, code, .hint { color:var(--bax-muted); }
 h2 { margin:8px 0; }
 p, ul { line-height:1.55; overflow-wrap:anywhere; }

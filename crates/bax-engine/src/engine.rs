@@ -60,6 +60,7 @@ pub struct ImportSummary {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct BadgeProfile {
+    pub rank: Option<i64>,
     pub level: Option<i64>,
     pub rating: Option<f64>,
     pub trace_count: Option<u32>,
@@ -286,6 +287,7 @@ impl Engine {
                     (
                         p.id,
                         BadgeProfile {
+                            rank: p.rank,
                             level: p.level,
                             rating: p.rating,
                             trace_count: p.trace_count,
