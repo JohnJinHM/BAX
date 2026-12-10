@@ -43,10 +43,19 @@
       }
       #controls button:hover { background: #2f3b4b; }
       #controls[hidden] { display: none; }
+      #lineup-scenes { position: fixed; inset: 12px auto auto 380px; display: flex; gap: 3px; z-index: 2;
+        padding: 3px; background: #1c211d; border: 1px solid #686c60; border-radius: 3px; font: 12px/1.5 "Segoe UI", sans-serif; }
+      #lineup-scenes[hidden] { display: none; }
+      #lineup-scenes a { color: #d3d5ce; text-decoration: none; padding: 3px 7px; }
+      #lineup-scenes a:is([aria-current], :hover, :focus-visible) { background: #383b32; color: #ffcf47; }
+      @media (max-width: 620px) { #lineup-scenes { inset: auto auto 4px 4px; } html.lineup-preview #app .panel { max-height: calc(100vh - 65px); } }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <nav id="lineup-scenes" aria-label="悬浮窗预览场景" hidden>
+      <a data-scene="waiting">待分队</a><a data-scene="opening">开局</a><a data-scene="later">首波后</a>
+    </nav>
     <div id="controls" hidden aria-label="预览阶段控制">
       <button data-stage="waitingRoom">模拟选图选卡</button>
       <button data-stage="loading">模拟加载</button>
@@ -64,6 +73,16 @@
       import { emit } from "@tauri-apps/api/event";
       import { installMock, previewBattleSequence, previewOverlayStage, previewRosterSequence } from "/src/dev/mock.ts";
       const params = new URLSearchParams(location.search);
+      if (["waiting", "opening", "later"].includes(params.get("lineupScene"))) {
+        document.documentElement.classList.add("lineup-preview");
+        document.querySelector("#lineup-scenes").hidden = false;
+        for (const a of document.querySelectorAll("#lineup-scenes a")) {
+          const q = new URLSearchParams(params);
+          q.set("lineupScene", a.dataset.scene);
+          a.href = "?" + q;
+          if (a.dataset.scene === params.get("lineupScene")) a.setAttribute("aria-current", "page");
+        }
+      }
       installMock({ locked: params.has("locked"), collapsed: params.has("collapsed"), playerPreview: params.has("player") });
       await import("/src/overlay/main.ts");
       const player = Number(params.get("player"));
