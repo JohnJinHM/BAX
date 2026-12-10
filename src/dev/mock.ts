@@ -588,6 +588,16 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         viewedAt.set(hit.id, Date.now());
         return null;
       }
+      case "roster_teammates": {
+        const { owner, changes } = args as { owner: number; changes: Record<number, boolean> };
+        const key = `bax.dev.rosterTeammates.${owner}`;
+        const ids = new Set<number>(JSON.parse(localStorage.getItem(key) ?? "[]"));
+        for (const [id, ally] of Object.entries(changes)) {
+          if (ally) ids.add(Number(id)); else ids.delete(Number(id));
+        }
+        if (Object.keys(changes).length) localStorage.setItem(key, JSON.stringify([...ids]));
+        return [...ids];
+      }
       case "player_detail": {
         const { id } = args as { id: number };
         const detail = fixtureDetail(id);

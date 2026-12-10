@@ -174,6 +174,7 @@ export const commands = {
   searchBatracePlayers: (query: string) => invoke<PlayerSearchResponse>("search_batrace_players", { query }),
   cachedBadgeProfiles: (ids: number[]) => invoke<Record<number, import("./bindings/BadgeProfile").BadgeProfile>>("cached_badge_profiles", { ids }),
   saveBatracePlayer: (hit: PlayerSearchHit) => invoke<void>("save_batrace_player", { hit }),
+  rosterTeammates: (owner: number, changes: Record<number, boolean>) => invoke<number[]>("roster_teammates", { owner, changes }),
   /** 内容为空时删除备注。 */
   setPlayerFavorite: (id: number, favorite: boolean) => invoke<void>("set_player_favorite", { id, favorite }),
   setNote: (id: number, body: string) => invoke<void>("set_note", { id, body }),

@@ -244,6 +244,23 @@ impl Engine {
         .await
     }
 
+    /// 用本机账号隔离用户手动确认的开局队友。
+    pub async fn roster_teammates(
+        &self,
+        owner: PlayerId,
+        changes: BTreeMap<PlayerId, bool>,
+    ) -> Result<std::collections::BTreeSet<PlayerId>, CommandError> {
+        if owner.get() == 0 {
+            return Err(CommandError::Rejected("玩家 ID 无效".into()));
+        }
+        self.read(move |store| {
+            store
+                .roster_teammates(owner, &changes)
+                .map_err(|e| e.to_string())
+        })
+        .await
+    }
+
     pub async fn cached_badge_profiles(
         &self,
         ids: Vec<PlayerId>,

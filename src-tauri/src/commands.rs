@@ -450,6 +450,19 @@ pub async fn search_batrace_players(
 }
 
 #[tauri::command]
+pub async fn roster_teammates(
+    state: State<'_, AppState>,
+    owner: PlayerId,
+    changes: std::collections::BTreeMap<PlayerId, bool>,
+) -> Result<std::collections::BTreeSet<PlayerId>, String> {
+    state
+        .engine
+        .roster_teammates(owner, changes)
+        .await
+        .map_err(rejected("roster_teammates"))
+}
+
+#[tauri::command]
 pub async fn save_batrace_player(
     state: State<'_, AppState>,
     hit: bax_engine::PlayerSearchHit,

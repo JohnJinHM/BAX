@@ -2,11 +2,12 @@ import { computed, ref, watch, type Ref } from "vue";
 import type { MatchView } from "../shared/bindings/MatchView";
 import type { OverlayItem } from "../shared/roster";
 import { autoRosterLineup, copyRosterLineup, countryField, movableRosterRow, moveRosterRow,
-  type LineupRow, type RosterCountry, type RosterLineup, type RosterSide } from "../shared/roster-lineup";
+  type LineupRow, type RosterCountry, type RosterLineup, type RosterMoves, type RosterSide } from "../shared/roster-lineup";
 
 export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Readonly<Ref<string>>,
-  rows: Readonly<Ref<OverlayItem[]>>, adapter: { applied: Readonly<Ref<RosterLineup>>; commit(key: string, lineup: RosterLineup): Promise<void> }) {
+  rows: Readonly<Ref<OverlayItem[]>>, adapter: { applied: Readonly<Ref<RosterLineup>>; commit(key: string, lineup: RosterLineup, moves: RosterMoves): Promise<void> }) {
   const editing = ref(false), busy = ref(false), draft = ref(autoRosterLineup());
+  const moves = ref<RosterMoves>({ names: {}, sides: {} });
   const chosen = ref<string | null>(null), hoverSide = ref<RosterSide | null>(null);
   const selected = computed(() => rows.value.find((i): i is LineupRow =>
     i.kind === "player" && i.key === chosen.value && movableRosterRow(i)));
@@ -15,7 +16,8 @@ export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Rea
     const a = draft.value, b = adapter.applied.value;
     const same = (x: Record<string, RosterSide>, y: Record<string, RosterSide>) =>
       Object.keys(x).length === Object.keys(y).length && Object.keys(x).every(k => Object.hasOwn(y, k) && x[k] === y[k]);
-    return a.allyCountry !== b.allyCountry || a.enemyCountry !== b.enemyCountry || !same(a.sides, b.sides) || !same(a.names, b.names);
+    return !!(Object.keys(moves.value.sides).length || Object.keys(moves.value.names).length)
+      || a.allyCountry !== b.allyCountry || a.enemyCountry !== b.enemyCountry || !same(a.sides, b.sides) || !same(a.names, b.names);
   });
   let generation = 0;
   let drag: { row: string; pointer: number; x: number; y: number; moving: boolean } | null = null;
@@ -27,10 +29,12 @@ export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Rea
   watch(key, close, { flush: "sync" });
   function begin() {
     if (!key.value) return;
+    moves.value = { names: {}, sides: {} };
     draft.value = copyRosterLineup(adapter.applied.value); chosen.value = null; editing.value = true;
   }
   function reset() {
     if (busy.value) return;
+    moves.value = { names: {}, sides: {} };
     draft.value = autoRosterLineup(); chosen.value = null; clearDrag();
   }
   function country(side: RosterSide | null, value: RosterCountry) {
@@ -38,14 +42,17 @@ export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Rea
   }
   function move(side: RosterSide | null) {
     if (!match.value || !selected.value || !side || !editing.value || busy.value) return;
-    draft.value = moveRosterRow(match.value, draft.value, selected.value, side); chosen.value = null;
+    const row = selected.value;
+    if (row.player) moves.value.sides[row.player.id] = side;
+    else moves.value.names = { ...moves.value.names, [row.name]: side };
+    draft.value = moveRosterRow(match.value, draft.value, row, side); chosen.value = null;
   }
   async function submit() {
     if (!editing.value || busy.value || !key.value) return;
     const gen = generation;
     busy.value = true;
     try {
-      await adapter.commit(key.value, copyRosterLineup(draft.value));
+      await adapter.commit(key.value, copyRosterLineup(draft.value), { names: { ...moves.value.names }, sides: { ...moves.value.sides } });
       if (gen === generation) close();
     } catch (err) { if (gen === generation) throw err; }
     finally { if (gen === generation) busy.value = false; }

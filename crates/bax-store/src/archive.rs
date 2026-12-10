@@ -3,6 +3,7 @@
 use bax_core::{MatchId, Phase, PlayerId, Team, Timestamp};
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Result;
 use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db};
@@ -197,6 +198,40 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// 每个本机游戏账号单独记忆；只更改用户明确拖动过的 ID。空变更用于读取。
+    pub fn roster_teammates(
+        &self,
+        owner: PlayerId,
+        changes: &BTreeMap<PlayerId, bool>,
+    ) -> Result<BTreeSet<PlayerId>> {
+        let prefix = format!("roster.teammates.{}.", owner.get());
+        let tx = self.conn.unchecked_transaction()?;
+        for (&id, &ally) in changes {
+            if id == owner || id.get() == 0 {
+                continue;
+            }
+            let key = format!("{prefix}{}", id_to_db(id.get()));
+            if ally {
+                tx.execute(
+                    "INSERT OR IGNORE INTO settings(key,value) VALUES (?1,'true')",
+                    [key],
+                )?;
+            } else {
+                tx.execute("DELETE FROM settings WHERE key=?1", [key])?;
+            }
+        }
+        let ids = tx
+            .prepare_cached(
+                "SELECT CAST(substr(key, length(?1)+1) AS INTEGER) FROM settings WHERE key GLOB ?2",
+            )?
+            .query_map(params![prefix, format!("{prefix}*")], |r| {
+                Ok(PlayerId(id_from_db(r.get(0)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        tx.commit()?;
+        Ok(ids)
     }
 
     /// 按名字或 ID 查找玩家。查询为空时列出最近见过的玩家。
@@ -517,6 +552,26 @@ mod tests {
             store.note(PlayerId(101)).expect("读取").map(|n| n.body),
             Some("备注".into())
         );
+    }
+
+    #[test]
+    fn teammate_memory_is_per_local_account_and_updates_only_explicit_moves() {
+        let store = Store::open_in_memory().expect("读取或保存测试玩家");
+        let get = |me, moves: &[(u64, bool)]| {
+            store
+                .roster_teammates(
+                    PlayerId(me),
+                    &moves.iter().map(|&(id, v)| (PlayerId(id), v)).collect(),
+                )
+                .expect("读取或保存测试玩家")
+        };
+        assert_eq!(
+            get(12, &[(41, true), (42, true), (12, true)]),
+            [PlayerId(41), PlayerId(42)].into()
+        );
+        assert!(get(13, &[]).is_empty());
+        assert_eq!(get(12, &[(41, false)]), [PlayerId(42)].into());
+        assert_eq!(get(12, &[]), [PlayerId(42)].into());
     }
 
     #[test]

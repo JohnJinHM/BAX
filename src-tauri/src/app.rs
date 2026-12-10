@@ -137,6 +137,7 @@ pub fn run() {
             commands::search_batrace_players,
             commands::cached_badge_profiles,
             commands::save_batrace_player,
+            commands::roster_teammates,
             commands::set_player_favorite,
             commands::set_note,
             commands::refresh_player,
