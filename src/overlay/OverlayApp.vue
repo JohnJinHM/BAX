@@ -309,7 +309,7 @@ const airBox = ref<HTMLElement | null>(null);
 const forecastEligible = computed(() => current.value?.mode === "ranked" || current.value?.mode === "unknown");
 const airShown = computed(() => {
   const m = current.value;
-  return !!air.value && !!m && !replay.value && !snapshot.value?.log.selectedFile && (forecastEligible.value || captureEnabled.value) && m.connection === "connected" && (m.phase === "deployment" || m.phase === "inBattle");
+  return !!air.value && !!m && !replay.value && !snapshot.value?.log.selectedFile && (forecastEligible.value || captureEnabled.value) && m.connection === "connected" && (m.phase === "deployment" || m.phase === "inBattle" || (forecastEligible.value && m.players.length > 0 && (m.phase === "waitingRoom" || m.phase === "loading")));
 });
 watch(airShown, async () => { await nextTick(); reportHotspot(); });
 

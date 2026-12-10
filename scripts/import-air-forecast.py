@@ -9,8 +9,13 @@ read = lambda name: json.loads((root / name).read_bytes())
 table = lambda name: read("tables/" + name + ".json")
 assert read("manifest.json")["game_version"] == "1.3.0"
 dest = Path(__file__).resolve().parents[1] / "src-tauri/src/air/forecast-catalog.json"
-planes = {p["Id"]: p for p in table("Units") if p["CategoryType"] == 6}
+units = table("Units")
+# Country evidence includes ground-only player-games in the probability denominator.
+country_ids = {u["Id"]: u["CountryId"] for u in units if u["CountryId"] in (1, 2)}
+dest.with_name("unit-countries.json").write_text(json.dumps(country_ids, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf8")
+planes = {p["Id"]: p for p in units if p["CategoryType"] == 6}
 ammo = {r["Id"]: r for r in table("Ammunitions")}
+weapon_names = {r["Id"]: r["HUDName"] or r["Name"] for r in table("Weapons")}
 turrets = {r["Id"]: r for r in table("Turrets")}
 mods = {r["Id"]: r["UnitId"] for r in table("Modifications")}
 slots, weapons, rounds, defaults = (defaultdict(list) for _ in range(4))
@@ -41,6 +46,7 @@ for uid, p in sorted(planes.items()):
     for tid in sorted(set(fixed) | selected):
         flags, nuke, labels = 0, 0, defaultdict(int)
         for wid in set(weapons[tid]):
+            gun = False
             for aid, qty in rounds[uid, wid]:
                 a = ammo[aid]
                 n = a["Name"]
@@ -57,7 +63,12 @@ for uid, p in sorted(planes.items()):
                     labels[8, a["HUDName"] or n] += qty
                 elif n.startswith("Missile A2A "):
                     flags |= 16
-        if flags or nuke:
+                    labels[16, a["HUDName"] or n] += qty
+                elif n.startswith(("Round ", "Shell ", "Bullet ")):
+                    gun = True
+            if gun:
+                labels[32, weapon_names[wid].strip()] += 1
+        if labels or flags or nuke:
             mounts[tid] = [flags, nuke, [[f, name, amount] for (f, name), amount in sorted(labels.items())]]
     result[uid] = {"name": p["HUDName"] or p["Name"], "image": p["ThumbnailFileName"], "fixed": fixed, "slots": groups, "mounts": mounts}
 dest.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")

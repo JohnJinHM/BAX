@@ -2,6 +2,7 @@
 
 pub mod deck;
 pub mod forecast;
+pub mod lineup;
 pub mod model;
 pub mod screen;
 pub mod tracker;
@@ -17,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::battle::model::Reading;
 use forecast::Forecast;
+use lineup::Lineup;
 use tracker::Tracker;
 
 pub const AIR_EVENT: &str = "bax://air";
@@ -35,6 +37,7 @@ pub struct AirStatus {
 #[derive(Debug, Default)]
 struct Inner {
     tracker: Tracker,
+    requested: Option<(String, Lineup, u32)>,
     enemy: Forecast,
     deck: Option<String>,
     names: screen::NameBook,
@@ -196,6 +199,7 @@ struct MatchContext {
     match_id: MatchId,
     deck: Option<String>,
     enemies: Vec<PlayerId>,
+    eligible: Vec<PlayerId>,
     before: i64,
 }
 fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
@@ -208,10 +212,12 @@ fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
         return None;
     }
     let mut enemies = Vec::new();
-    if matches!(
+    let forecast_eligible = matches!(
         current.mode,
         bax_engine::MatchMode::Ranked | bax_engine::MatchMode::Unknown
-    ) && current.roster_known
+    );
+    if forecast_eligible
+        && current.roster_known
         && let Some(self_team @ (Team::Alpha | Team::Bravo)) = current.self_team
     {
         for p in &current.players {
@@ -233,6 +239,12 @@ fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
         match_id: current.match_id,
         deck: current.deck.clone(),
         enemies,
+        eligible: current
+            .players
+            .iter()
+            .filter(|p| forecast_eligible && !p.is_self && p.team != Some(Team::Spectators))
+            .map(|p| p.id)
+            .collect(),
         before: current
             .clock
             .map_or(current.discovered_at, |c| c.start_at)
@@ -362,24 +374,44 @@ pub fn start(app: AppHandle) {
                     }
                 }
                 if let (Some(ctx), Some(st)) = (&current, store.as_ref()) {
+                    let (lineup, revision) = state
+                        .with(|i| {
+                            i.requested
+                                .as_ref()
+                                .filter(|v| v.0 == ctx.key)
+                                .map(|v| (v.1.clone(), v.2))
+                                .unwrap_or_default()
+                        })
+                        .unwrap_or_default();
+                    let enemies = lineup.opponents(&ctx.eligible, &ctx.enemies);
                     let sig = (
                         ctx.key.clone(),
-                        ctx.enemies.clone(),
+                        enemies.clone(),
+                        revision,
                         ctx.before,
                         snapshot.archive.report_seq,
                         snapshot.archive.reset_seq,
                     );
                     if intel_seen.as_ref() != Some(&sig) {
-                        let res = if ctx.enemies.is_empty() {
+                        let res = if enemies.is_empty() {
                             Ok(Forecast {
                                 match_key: ctx.key.clone(),
                                 ..Default::default()
                             })
                         } else {
-                            history.forecast(st, &ctx.key, ctx.match_id, ctx.before, &ctx.enemies)
+                            history.forecast(
+                                st,
+                                &ctx.key,
+                                ctx.match_id,
+                                ctx.before,
+                                &enemies,
+                                lineup.enemy_country,
+                            )
                         };
                         match res {
-                            Ok(forecast) => {
+                            Ok(mut forecast) => {
+                                forecast.lineup = lineup;
+                                forecast.revision = revision;
                                 state.with(|inner| inner.enemy = forecast);
                                 intel_seen = Some(sig);
                                 dirty = true;

@@ -8,9 +8,14 @@
       "percent": 75,
       "games": 18,
       "players": 4,
-      "weapons": [],
+      "weapons": [
+        "2× AIM-9",
+        "6× AMRAAM",
+        "1× M61 20mm"
+      ],
       "kitGames": 18,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 345
     },
     {
       "unitId": 291,
@@ -21,10 +26,14 @@
       "games": 15,
       "players": 3,
       "weapons": [
-        "4× AIM-174"
+        "4× AIM-174",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 15,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 330
     },
     {
       "unitId": 169,
@@ -35,10 +44,14 @@
       "games": 6,
       "players": 3,
       "weapons": [
-        "4× R-37"
+        "4× R-37",
+        "4× R-73",
+        "2× R-77-1",
+        "1× GSh-30-1"
       ],
       "kitGames": 6,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 390
     },
     {
       "unitId": 315,
@@ -49,10 +62,13 @@
       "games": 4,
       "players": 2,
       "weapons": [
-        "6× R-37"
+        "6× R-37",
+        "2× R-73",
+        "1× GSh-6-23M"
       ],
       "kitGames": 4,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 405
     },
     {
       "unitId": 287,
@@ -63,10 +79,14 @@
       "games": 3,
       "players": 1,
       "weapons": [
-        "6× Mk84 2000lb"
+        "6× Mk84 2000lb",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 2,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 385
     },
     {
       "unitId": 316,
@@ -78,7 +98,8 @@
       "players": 1,
       "weapons": [],
       "kitGames": 2,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 70
     },
     {
       "unitId": 288,
@@ -88,9 +109,13 @@
       "percent": 10,
       "games": 1,
       "players": 1,
-      "weapons": [],
+      "weapons": [
+        "2× AIM-9",
+        "4× AMRAAM"
+      ],
       "kitGames": 1,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 175
     }
   ],
   "later": [
@@ -106,7 +131,8 @@
         "4× AGM-88 HARM"
       ],
       "kitGames": 4,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 260
     },
     {
       "unitId": 168,
@@ -118,10 +144,14 @@
       "players": 3,
       "weapons": [
         "2× Kh-31P",
-        "6× ODAB-500"
+        "6× ODAB-500",
+        "2× R-73",
+        "2× R-77-1",
+        "1× GSh-30-1"
       ],
       "kitGames": 3,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 435
     },
     {
       "unitId": 286,
@@ -132,10 +162,14 @@
       "games": 4,
       "players": 2,
       "weapons": [
-        "4× AGM-88 HARM"
+        "4× AGM-88 HARM",
+        "1× AIM-9",
+        "3× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 4,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 330
     },
     {
       "unitId": 289,
@@ -147,10 +181,14 @@
       "players": 1,
       "weapons": [
         "2× AGM-88 HARM",
-        "5× JSOW 1000lb"
+        "5× JSOW 1000lb",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 4,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 520
     },
     {
       "unitId": 44,
@@ -162,10 +200,13 @@
       "players": 1,
       "weapons": [
         "2× Kh-58UShK",
-        "2× KAB-500 500kg"
+        "2× KAB-500 500kg",
+        "2× R-73",
+        "1× GSh-30-1"
       ],
       "kitGames": 3,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 395
     },
     {
       "unitId": 294,
@@ -176,10 +217,13 @@
       "games": 13,
       "players": 2,
       "weapons": [
-        "2× GBU-56 2000lb"
+        "2× GBU-56 2000lb",
+        "2× AMRAAM",
+        "1× GAU-22"
       ],
       "kitGames": 13,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 390
     },
     {
       "unitId": 287,
@@ -190,10 +234,14 @@
       "games": 12,
       "players": 3,
       "weapons": [
-        "4× GBU-56 2000lb"
+        "4× GBU-56 2000lb",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 8,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 385
     },
     {
       "unitId": 291,
@@ -204,10 +252,14 @@
       "games": 9,
       "players": 3,
       "weapons": [
-        "4× AIM-174"
+        "4× AIM-174",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 9,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 330
     },
     {
       "unitId": 284,
@@ -218,10 +270,14 @@
       "games": 6,
       "players": 4,
       "weapons": [
-        "4× JSOW 1000lb"
+        "4× JSOW 1000lb",
+        "1× AIM-9",
+        "3× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 4,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 360
     },
     {
       "unitId": 285,
@@ -233,10 +289,13 @@
       "players": 3,
       "weapons": [
         "6× Mk82 500lb",
-        "2× Mk84 2000lb"
+        "2× Mk84 2000lb",
+        "2× AMRAAM",
+        "1× M61 20mm"
       ],
       "kitGames": 4,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 285
     },
     {
       "unitId": 315,
@@ -247,7 +306,9 @@
       "games": 5,
       "players": 2,
       "weapons": [
-        "4× KAB-1500 1500kg"
+        "4× KAB-1500 1500kg",
+        "4× R-73",
+        "1× GSh-6-23M"
       ],
       "kitGames": 3,
       "otherLongRange": [
@@ -255,7 +316,8 @@
           2,
           30
         ]
-      ]
+      ],
+      "cost": 510
     },
     {
       "unitId": 169,
@@ -266,10 +328,14 @@
       "games": 3,
       "players": 2,
       "weapons": [
-        "4× R-37"
+        "4× R-37",
+        "4× R-73",
+        "2× R-77-1",
+        "1× GSh-30-1"
       ],
       "kitGames": 3,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 390
     },
     {
       "unitId": 295,
@@ -280,10 +346,12 @@
       "games": 4,
       "players": 2,
       "weapons": [
-        "2× GBU-55 1000lb"
+        "2× GBU-55 1000lb",
+        "2× AMRAAM"
       ],
       "kitGames": 2,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 340
     },
     {
       "unitId": 318,
@@ -294,10 +362,12 @@
       "games": 1,
       "players": 1,
       "weapons": [
-        "1× Kh-47M2 Kinzhal"
+        "1× Kh-47M2 Kinzhal",
+        "1× GSh-6-23M"
       ],
       "kitGames": 1,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 400
     },
     {
       "unitId": 298,
@@ -311,7 +381,8 @@
         "2× JASSM"
       ],
       "kitGames": 1,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 270
     },
     {
       "unitId": 297,
@@ -321,9 +392,14 @@
       "percent": 55,
       "games": 11,
       "players": 3,
-      "weapons": [],
+      "weapons": [
+        "2× AIM-9",
+        "6× AMRAAM",
+        "1× M61 20mm"
+      ],
       "kitGames": 11,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 345
     },
     {
       "unitId": 283,
@@ -333,9 +409,14 @@
       "percent": 15,
       "games": 2,
       "players": 1,
-      "weapons": [],
+      "weapons": [
+        "2× AIM-9",
+        "6× AMRAAM",
+        "1× M61 20mm"
+      ],
       "kitGames": 2,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 270
     },
     {
       "unitId": 316,
@@ -347,7 +428,8 @@
       "players": 1,
       "weapons": [],
       "kitGames": 1,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 70
     },
     {
       "unitId": 465,
@@ -357,9 +439,14 @@
       "percent": 10,
       "games": 1,
       "players": 1,
-      "weapons": [],
+      "weapons": [
+        "4× R-27ER",
+        "4× R-73",
+        "1× GSh-30-1"
+      ],
       "kitGames": 1,
-      "otherLongRange": []
+      "otherLongRange": [],
+      "cost": 280
     }
   ],
   "openingCount": [

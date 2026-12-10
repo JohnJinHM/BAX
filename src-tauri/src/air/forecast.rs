@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use super::lineup::{Country, Lineup};
 use bax_core::{MatchId, PlayerId};
 use serde::{Deserialize, Serialize};
 
@@ -38,10 +39,11 @@ fn planes() -> &'static BTreeMap<i64, Plane> {
     })
 }
 type Mount = (u8, u32, Vec<(u8, String, u32)>);
-type Kit = Vec<String>;
+// Price and weapons refer to the same observed configuration.
+type Kit = (Vec<String>, Option<i64>);
 type Key = (i64, u8);
 impl Plane {
-    fn loadout(&self, options: &[i64]) -> (u8, u32, Kit) {
+    fn loadout(&self, options: &[i64]) -> (u8, u32, Vec<String>) {
         let mut mounts = self.fixed.clone();
         for s in &self.slots {
             if let Some(ids) = options
@@ -58,12 +60,12 @@ impl Plane {
             bombs += n;
             for (role, name, amount) in names {
                 // Put the primary mission's weapons first; preserve every selected hardpoint.
-                let order = if *role == ARM {
-                    0
-                } else if *role == GROUND {
-                    1
-                } else {
-                    2
+                let order = match *role {
+                    ARM => 0,
+                    R37 | AIM174 => 1,
+                    GROUND => 2,
+                    AA => 3,
+                    _ => 4, // guns
                 };
                 *labels.entry((order, name.as_str())).or_insert(0u32) += amount;
             }
@@ -108,6 +110,7 @@ pub struct Candidate {
     pub games: u32,
     pub players: u32,
     pub weapons: Vec<String>,
+    pub cost: Option<i64>,
     pub kit_games: u32,
     /// Other observed long-range configurations, with their own phase probabilities.
     pub other_long_range: Vec<(u8, u8)>,
@@ -116,6 +119,8 @@ pub struct Candidate {
 #[serde(rename_all = "camelCase")]
 pub struct Forecast {
     pub match_key: String,
+    pub lineup: Lineup,
+    pub revision: u32,
     pub opening: Vec<Candidate>,
     pub later: Vec<Candidate>,
     pub opening_count: Option<[u32; 2]>,
@@ -128,6 +133,7 @@ pub struct Forecast {
 
 #[derive(Debug, Default)]
 struct PlayerGame {
+    country: Option<Country>,
     seen: [BTreeMap<Key, BTreeSet<Kit>>; 2],
     opening: u32,
     nukes: u32,
@@ -160,10 +166,25 @@ struct Player {
 #[serde(rename_all = "PascalCase")]
 struct Unit {
     id: Option<i64>,
+    cost: Option<serde_json::Value>,
     spawn_time: Option<i64>,
     #[serde(default)]
     option_ids: Vec<i64>,
 }
+fn observed_country(ids: impl IntoIterator<Item = i64>) -> Option<Country> {
+    static UNITS: OnceLock<BTreeMap<i64, u8>> = OnceLock::new();
+    let catalog = UNITS.get_or_init(|| {
+        serde_json::from_str(include_str!("unit-countries.json")).expect("unit countries")
+    });
+    let mut countries = ids.into_iter().filter_map(|id| match catalog.get(&id) {
+        Some(1) => Some(Country::Ru),
+        Some(2) => Some(Country::Us),
+        _ => None,
+    });
+    let first = countries.next()?;
+    countries.all(|c| c == first).then_some(first)
+}
+
 fn parse(raw: &str) -> Option<Game> {
     let i = serde_json::from_str::<Envelope>(raw).ok()?.info;
     if i.start_time <= 0
@@ -182,7 +203,15 @@ fn parse(raw: &str) -> Option<Game> {
         {
             return None;
         }
-        let mut game = PlayerGame::default();
+        let mut game = PlayerGame {
+            country: observed_country(
+                p.unit_data
+                    .values()
+                    .filter(|u| u.spawn_time.is_some_and(|t| t > 0))
+                    .filter_map(|u| u.id),
+            ),
+            ..Default::default()
+        };
         for u in p.unit_data.values() {
             let Some((uid, plane)) = u.id.and_then(|uid| Some((uid, planes().get(&uid)?))) else {
                 continue;
@@ -195,10 +224,11 @@ fn parse(raw: &str) -> Option<Game> {
             let (flags, n, labels) = plane.loadout(&u.option_ids);
             game.nukes += n;
             if n == 0 {
-                game.seen[late]
-                    .entry((uid, flags))
-                    .or_default()
-                    .insert(labels);
+                game.seen[late].entry((uid, flags)).or_default().insert((
+                    labels,
+                    bax_core::loadout::recorded_cost(u.cost.as_ref())
+                        .or_else(|| super::model::loadout(uid, &u.option_ids).map(|kit| kit.cost)),
+                ));
             }
         }
         players.insert(id, game);
@@ -251,7 +281,7 @@ fn candidates(hist: &[Vec<&PlayerGame>], pool: &[&PlayerGame], phase: usize) -> 
         }
         let pl = &planes()[&key.0];
         // Count at most once per kit per player-game, and display one co-observed kit.
-        let (weapons, kit_games) = kits
+        let ((weapons, cost), kit_games) = kits
             .into_iter()
             .max_by(|(a, n), (b, m)| n.cmp(m).then_with(|| b.cmp(a)))
             .map(|(k, n)| (k.clone(), n))
@@ -265,6 +295,7 @@ fn candidates(hist: &[Vec<&PlayerGame>], pool: &[&PlayerGame], phase: usize) -> 
             games,
             players,
             weapons,
+            cost,
             kit_games,
             other_long_range: Vec::new(),
         };
@@ -342,11 +373,24 @@ impl History {
         mid: MatchId,
         before: i64,
         enemies: &[PlayerId],
+        country: Option<Country>,
     ) -> bax_store::Result<Forecast> {
         let pool_keys = store.air_history_keys(None, SINCE, before, mid, BACKGROUND)?;
         let personal = enemies
             .iter()
-            .map(|&p| store.air_history_keys(Some(p), SINCE, before, mid, (DEPTH + 5) as u32))
+            .map(|&p| {
+                store.air_history_keys(
+                    Some(p),
+                    SINCE,
+                    before,
+                    mid,
+                    if country.is_some() {
+                        (DEPTH * 4) as u32
+                    } else {
+                        (DEPTH + 5) as u32
+                    },
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let needed: BTreeMap<_, _> = pool_keys
             .iter()
@@ -373,6 +417,7 @@ impl History {
             .map(|(p, ids)| {
                 ids.iter()
                     .filter_map(|(id, _)| game(*id)?.players.get(&p.get()))
+                    .filter(|g| country.is_none() || g.country == country)
                     .take(DEPTH)
                     .collect()
             })
@@ -381,9 +426,12 @@ impl History {
         let pool = games
             .iter()
             .flat_map(|g| g.players.values())
+            .filter(|p| country.is_none() || p.country == country)
             .collect::<Vec<_>>();
         Ok(Forecast {
             match_key: key.into(),
+            lineup: Lineup::default(),
+            revision: 0,
             opening: candidates(&hist, &pool, 0),
             later: candidates(&hist, &pool, 1),
             opening_count: range(&hist, &pool, |p| p.opening),
@@ -400,6 +448,73 @@ impl History {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn country_evidence_uses_ground_only_games_and_rejects_mixed_evidence() {
+        assert_eq!(observed_country([297, 286]), Some(Country::Us));
+        assert_eq!(observed_country([1]), Some(Country::Ru));
+        assert_eq!(observed_country([1, 297]), None);
+        assert_eq!(observed_country([999999]), None);
+    }
+
+    #[test]
+    fn country_refresh_recomputes_history_ranges_and_restores_automatic() {
+        use bax_core::Timestamp;
+        let mut db = bax_store::Store::open_in_memory().unwrap();
+        for (idx, unit) in [297, 315, 1].into_iter().enumerate() {
+            let at = Timestamp(SINCE + (idx as i64 + 1) * 1_000_000);
+            let start = at.as_millis() / 1000;
+            let players: BTreeMap<_, _> = (1..=10)
+                .map(|p| {
+                    (
+                        p.to_string(),
+                        json!({
+                            "TeamId":(p-1)/5,"UnitData":{"a":{"Id":unit,"SpawnTime":start+10}}
+                        }),
+                    )
+                })
+                .collect();
+            db.save_report(
+                MatchId(idx as u64 + 1),
+                &json!({"matchInfo":{
+                "StartTime":start,"EndTime":start+300,"Data":players}})
+                .to_string(),
+                bax_store::ReportMeta {
+                    start_time: Some(at),
+                    ..Default::default()
+                },
+                at.plus_millis(400_000),
+            )
+            .unwrap();
+        }
+        let mut h = History::default();
+        let mut run = |country| {
+            h.forecast(
+                &db,
+                "live",
+                MatchId(20),
+                SINCE + 5_000_000,
+                &[PlayerId(1)],
+                country,
+            )
+            .unwrap()
+        };
+        let baseline = run(None);
+        assert_eq!((baseline.player_games, baseline.opening.len()), (3, 2));
+        let ru = run(Some(Country::Ru));
+        assert_eq!(ru.player_games, 2); // includes the ground-only game
+        assert_eq!(
+            ru.opening.iter().map(|r| r.unit_id).collect::<Vec<_>>(),
+            [315]
+        );
+        assert_eq!(ru.opening_count, Some([0, 1]));
+        let us = run(Some(Country::Us));
+        assert_eq!(
+            (us.player_games, us.opening[0].unit_id, us.opening_count),
+            (1, 297, Some([1, 1]))
+        );
+        assert_eq!(run(None), baseline);
+    }
 
     #[test]
     fn selected_loadouts_drive_marks_and_round_counts() {
@@ -428,12 +543,36 @@ mod tests {
         assert!(four.contains(&"4× AGM-88 HARM".to_owned()));
         let key = (286, role);
         let mut a = PlayerGame::default();
-        a.seen[1].insert(key, BTreeSet::from([two.clone(), four]));
+        a.seen[1].insert(
+            key,
+            BTreeSet::from([(two.clone(), Some(405)), (four, Some(420))]),
+        );
         let mut b = PlayerGame::default();
-        b.seen[1].insert(key, BTreeSet::from([two.clone()]));
+        b.seen[1].insert(key, BTreeSet::from([(two.clone(), Some(405))]));
         let rows = candidates(&[vec![&a, &b]], &[&a, &b], 1);
         assert_eq!(rows[0].kit_games, 2);
         assert_eq!(rows[0].weapons, two);
+        assert_eq!(rows[0].cost, Some(405));
+    }
+
+    #[test]
+    fn forecast_shows_observed_cost_missiles_and_gun_in_priority_order() {
+        let data: BTreeMap<_, _> = (0..10).map(|p| (p.to_string(), json!({
+            "TeamId": p/5, "UnitData": {"a":{"Id":286,"SpawnTime":123,"Cost":"415","OptionIds":[879]}}
+        }))).collect();
+        let game =
+            parse(&json!({"matchInfo":{"StartTime":100,"EndTime":1200,"Data":data}}).to_string())
+                .unwrap();
+        let p = &game.players[&0];
+        let row = candidates(&[vec![p]], &[p], 0).remove(0);
+        assert_eq!(serde_json::to_value(&row).unwrap()["cost"], 415);
+        assert_eq!(row.weapons.first().unwrap(), "2× AGM-88 HARM");
+        assert!(
+            row.weapons
+                .iter()
+                .any(|w| w.contains("AIM-9") || w.contains("AMRAAM"))
+        );
+        assert_eq!(row.weapons.last().unwrap(), "1× M61 20mm");
     }
 
     #[test]
@@ -532,7 +671,7 @@ mod tests {
             {
                 continue;
             }
-            let f = history.forecast(&db, "example", m.id, before, &enemies)?;
+            let f = history.forecast(&db, "example", m.id, before, &enemies, None)?;
             let (Some(count), Some(nukes)) = (f.opening_count, f.nukes) else {
                 continue;
             };

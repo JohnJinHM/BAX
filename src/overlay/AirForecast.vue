@@ -2,12 +2,20 @@
 import { computed, ref, watch } from "vue";
 import { tr } from "../i18n/vue";
 import type { AirCandidate, EnemyAirStatus } from "../shared/air";
+import AirLineupEditor from "./AirLineupEditor.vue";
 import HoverTip from "../shared/HoverTip.vue";
 import { shortPlane } from "../shared/air-timers";
 import loadoutIndex from "./forecast-loadouts.json";
 
-const props = defineProps<{ forecast: EnemyAirStatus | null; post: boolean }>();
+const props = defineProps<{ forecast: EnemyAirStatus | null; post: boolean; matchKey?: string }>();
 const review = ref(false), more = ref(false), pinned = ref<number | "nuke" | null>(null);
+const editing = ref(false);
+const manual = computed(() => {
+  const l = props.forecast?.lineup;
+  if (!l) return null;
+  if (l.enemyCountry) return l.enemyCountry === "us" ? tr("敌方美军") : tr("敌方俄军");
+  return l.allyCountry || Object.keys(l.sides).length ? tr("手动分队") : null;
+});
 const opening = computed(() => !props.post || review.value);
 const rows = computed(() => (opening.value ? props.forecast?.opening : props.forecast?.later) ?? []);
 const visible = computed(() => more.value ? rows.value : rows.value.slice(0, 8));
@@ -18,19 +26,11 @@ function range(v: [number, number]) { return v[0] === v[1] ? String(v[0]) : v.jo
 function longRange(flags: number) {
   return [flags & 2 && "R-37", flags & 4 && "AIM-174"].filter(Boolean).join(" / ");
 }
-function alternate(r: AirCandidate) {
-  return longRange(r.otherLongRange.reduce((flags, [f]) => flags | f, 0) & ~r.role);
-}
 const catalog: Readonly<Record<string, readonly number[] | undefined>> = loadoutIndex;
-const kits = computed(() => new Map(visible.value.map(r => {
-  const items = r.weapons.map(label => {
-    const [slot, flag] = catalog[label.replace(/^\d+×\s*/, "")] ?? [-1, 0];
-    return { label, slot, arm: flag === 1, order: flag === 1 ? 0 : flag & 6 ? 1 : 2 };
-  });
-  // Keep a co-observed long-range missile visible alongside the primary ARM.
-  items.sort((a, b) => a.order - b.order);
-  return [r.unitId, items.slice(0, 2)] as const;
-})));
+const kits = computed(() => new Map(visible.value.map(r => [r.unitId, r.weapons.map(label => {
+  const [slot, flag] = catalog[label.replace(/^\d+×\s*/, "")] ?? [-1, 0];
+  return { label, slot, arm: flag === 1, order: flag & 6 ? 2 : flag || Infinity };
+}).sort((a, b) => a.order - b.order).slice(0, 2)])));
 const evidence = computed(() => props.forecast && tr("历史覆盖 {0}/{1} 名对手，合计 {2} 个玩家场次。", props.forecast.covered, props.forecast.opponents, props.forecast.playerGames));
 function detail(r: AirCandidate) {
   return [r.name,
@@ -45,7 +45,7 @@ const tips = computed(() => pinned.value === null ? [
   { key: "nuke", title: tr("核弹预估"), detail: nukeDetail.value },
 ] : []);
 const pending = computed(() => !props.forecast ? tr("正在读取历史战报…") : !props.forecast.opponents ? tr("等待敌方名单…")
-  : !props.forecast.covered ? tr("暂无这些对手的历史战报") : tr("该阶段暂无达到展示概率的机型"));
+  : !props.forecast.covered ? (props.forecast.lineup?.enemyCountry ? tr("暂无该阵营的对手历史样本") : tr("暂无这些对手的历史战报")) : tr("该阶段暂无达到展示概率的机型"));
 </script>
 
 <template>
@@ -53,21 +53,23 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
     <div class="head">
       <strong>{{ opening ? tr("首波空军") : tr("后续战机") }}</strong>
       <button v-if="post" type="button" class="sub air-action" @click="review = !review">{{ review ? tr("返回后续") : tr("回看首波") }}</button>
+      <button v-if="matchKey" type="button" class="air-action sub" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("收起分队") : manual || tr("调整分队") }}</button>
       <b class="summary num">{{ opening ? (forecast?.openingCount ? tr("约 {0} 架", range(forecast.openingCount)) : "—") : tr("{0} 型候选", rows.length) }}</b>
     </div>
+    <AirLineupEditor v-if="editing && matchKey" :key="matchKey" :match-key="matchKey" :forecast="forecast" @done="editing=false" />
     <HoverTip :items="tips" :key="String(opening)"><template #default="{ trigger }">
     <template v-if="rows.length">
       <div class="columns"><span>{{ tr("候选机型") }}</span><span>{{ tr("挂载") }}</span><span>{{ tr("出现概率") }}</span></div>
       <template v-for="r in visible" :key="r.unitId">
         <button type="button" class="plane air-action" v-bind="trigger(String(r.unitId))" :aria-expanded="pinned === r.unitId" @click="toggle(r.unitId)">
-          <span class="ident"><img alt="" :src="'/unit-icons/' + r.image + '.webp'"><span class="aircraft-name"><b>{{ shortPlane(r.name) }}</b><small v-if="alternate(r)" class="alt">↳ {{ alternate(r) }}</small></span></span>
+          <span class="ident"><img alt="" :src="'/unit-icons/' + r.image + '.webp'"><span class="aircraft-name"><b>{{ shortPlane(r.name) }}</b><small v-if="r.cost != null" class="cost num">{{ tr("{0} 分", r.cost) }}</small></span></span>
           <span class="loadout">
             <span v-for="(w, i) in kits.get(r.unitId)" :key="w.label" class="weapon" :class="{ arm: w.arm }">
-              <i aria-hidden="true" :class="{ silhouette: w.slot >= 0 }" :style="{ maskPosition: '0 ' + (-12 * w.slot) + 'px' }"/>
+              <i v-if="w.slot >= 0" aria-hidden="true" class="silhouette" :style="{ maskPosition: '0 ' + (-12 * w.slot) + 'px' }"/>
               <span class="weapon-name">{{ w.label }}</span>
               <small v-if="i === 1 && r.weapons.length > 2" class="extra">+{{ r.weapons.length - 2 }}</small>
             </span>
-            <span v-if="!r.weapons.length" class="unspecified">{{ r.role & 16 ? tr("空空") : "—" }}</span>
+            <span v-if="!r.weapons.length" class="unspecified">—</span>
           </span>
           <strong class="prob num"><small v-if="r.games === 1">†</small>≈{{ r.percent }}%</strong>
         </button>
@@ -109,7 +111,7 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
 .ident { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .aircraft-name { min-width: 0; display: grid; }
 .ident img { width: 32px; height: 20px; object-fit: contain; flex: none; }
-.nuke strong { font-size: 11px; }.alt { color: var(--bax-soft); font-size: 9px; }
+.nuke strong { font-size: 11px; }.cost { color: var(--bax-soft); font-size: 10px; }
 .forecast .sub,.forecast .more,.prob small,.nuke small,.empty { color: var(--bax-muted); font-size: 10px; }
 .forecast .sub { background: var(--bax-surface-2); border-radius: var(--bax-radius-xs); padding: 2px 4px; }
 .forecast .more { display: block; margin-left: auto; padding: 3px; }

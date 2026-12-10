@@ -156,6 +156,7 @@ pub fn run() {
             commands::reveal_file_location,
             commands::fetch_report,
             commands::get_air_status,
+            crate::air::lineup::set_air_lineup,
             commands::get_overlay_cover,
         ])
         .setup(move |app| {

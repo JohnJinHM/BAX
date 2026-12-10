@@ -12,8 +12,9 @@ import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
-// Anonymized walk-forward forecast at the start of archived match 10080804.
+// Anonymized forecast probabilities with representative catalog loadouts for the preview.
 import forecastExample from "./air-forecast.json";
+import { autoLineup, type AirLineup } from "../shared/air-lineup";
 import airCatalog from "../../src-tauri/src/air/catalog.json";
 
 /** 预览页控制按钮使用虚构快照模拟阶段变化，不进入正式构建。 */
@@ -224,7 +225,7 @@ function previewAir() {
   const own = ([["284", 2], ["287", 1], ["297", 2], ["282", 2], ["299", 1]] as const).map(([id, copies], i) => ({
     key: `own:${i}`, ...standard(id), copies, airborne: i === 0 ? 1 : 0, timers: timers[i] ?? [],
   }));
-  const enemy = { ...forecastExample, matchKey: `${fixtureSnapshot.current?.matchId}:${fixtureSnapshot.current?.discoveredAt}` };
+  const enemy = { ...forecastExample, lineup: autoLineup(), revision: 0, matchKey: `${fixtureSnapshot.current?.matchId}:${fixtureSnapshot.current?.discoveredAt}` };
   return { gameVersion: airCatalog.gameVersion, deck: "预览卡组", own, namesKnown: !new URLSearchParams(location.search).has("nonames"), enemy };
 }
 
@@ -465,6 +466,20 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         overlayLocked = Boolean((args as { locked?: boolean }).locked);
         void emit("bax://app", appStatus());
         return null;
+      }
+      case "set_air_lineup": {
+        const { matchKey, lineup } = args as { matchKey: string; lineup: AirLineup };
+        const m = fixtureSnapshot.current;
+        if (!airState || !m || matchKey !== airState.enemy.matchKey) throw Error("Stale preview match");
+        const enemies = m.players.filter(p => !p.isSelf && p.team !== "spectators" && (lineup.sides[p.id] ??
+          (m.selfTeam && p.team && p.team !== m.selfTeam ? "enemy" : "ally")) === "enemy");
+        const country = lineup.enemyCountry === "us" ? "USA" : lineup.enemyCountry === "ru" ? "Russia" : null;
+        const keep = (r: {unitId:number}) => enemies.length > 0 && (!country ||
+          (airCatalog.planes as Record<string,{country:string}>)[r.unitId]?.country === country);
+        airState.enemy = { ...airState.enemy, lineup, revision: airState.enemy.revision + 1, opponents: enemies.length,
+          opening: forecastExample.opening.filter(keep), later: forecastExample.later.filter(keep) };
+        const revision = airState.enemy.revision;
+        return emit("bax://air", structuredClone(airState)).then(() => revision);
       }
       case "get_air_status":
         return airState;

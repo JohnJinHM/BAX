@@ -22,12 +22,17 @@ def table(name):
 
 
 ammo = {a["Id"]: a["HUDName"] or a["Name"] for a in table("Ammunitions")}
-weapons = {w["Id"]: w["HUDIcon"] for w in table("Weapons")}
+weapons = {w["Id"]: w for w in table("Weapons")}
 icons = defaultdict(Counter)
 for link in table("WeaponAmmunitions"):
     name = ammo[link["AmmunitionId"]]
-    if str(link["UnitId"]) in catalog and name in roles and link["Quantity"] > 0:
-        icons[name][weapons[link["WeaponId"]]] += 1
+    if str(link["UnitId"]) in catalog and link["Quantity"] > 0:
+        w = weapons[link["WeaponId"]]
+        if name in roles:
+            icons[name][w["HUDIcon"]] += 1
+        gun = (w["HUDName"] or w["Name"]).strip()
+        if roles.get(gun) == 32:
+            icons[gun][w["HUDIcon"]] += 1
 
 # The 1.3.0 KH31P weapon texture is corrupt. Its ammunition HUD asset is intact.
 overrides = {"Kh-31P": "ammo/AMMO_KH31.png"}
