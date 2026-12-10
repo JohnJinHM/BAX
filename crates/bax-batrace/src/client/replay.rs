@@ -10,7 +10,7 @@ const REPLAY_HOST: &str = "https://pub-a42fc71ab912452e8518924f70e2d5b4.r2.dev";
 pub const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
 fn replay_url(id: MatchId) -> String {
-    format!("{REPLAY_HOST}/ru/replays/fight_{id}.replay.zip")
+    format!("{REPLAY_HOST}/replays/fight_{id}.replay.zip")
 }
 
 #[derive(Deserialize)]
@@ -148,6 +148,14 @@ mod tests {
     use super::*;
     use crate::ClientConfig;
     use crate::client::tests::RequestTally;
+
+    #[test]
+    fn replay_url_uses_public_archive_path() {
+        assert_eq!(
+            replay_url(MatchId(10116837)),
+            format!("{REPLAY_HOST}/replays/fight_10116837.replay.zip")
+        );
+    }
 
     #[tokio::test]
     async fn external_replay_download_is_excluded_from_api_counts() {
