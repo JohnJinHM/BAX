@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "windows": { "nsis": { "compression": "none" } }
+  }
+}

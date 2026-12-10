@@ -51,6 +51,28 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./scripts/build.ps1 -Mode Installer -SignUpdate -SkipNpmInstall
+      - name: Fetch previous stable installer for optional delta
+        id: baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $previous = gh release view --repo "$env:GITHUB_REPOSITORY" --json tagName --jq .tagName
+          if ($LASTEXITCODE -or $previous -notmatch '^v(\d+\.\d+\.\d+)$') { Write-Warning 'No stable base; full update only'; exit 0 }
+          $from = $Matches[1]
+          if ([version]$from -ge [version]($env:GITHUB_REF_NAME.TrimStart('v'))) { exit 0 }
+          $name = "BAX_${from}_x64-setup.exe"
+          gh release download $previous --repo "$env:GITHUB_REPOSITORY" --pattern $name --dir previous
+          if ($LASTEXITCODE) { Write-Warning 'Base unavailable; full update only'; exit 0 }
+          "installer=previous/$name" >> $env:GITHUB_OUTPUT
+      - name: Build optional signed delta target
+        if: steps.baseline.outputs.installer != ''
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          BASE_INSTALLER: ${{ steps.baseline.outputs.installer }}
+        run: ./scripts/build-delta.ps1 -PreviousInstaller $env:BASE_INSTALLER
       - name: Build portable package
         shell: pwsh
         run: ./scripts/build.ps1 -Mode Portable -SkipNpmInstall
@@ -68,6 +90,8 @@ jobs:
           path: |
             target/release/bundle/nsis/BAX_*.exe
             target/release/bundle/nsis/BAX_*.sig
+            target/release/bundle/nsis/*.bxd
+            target/release/bundle/nsis/delta-v1.json
             target/release/bundle/portable/BAX_*.zip
   draft:
     needs: build
@@ -88,6 +112,7 @@ jobs:
           mkdir release
           find artifacts -type f -exec cp '{}' release/ \;
           node scripts/release-manifest.mjs release "${GITHUB_REF_NAME#v}"
+          rm -f release/delta-v1.json
           cd release && sha256sum BAX_* > SHA256SUMS.txt
       - name: Create draft release
         env:

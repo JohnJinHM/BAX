@@ -25,6 +25,16 @@ test('release manifest routes unified and legacy clients to one signed installer
     assert.equal(target.signature, signatureFor('0.2.1'));
     assert.equal(target.url, 'https://github.com/JohnJinHM/BAX/releases/download/v0.2.1/BAX_0.2.1_x64-setup.exe');
     for (const legacy of ['full', 'lite']) assert.deepEqual(manifest.platforms[`windows-x86_64-${legacy}`], target);
+    assert.equal(manifest.deltaV1, undefined);
+    const delta = { from: '0.2.0', size: 3, output: 100, signature: signatureFor('0.2.1') };
+    await writeFile(path.join(dir, 'delta-v1.json'), JSON.stringify(delta));
+    await assert.rejects(releaseManifest(dir, '0.2.1')); // missing patch
+    await writeFile(installer + '.from-0.2.0.bxd', '123');
+    const patched = await releaseManifest(dir, '0.2.1');
+    assert.deepEqual(patched.deltaV1, delta);
+    assert.deepEqual(patched.platforms, manifest.platforms);
+    await writeFile(path.join(dir, 'delta-v1.json'), JSON.stringify({...delta, signature: signatureFor('0.2.0')}));
+    await assert.rejects(releaseManifest(dir, '0.2.1'), /签名/);
     await writeFile(installer + '.sig', '');
     await assert.rejects(releaseManifest(dir, '0.2.1'));
   } finally { await rm(dir, { recursive: true, force: true }); }

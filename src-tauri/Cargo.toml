@@ -35,6 +35,8 @@ tauri-build = { version = "~2.6", features = [] }
 anyhow.workspace = true
 bax-store.workspace = true
 semver = { version = "1", features = ["serde"] }
+reqwest.workspace = true
+flate2 = "1"
 base64 = "0.22"
 minisign-verify = "0.2"
 bax-core.workspace = true

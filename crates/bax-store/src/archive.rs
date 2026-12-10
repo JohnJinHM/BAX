@@ -44,6 +44,7 @@ pub struct PlayerHit {
     pub is_favorite: bool,
     pub trace_count: Option<u32>,
     pub observed_warnings: Option<String>,
+    pub rank: Option<i64>,
 }
 
 /// 与本机玩家的关系。
@@ -303,7 +304,7 @@ impl Store {
                     EXISTS (SELECT 1 FROM settings WHERE key = 'players.favorite.' || p.id) AS is_favorite,
                     EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = ?7 AND mp.player_id = p.id
                             AND mp.team IN ('alpha', 'bravo') AND mp.player_id IS NOT ?5) AS in_match,
-                    p.trace_count, w.raw AS observed_warnings
+                    p.trace_count, w.raw AS observed_warnings, p.rank
              FROM players p
              LEFT JOIN settings v ON v.key = 'players.viewed.' || p.id
              LEFT JOIN reference_data w ON w.key = 'player-warning/' || p.id
@@ -332,6 +333,7 @@ impl Store {
                     log_name: row.get(2)?,
                     rating: row.get(3)?,
                     level: row.get(4)?,
+                    rank: row.get("rank")?,
                     last_seen_at: row.get::<_, Option<i64>>(5)?.map(Timestamp::from_millis),
                     encounters: row.get(6)?,
                     has_note: row.get(7)?,
@@ -497,6 +499,27 @@ mod tests {
             )
             .expect("写入资料");
         store
+    }
+
+    #[test]
+    fn player_list_uses_current_rank_after_unban() {
+        let mut store = sample();
+        let rank = |s: &Store| s.search_players("101", 1).expect("读取档案")[0].rank;
+        assert_eq!(rank(&store), None);
+        for (at, new_rank, expected) in [(6000, -1, -1), (7000, 42, 42), (6500, -1, 42)] {
+            let profile = ProfileUpdate {
+                id: PlayerId(101),
+                name: None,
+                steam_id: None,
+                level: None,
+                rating: None,
+                rank: Some(new_rank),
+                rating_games: None,
+                raw_json: "{}".into(),
+            };
+            store.save_profile(&profile, t(at)).expect("保存排名");
+            assert_eq!(rank(&store), Some(expected));
+        }
     }
 
     #[test]
