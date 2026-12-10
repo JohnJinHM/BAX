@@ -1,7 +1,5 @@
 {
   "BAX 公告": "BAX notice",
-  "新增：封禁状态提醒": "New: ban status notifications",
-  "在设置的「玩家信息显示」中开启封禁监测后，BAX 会提醒你哪些已收录玩家新上了 BATrace 封禁榜。首次同步只建立基线。": "Turn on ban monitoring under Settings → Player information to be notified when a player in your local archive is added to the BATrace ban list. The first sync sets a baseline.",
   "已收录玩家的封禁状态有变化": "Ban list update for archived players",
   "以下玩家新出现在 BATrace 公开封禁榜。": "These players have appeared on the public BATrace ban list since your last check.",
   "本机检查时间：{0}": "Checked on this device: {0}",

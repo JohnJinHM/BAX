@@ -23,12 +23,7 @@ type Bulletin = (
     &'static str,
     &'static str,
 );
-const BULLETINS: &[Bulletin] = &[(
-    Some("0.6.4"),
-    "release-064-ban-monitor",
-    "新增：封禁状态提醒",
-    "在设置的「玩家信息显示」中开启封禁监测后，BAX 会提醒你哪些已收录玩家新上了 BATrace 封禁榜。首次同步只建立基线。",
-)];
+const BULLETINS: &[Bulletin] = &[];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Notice {
@@ -367,14 +362,15 @@ mod tests {
 
     #[test]
     fn targeted_release_is_claimed_once_and_only_after_safe_presentation() {
+        let catalog = &[(Some("1.0"), "example", "Title", "Text")];
         let mut state = Ledger::default();
-        assert!(state.next("9.9.9", true).is_none());
-        assert!(state.next("0.6.4", false).is_none());
-        let notice = state.next("0.6.4", true).expect("目标版本公告");
+        assert!(state.next_from("9.9.9", true, catalog).is_none());
+        assert!(state.next_from("1.0", false, catalog).is_none());
+        let notice = state.next_from("1.0", true, catalog).expect("目标版本公告");
         state.presented(&notice.id);
         let restart: Ledger =
             serde_json::from_value(serde_json::to_value(state).expect("保存")).expect("重启");
-        assert!(restart.next("0.6.4", true).is_none());
+        assert!(restart.next_from("1.0", true, catalog).is_none());
     }
 
     #[test]
