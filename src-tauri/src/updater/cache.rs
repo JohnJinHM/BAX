@@ -17,7 +17,7 @@ pub(super) struct Package {
     pub notes: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Cache {
     pub dir: PathBuf,
     pub current: Version,
@@ -165,6 +165,50 @@ mod tests {
             signature: SIGNATURE.into(),
             notes: None,
         }
+    }
+
+    #[tokio::test]
+    async fn delta_download_only_stages_a_verified_reconstruction() -> Result<()> {
+        use super::super::delta::Offer;
+        use std::net::TcpListener;
+        let dir = tempfile::tempdir()?;
+        let c = cache(dir.path());
+        for payload in [b"BAX cache typo".as_slice(), BYTES] {
+            let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            gzip.write_all(b"BXD1\0")?;
+            gzip.write_all(&(payload.len() as u32).to_le_bytes())?;
+            gzip.write_all(payload)?;
+            let bytes = gzip.finish()?;
+            let size = bytes.len();
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let url = format!("http://{}/test.exe", listener.local_addr()?).parse()?;
+            let server = std::thread::spawn(move || -> std::io::Result<()> {
+                let (mut stream, _) = listener.accept()?;
+                let mut head = [0u8; 1024];
+                let n = stream.read(&mut head)?;
+                assert!(
+                    String::from_utf8_lossy(&head[..n])
+                        .starts_with("GET /BAX_1.2.3_x64-setup.exe.from-1.2.2.bxd ")
+                );
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                )?;
+                stream.write_all(&bytes)
+            });
+            let offer: Offer = serde_json::from_value(serde_json::json!({
+                "from": "1.2.2", "size": size, "output": payload.len(), "signature": SIGNATURE
+            }))?;
+            let result = offer.stage(c.clone(), package(), &url, |_, _| {}).await;
+            server.join().expect("loopback server")?;
+            if payload == BYTES {
+                c.open_verified(&result?)?;
+            } else {
+                assert!(result.is_err());
+                assert!(c.manifest()?.is_none());
+            }
+        }
+        Ok(())
     }
 
     #[test]

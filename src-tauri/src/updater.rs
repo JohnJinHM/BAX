@@ -1,5 +1,7 @@
 //! 签名更新和偏好独立于玩家数据库，正式安装版可在退出时更新。
 mod cache;
+mod delta;
+mod delta_codec;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -142,7 +144,7 @@ impl Updates {
         update.timeout = Some(Duration::from_secs(300));
         let package = package(update)?;
         if INSTALLER && let Ok(Some(cached)) = self.cache.manifest() {
-            if cached.version == package.version && cached.signature == package.signature {
+            if cached.version == package.version && self.matches_signature(update, &cached) {
                 if self.cache.open_verified(&cached).is_ok() {
                     ready(app, &cached);
                     return Ok(());
@@ -159,6 +161,12 @@ impl Updates {
         Ok(())
     }
 
+    fn matches_signature(&self, update: &Update, cached: &Package) -> bool {
+        cached.signature == update.signature
+            || delta::Offer::matching(update, &self.cache.current)
+                .is_some_and(|d| d.signature == cached.signature)
+    }
+
     async fn download(&self, app: &AppHandle, update: &Update) -> Result<Package> {
         let p = package(update)?;
         publish(app, |s| {
@@ -167,6 +175,36 @@ impl Updates {
             s.downloaded = 0;
             s.total = None;
         });
+        if let Some(delta) = delta::Offer::matching(update, &self.cache.current) {
+            let mut last = Instant::now();
+            let result = delta
+                .stage(
+                    self.cache.clone(),
+                    p.clone(),
+                    &update.download_url,
+                    |done, total| {
+                        if done == total || last.elapsed() >= Duration::from_millis(200) {
+                            publish(app, |s| {
+                                s.downloaded = done as u64;
+                                s.total = Some(total as u64);
+                            });
+                            last = Instant::now();
+                        }
+                    },
+                )
+                .await;
+            match result {
+                Ok(p) => {
+                    ready(app, &p);
+                    return Ok(p);
+                }
+                Err(err) => tracing::warn!(%err, "差分更新失败，改用完整安装包"),
+            }
+            publish(app, |s| {
+                s.downloaded = 0;
+                s.total = None;
+            });
+        }
         let mut downloaded = 0;
         let mut last = Instant::now();
         let bytes = update
@@ -197,7 +235,7 @@ impl Updates {
         };
         if let Some(p) = cached
             && p.version.to_string() == update.version
-            && p.signature == update.signature
+            && self.matches_signature(update, &p)
             && self.cache.open_verified(&p).is_ok()
         {
             return Ok(p);
