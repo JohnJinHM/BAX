@@ -1,7 +1,7 @@
 //! 引擎的对外句柄。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -14,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::api_requests::RequestMeter;
 use crate::clock::Clock;
 use crate::config::EngineConfig;
 use crate::logthread::LogSource;
@@ -182,6 +183,7 @@ pub struct Engine {
     task: JoinHandle<()>,
     /// 单独刷新一名玩家时直接用它发请求，不占用会话。
     client: BatraceClient,
+    request_meter: Arc<RequestMeter>,
     store_path: PathBuf,
     log_index: Arc<Mutex<crate::match_files::LogIndex>>,
     replay_availability: Arc<crate::replay::ReplayAvailability>,
@@ -204,6 +206,13 @@ pub struct Engine {
 impl Engine {
     pub async fn check_data_sources(&self) -> Vec<bax_batrace::client::SourceCheck> {
         self.client.check_sources().await
+    }
+
+    pub async fn api_request_counts(&self) -> Result<bax_store::ApiRequestCounts, CommandError> {
+        let meter = Arc::clone(&self.request_meter);
+        tokio::task::spawn_blocking(move || meter.counts())
+            .await
+            .map_err(|err| CommandError::Rejected(err.to_string()))?
     }
 
     pub async fn search_batrace_players(
@@ -292,7 +301,12 @@ impl Engine {
         })?;
         let store_path = config.store_path.clone();
         let log_zone = config.log_zone;
-        let client = BatraceClient::new(config.api.clone())?;
+        let request_meter = Arc::new(RequestMeter::new(
+            store_path.parent().unwrap_or(Path::new(".")),
+            Arc::clone(&clock),
+        ));
+        let client =
+            BatraceClient::new(config.api.clone())?.with_request_observer(request_meter.clone());
 
         let saved_source = store.setting::<LogSource>(LOG_DIR_KEY).ok().flatten();
         let log_dir_source = match (&config.log_dir, &saved_source) {
@@ -372,6 +386,7 @@ impl Engine {
             snapshots,
             task,
             client,
+            request_meter,
             store_path,
             log_index: Default::default(),
             log_zone,

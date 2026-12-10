@@ -27,6 +27,7 @@ import ReportColorSettings from "./ReportColorSettings.vue";
 import ReplayColorSettings from "./ReplayColorSettings.vue";
 import RadarBaselineSettings from "./RadarBaselineSettings.vue";
 import LogDirectory from "./LogDirectory.vue";
+import ApiRequestCounts from "./ApiRequestCounts.vue";
 
 const sourceChecks = ref<SourceCheck[] | null>(null);
 const sourcesBusy = ref(false);
@@ -253,6 +254,7 @@ async function exportDiag() {
     <h2 id="sources-heading">{{ tr("数据源") }}</h2>
     <p>{{ tr("玩家资料、近期比赛和战报来自 STB，社区标记和昵称搜索来自 BATrace。单位目录由 BAX 内置。") }}</p>
     <p class="hint">{{ tr("优先复用缓存。服务异常时暂停重试，已保存的资料与战报仍可查看。") }}</p>
+    <ApiRequestCounts :probing="sourcesBusy" />
     <button :disabled="sourcesBusy" @click="checkSources">{{ sourcesBusy ? tr("正在查询…") : tr("查询数据源状态") }}</button>
     <p v-if="!sourceChecks && !sourcesBusy" class="hint">{{ tr("尚未查询。手动检查会请求少量公开样本，结果保留 30 秒。") }}</p>
     <p v-if="sourcesBusy" role="status">{{ tr("正在分别检查各接口，通常需要几秒钟…") }}</p>

@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod api_requests;
 mod clock;
 mod config;
 mod cooldowns;
@@ -52,7 +53,7 @@ pub use bax_batrace::model::{PlayerSearchHit, PlayerSearchResponse};
 pub use bax_core::report::{
     ClassShare, MatchAnalysis, PlayerReport, Sortie, TeamReport, UnitClass, UnitRow,
 };
-pub use bax_store::MatchMode;
+pub use bax_store::{ApiRequestCounts, MatchMode};
 pub use bax_store::{
     EncounterRow, HistoryRow, Note, PlayerHit, RatingPoint, Relation, ReportState,
 };

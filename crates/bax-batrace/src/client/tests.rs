@@ -7,6 +7,26 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::*;
 use crate::error::ErrorKind;
 
+#[derive(Debug, Default)]
+pub(super) struct RequestTally(Mutex<Vec<ApiSource>>);
+
+impl RequestObserver for RequestTally {
+    fn record_attempt(&self, source: ApiSource) {
+        self.0.lock().expect("请求记录").push(source);
+    }
+}
+
+impl RequestTally {
+    pub(super) fn count(&self, source: ApiSource) -> usize {
+        self.0
+            .lock()
+            .expect("请求记录")
+            .iter()
+            .filter(|&&request| request == source)
+            .count()
+    }
+}
+
 const PLAYER_INFO: &str = include_str!("../../../../fixtures/batrace/player_info.json");
 const MATCH_REPORT: &str = include_str!("../../../../fixtures/batrace/match_report.json");
 const PLAYER_MATCHES: &str = include_str!("../../../../fixtures/batrace/player_matches.json");

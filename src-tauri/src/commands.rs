@@ -20,6 +20,17 @@ pub async fn check_data_sources(state: State<'_, AppState>) -> Result<serde_json
     serde_json::to_value(state.engine.check_data_sources().await).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub async fn api_request_counts(
+    state: State<'_, AppState>,
+) -> Result<bax_engine::ApiRequestCounts, String> {
+    state
+        .engine
+        .api_request_counts()
+        .await
+        .map_err(rejected("api_request_counts"))
+}
+
 type CommandResult = Result<(), String>;
 
 /// 命令被拒绝或失败时记一条诊断日志，再把原因交给前端。

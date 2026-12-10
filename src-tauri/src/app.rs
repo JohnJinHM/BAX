@@ -96,6 +96,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             commands::check_data_sources,
+            commands::api_request_counts,
             commands::get_snapshot,
             crate::updater::check_update,
             crate::updater::set_automatic_updates,

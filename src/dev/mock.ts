@@ -461,6 +461,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "reserve_reminder_id":
         return ++lastReminderId;
+      case "api_request_counts":
+        return { stb: 128, batrace: 36, total: 164 };
       case "check_data_sources":
         return new Promise(resolve => setTimeout(() => resolve([
           { name: "主源 · 玩家资料", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },

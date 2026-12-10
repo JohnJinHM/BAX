@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { shallowRef, type ShallowRef } from "vue";
 import type { ReplayLabelColors } from "../replay/theme";
 
+import type { ApiRequestCounts } from "./bindings/ApiRequestCounts";
 import type { HistoryRow } from "./bindings/HistoryRow";
 import type { ImportSummary } from "./bindings/ImportSummary";
 import type { MatchReportView } from "./bindings/MatchReportView";
@@ -124,6 +125,7 @@ export const commands = {
   getGameAutostart: () => invoke<boolean>("get_game_autostart"),
   setGameAutostart: (enabled: boolean) => invoke<void>("set_game_autostart", { enabled }),
   checkDataSources: () => invoke<SourceCheck[]>("check_data_sources"),
+  apiRequestCounts: () => invoke<ApiRequestCounts>("api_request_counts"),
   setAutomaticUpdates: (enabled: boolean) => invoke<void>("set_automatic_updates", { enabled }),
   checkUpdate: () => invoke<void>("check_update"),
   installUpdate: () => invoke<void>("install_update"),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::client::tests::RequestTally;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
@@ -30,6 +31,24 @@ fn report() -> Value {
         "12":{"Id":12,"UnitData":{"a":{"Id":10,"SpawnTime":1001,"TotalSupplyPointsConsumed":267.0,"TotalDamageDealt":3.25}},"TransferredUnits":{"b":{"Id":11,"SpawnTime":1002}}},
         "-2":{"Id":-2,"TeamId":1},"13":{"Id":13,"TeamId":100}
     }})
+}
+
+#[tokio::test]
+async fn redirected_api_get_counts_both_http_attempts() {
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/start"))
+        .respond_with(ResponseTemplate::new(302).insert_header("Location", "/destination"))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mock(&api, "/destination", json!({"ok":true}), 1).await;
+    let tally = Arc::new(RequestTally::default());
+    let c = client(&api, &api).with_request_observer(tally.clone());
+    c.fetch_at::<Value>(GAME_API, &api.uri(), "redirect-test", "/start", None)
+        .await
+        .expect("重定向成功");
+    assert_eq!(tally.count(ApiSource::Stb), 2);
 }
 
 #[tokio::test]
@@ -74,6 +93,7 @@ async fn transport_failure_allows_immediate_profile_and_recent_fight_recovery() 
         listener.into_std().expect("reuse listener")
     });
     let base = format!("http://{address}");
+    let attempts = Arc::new(RequestTally::default());
     let client = BatraceClient::new(ClientConfig {
         upstream: Some(UpstreamConfig {
             api_url: base.clone(),
@@ -81,11 +101,17 @@ async fn transport_failure_allows_immediate_profile_and_recent_fight_recovery() 
         }),
         ..Default::default()
     })
-    .expect("client");
+    .expect("client")
+    .with_request_observer(attempts.clone());
     assert!(matches!(
         client.recent_fights(PlayerId(12)).await,
         Err(ApiError::Network(_))
     ));
+    assert_eq!(
+        attempts.count(ApiSource::Stb),
+        2,
+        "失败的请求和重试各计一次"
+    );
     let server = MockServer::builder()
         .listener(interrupted.await.expect("listener"))
         .start()
@@ -245,13 +271,17 @@ async fn report_normalization_cache_and_concurrent_dedup_preserve_modes() {
     let primary = MockServer::start().await;
     let fallback = MockServer::start().await;
     mock(&primary, "/fights/fight_88.json", report(), 1).await;
-    let client = client(&primary, &fallback);
+    let attempts = Arc::new(RequestTally::default());
+    let client = client(&primary, &fallback).with_request_observer(attempts.clone());
     let (a, b) = tokio::join!(
         client.match_report(MatchId(88)),
         client.match_report(MatchId(88))
     );
     let a = a.expect("valid fixture or successful mock response");
     assert_eq!(a, b.expect("valid fixture or successful mock response"));
+    assert_eq!(a, client.match_report(MatchId(88)).await.expect("缓存战报"));
+    assert_eq!(attempts.count(ApiSource::Stb), 1);
+    assert_eq!(attempts.count(ApiSource::Batrace), 0);
     assert_eq!(
         a.data.data["12"].unit_data["a"].total_supply_points_consumed,
         Some(267)
@@ -438,17 +468,16 @@ async fn source_checks_validate_payloads_and_throttle_button_presses() {
     mock(&primary, "/fights/fight_9845804.json", report(), 1).await;
     mock(&fallback, "/api/players/info", json!({"info":null}), 0).await;
     mock(&fallback, "/api/players/search", json!({"players":[]}), 1).await;
-    let client = client(&primary, &fallback);
+    let attempts = Arc::new(RequestTally::default());
+    let client = client(&primary, &fallback).with_request_observer(attempts.clone());
     let a = client.check_sources().await;
     let b = client.check_sources().await;
     assert_eq!(a.len(), 5);
     assert_eq!(b.len(), 5);
+    assert_eq!(attempts.count(ApiSource::Stb), 3);
+    assert_eq!(attempts.count(ApiSource::Batrace), 2, "含失败的探测");
     assert!(
-        a[0].available
-            && a[1].available
-            && a[2].available
-            && !a[3].available
-            && a[4].available,
+        a[0].available && a[1].available && a[2].available && !a[3].available && a[4].available,
         "{a:?}"
     );
 }
@@ -536,7 +565,7 @@ async fn game_api_cooldown_covers_replays_and_probes_but_leaves_other_sources_av
         .mount(&game)
         .await;
     assert!(c.recent_fights(PlayerId(1)).await.is_err());
-    let deadline = c.shared.lock().expect("state").cooldowns[GAME_API].0;
+    let deadline = c.shared.lock().expect("state").cooldowns[GAME_API.tag()].0;
     assert!(c.recent_fights(PlayerId(2)).await.is_err());
     assert!(c.replay_meta::<Value>(MatchId(15)).await.is_err());
     assert!(
@@ -553,7 +582,7 @@ async fn game_api_cooldown_covers_replays_and_probes_but_leaves_other_sources_av
     println!("HTTP during STB cooldown: game API = 0; checks on other sources = {other_calls}");
     assert_eq!(other_calls, 3);
     assert_eq!(
-        c.shared.lock().expect("state").cooldowns[GAME_API].0,
+        c.shared.lock().expect("state").cooldowns[GAME_API.tag()].0,
         deadline
     );
 }
