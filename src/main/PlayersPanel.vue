@@ -6,6 +6,7 @@ import type { PlayerHit } from "../shared/bindings/PlayerHit";
 import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
 import { commands, errorText, useSnapshot } from "../shared/engine";
 import { archiveBadges, currentRelations } from "../shared/roster";
+import { teammateSignal } from "../shared/teammate-signal";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
 import { usePlayerValues } from "../shared/usePlayerValues";
@@ -24,6 +25,19 @@ const now = useNow(60_000);
 const query = ref("");
 const snapshot = useSnapshot();
 const relations = computed(() => currentRelations(snapshot.value?.current));
+const remembered = ref<ReadonlySet<number>>(new Set());
+let memoryRevision = 0;
+async function refreshRemembered() {
+  const revision = ++memoryRevision, owner = snapshot.value?.selfId;
+  if (!owner) return;
+  try {
+    const ids = await commands.rosterTeammates(owner, {});
+    if (revision === memoryRevision) remembered.value = new Set(ids);
+  } catch (error) { if (revision === memoryRevision) failure.value = errorText(error); }
+}
+function memoryChanged(e: StorageEvent) {
+  if (e.key === teammateSignal) void refreshRemembered();
+}
 const sort = ref("recent");
 const filter = ref("all");
 const busy = ref(true);
@@ -84,7 +98,11 @@ watch(() => filter.value === "abnormal" ? JSON.stringify(snapshot.value?.current
   [p.id, p.traceCount, p.profile?.level, p.profile?.rating, snapshot.value?.current?.labels[p.id]])) : "", () => {
   if (filter.value === "abnormal") void search();
 });
-onMounted(() => void search());
+watch(() => snapshot.value?.selfId, () => {
+  remembered.value = new Set(); void refreshRemembered();
+}, { immediate: true });
+onMounted(() => { window.addEventListener("storage", memoryChanged); void search(); });
+onBeforeUnmount(() => { window.removeEventListener("storage", memoryChanged); memoryRevision++; });
 // 设置页导入日志后，缓存的玩家列表需要重新读取同场次数与新增玩家。
 let archiveSeqWhenHidden: number | undefined;
 onDeactivated(() => { archiveSeqWhenHidden = snapshot.value?.archive.seq; });
@@ -120,7 +138,7 @@ function title(hit: PlayerHit): string {
         <button :aria-pressed="playerSource === 'local'" @click="setPlayerSource('local')">{{ tr("本地档案") }}</button>
         <button :aria-pressed="playerSource === 'batrace'" @click="setPlayerSource('batrace')">{{ tr("BATrace 搜索") }}</button>
       </div>
-      <KeepAlive><BatracePlayerSearch v-if="playerSource === 'batrace'" :initial-query="query" :selected="selectedPlayer" :profile-revision="profileRevision" @select="selectOnline" /></KeepAlive>
+      <KeepAlive><BatracePlayerSearch v-if="playerSource === 'batrace'" :remembered="remembered" :initial-query="query" :selected="selectedPlayer" :profile-revision="profileRevision" @select="selectOnline" /></KeepAlive>
       <template v-if="playerSource === 'local'">
         <input v-model="query" type="text" class="search" :aria-label="tr('按名字或 ID 查找')" :placeholder="tr('按名字或 ID 查找')" />
         <div class="list-controls">
@@ -141,7 +159,7 @@ function title(hit: PlayerHit): string {
           <li
             v-for="hit in hits"
             :key="hit.id"
-            :class="{ active: hit.id === selectedPlayer, teammate: relations.get(hit.id) === '队友', opponent: relations.get(hit.id) === '对手' }"
+            :class="{ active: hit.id === selectedPlayer, teammate: relations.get(hit.id) === '队友' || (!relations.has(hit.id) && remembered.has(hit.id)), opponent: relations.get(hit.id) === '对手' }"
             tabindex="0"
             @keydown.enter.self="openPlayer(hit.id)"
             @keydown.space.self.prevent="openPlayer(hit.id)"

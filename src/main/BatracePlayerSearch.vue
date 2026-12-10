@@ -15,7 +15,7 @@ import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { usePlayerValues } from "../shared/usePlayerValues";
 
-const props = defineProps<{ initialQuery: string; selected: number | null; profileRevision: number }>();
+const props = defineProps<{ remembered: ReadonlySet<number>; initialQuery: string; selected: number | null; profileRevision: number }>();
 const emit = defineEmits<{ select: [hit: PlayerSearchHit] }>();
 const field = ref<HTMLInputElement | null>(null);
 const query = ref(props.initialQuery);
@@ -85,7 +85,7 @@ async function search() {
   <p v-if="profileError" class="error" role="alert">{{ profileError }}</p>
   <ul v-if="result?.players.length" :aria-label="tr('BATrace 搜索结果')">
     <li v-for="hit in result.players" :key="hit.id">
-      <div class="result" :class="{ selected: selected === hit.id }" @click="emit('select', hit)">
+      <div class="result" :class="{ selected: selected === hit.id, teammate: remembered.has(hit.id) }" @click="emit('select', hit)">
         <SidebarIdentity>
           <template #name><button type="button" class="nickname" :class="{ 'banned-nickname': profiles[hit.id]?.rank === -1 && hit.name }" :title="hit.name || `ID ${hit.id}`" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button></template>
           <template #value><small v-if="hit.level != null" class="hint">{{ tr("等级 {0}", hit.level) }}</small></template>
@@ -106,6 +106,7 @@ async function search() {
 .search-form input { min-width: 0; }
 ul { list-style: none; margin: 0; padding: 0; }
 .result { width: 100%; display: grid; gap: 2px; padding: 7px 8px; background: transparent; border: 0; text-align: left; overflow-wrap: anywhere; }
+.result.teammate { background: color-mix(in srgb, var(--bax-good) 7%, transparent); }
 .result:hover { background: var(--bax-surface-2); }
 .result.selected { background: var(--bax-selected-bg); }
 .result { cursor: pointer; }
