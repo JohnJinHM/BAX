@@ -10,9 +10,9 @@ import AirPanel from "./AirPanel.vue";
 import { useAir } from "../shared/air";
 import { justReady, shortPlane } from "../shared/air-timers";
 import { overlayItems, rosterGroups, type RosterGroup, type RosterRow } from "../shared/roster";
-import { countryField, manualRosterLineup, movableRosterRow, projectRosterLineup, rosterLineupKey, sideOfTone, type RosterCountry } from "../shared/roster-lineup";
+import { countryField, movableRosterRow, projectRosterLineup, rosterLineupKey, sideOfTone, type RosterCountry, type RosterMoves } from "../shared/roster-lineup";
 import { useRosterLineupAdapter } from "./roster-lineup-adapter";
-import { useRosterEditor } from "./useRosterEditor";
+import { useMemoryPicker } from "./useMemoryPicker";
 import type { NameStatus } from "../shared/bindings/NameStatus";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
@@ -126,9 +126,14 @@ function beforeRating(p: RosterRow): number | null {
   return (p.id != null ? ratingResults.value.get(p.id)?.oldRating : null) ?? p.profile?.rating ?? null;
 }
 const lineupKey = computed(() => rosterLineupKey(current.value, !!snapshot.value?.log.selectedFile));
+const memoryKey = computed(() => {
+  const m = current.value;
+  return m && !snapshot.value?.log.selectedFile && !replay.value && (m.connection === "connected" || m.phase === "ended") &&
+    (!m.rosterKnown || m.selfTeam === "alpha" || m.selfTeam === "bravo") ? `${m.matchId}:${m.discoveredAt}` : "";
+});
 const lineupAdapter = useRosterLineupAdapter(lineupKey, current, computed(() => snapshot.value?.selfId ?? null),
-  err => { failure.value = errorText(err); });
-const teams = computed(() => rosterGroups(current.value, lineupKey.value ? lineupAdapter.remembered.value : undefined)
+  err => { failure.value = errorText(err); }, undefined, memoryKey);
+const teams = computed(() => rosterGroups(current.value, memoryKey.value ? lineupAdapter.remembered.value : undefined)
   .map(g => {
     const values = g.players.flatMap(p => beforeRating(p) != null ? [beforeRating(p)!] : []);
     return { ...g, rated: values.length, averageValue: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
@@ -141,19 +146,61 @@ const teams = computed(() => rosterGroups(current.value, lineupKey.value ? lineu
 const staggers = new Map<string, number>();
 const automaticItems = computed(() => overlayItems(current.value, teams.value));
 const lineupAvailable = computed(() => !!lineupKey.value && automaticItems.value.some(i => i.kind === "player"));
-const editor = useRosterEditor(current, lineupKey, automaticItems, lineupAdapter);
-watch(() => current.value?.rosterKnown, (known, before) => { if (known && !before) editor.close(); }, { flush: "sync" });
-const { editing, busy, selected, chosen, dirty, hoverSide, active: activeLineup } = editor;
+const canEditTeam = computed(() => !!memoryKey.value && automaticItems.value.some(i => i.kind === "player"));
+const editing = ref(false);
+const activeLineup = lineupAdapter.applied;
+const ownCountryKey = computed(() => {
+  const id = snapshot.value?.selfId ?? current.value?.players.find(p => p.isSelf)?.id;
+  return id ? `ui.allyCountry.${id}` : "";
+});
+const ownCountry = computed(() => {
+  const v = snapshot.value?.ui[ownCountryKey.value];
+  return v === "us" || v === "ru" ? v : null;
+});
+// Keep the last live enemy choice with this match when the forecast engine detaches.
+const resultEnemy = ref<{ key: string; country: RosterCountry }>({ key: "", country: null });
+watch([lineupKey, () => activeLineup.value.enemyCountry], ([key, country]) => {
+  if (key) resultEnemy.value = { key, country };
+}, { immediate: true });
+async function saveChecks(moves: RosterMoves) {
+  if (current.value?.rosterKnown || !lineupKey.value) return lineupAdapter.saveMemory(moves);
+  const applied = lineupAdapter.applied.value;
+  const sides = { ...applied.sides, ...moves.sides }, names = { ...applied.names, ...moves.names };
+  for (const [id, side] of Object.entries(moves.sides)) if (side === "enemy") delete sides[+id];
+  for (const [name, side] of Object.entries(moves.names)) if (side === "enemy") delete names[name];
+  await lineupAdapter.commit(lineupKey.value, { ...applied, allyCountry: ownCountry.value, sides, names }, moves);
+}
+const picker = useMemoryPicker(memoryKey, current, lineupAdapter.remembered, saveChecks, lineupAdapter.pending);
+const { saving, resolved: memoryMoves } = picker;
+async function toggleCheck(row: number | string) {
+  picker.toggle(row);
+  try { await picker.save(); } catch (error) { picker.close(); throw error; }
+}
+const changingCountry = ref(false);
+async function setCountry(tone: RosterGroup["tone"], country: RosterCountry) {
+  const side = sideOfTone(tone);
+  if (!side || !memoryKey.value || changingCountry.value || saving.value) return;
+  changingCountry.value = true;
+  try {
+    if (side === "ally" && ownCountryKey.value) {
+      await commands.setUiSetting(ownCountryKey.value, country);
+    } else if (!lineupKey.value && side === "enemy") {
+      resultEnemy.value = { key: memoryKey.value, country };
+    } else if (lineupKey.value) {
+      await lineupAdapter.commit(lineupKey.value, { ...activeLineup.value, allyCountry: ownCountry.value, [countryField(side)]: country }, { sides: {}, names: {} });
+    }
+  } finally { changingCountry.value = false; }
+}
+watch(memoryKey, () => { editing.value = false; });
 const countries: RosterCountry[] = [null, "us", "ru"];
 const countryLabel = (c: RosterCountry) => c === "us" ? tr("美军") : c === "ru" ? tr("俄军") : tr("未知");
 const teamCountry = (tone: RosterGroup["tone"]) => {
   const side = sideOfTone(tone);
+  if (side === "ally" && ownCountryKey.value) return ownCountry.value;
+  if (side === "enemy" && !lineupKey.value) return resultEnemy.value.key === memoryKey.value ? resultEnemy.value.country : null;
   return side ? activeLineup.value[countryField(side)] : null;
 };
-const lineupHint = computed(() => editing.value
-  ? selected.value ? tr("已选 {0} · 点目标队名", selected.value.name) : dirty.value ? lineupAdapter.dirtyLabel() : tr("拖昵称，或点昵称再点队名")
-  : manualRosterLineup(activeLineup.value) ? tr("手动名单") : tr("自动名单"));
-watch([expanded, lineupAvailable], ([open, available]) => { if (!open || !available) editor.close(); });
+watch(expanded, open => { if (!open) editing.value = false; });
 const items = computed(() => {
   const list = lineupAvailable.value ? projectRosterLineup(current.value, automaticItems.value, activeLineup.value, editing.value, lineupAdapter.remembered.value) : automaticItems.value;
   const live = new Set(list.map(item => item.key));
@@ -406,10 +453,9 @@ function reportHotspot() {
     pushEl(airBox.value?.querySelector(".air-toggle"));
     airBox.value?.querySelectorAll(".air-action").forEach(el => { if (!el.closest("[inert]")) pushEl(el); });
   }
-  if (expanded.value && lineupAvailable.value) {
+  if (expanded.value && memoryKey.value) {
     panel.value?.querySelectorAll("[data-lineup-action]").forEach(el => pushEl(el));
-    // A continuous hit region keeps physical click-through off between the nickname and its drop target.
-    if (editing.value) pushEl(roster.value?.$el);
+
   }
   if (hudCover.value) {
     pushEl(panel.value?.querySelector(".cover-air"));
@@ -647,6 +693,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
           <span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span>
         </template>
         <span v-else class="next">{{ result ? tr("本场没有 ELO 变化数据") : tr("比赛已结束 · 等待加分数据") }}</span>
+        <button v-if="expanded && canEditTeam" class="result-edit" data-lineup-action type="button" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("取消编辑") : tr("编辑队伍") }}</button>
       </div>
     </div>
 
@@ -665,43 +712,42 @@ watch(appearance, () => requestAnimationFrame(relayout));
     <ReplayRoster v-if="replay" :replay="replay" :report="result" :self-id="snapshot?.selfId ?? null" :expanded="expanded"
       @player="id => run(() => commands.openBatracePlayer(id))" />
     <template v-else-if="current">
-      <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded" @keydown.esc="chosen = null"><div class="reveal-content">
-      <div v-if="lineupAvailable" class="inline-toolbar">
-        <span role="status" :class="{ dirty: editing && dirty }" :title="lineupHint">{{ lineupHint }}</span>
-        <button type="button" data-lineup-action :aria-expanded="editing" :disabled="busy" @click="editing ? editor.close() : editor.begin()">{{ editing ? tr("取消") : tr("调整分队") }}</button>
+      <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded" @keydown.esc="editing = false"><div class="reveal-content">
+      <div v-if="canEditTeam && !(postMatch && !hudCover)" class="inline-toolbar">
+        <span>{{ editing ? tr("勾选即记住队友") : "" }}</span>
+        <button data-lineup-action type="button" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("取消编辑") : tr("编辑队伍") }}</button>
       </div>
       <TransitionGroup ref="roster" tag="ul" name="row" class="roster" :style="{ '--n': items.length }">
         <li
           v-for="(item, index) in items"
           :key="item.key"
           :data-key="item.key"
-          :data-drop-side="editing ? sideOfTone(item.tone) : null"
           class="row"
-          :class="[item.kind, item.tone, { chosen: chosen === item.key, 'drop-over': hoverSide && hoverSide === sideOfTone(item.tone), targetable: selected && sideOfTone(item.tone) }, item.kind === 'player' && item.player ? { self: item.player.isSelf, stale: item.player.profile && !item.player.profileCurrent } : null]"
+          :class="[item.kind, item.tone, item.kind === 'player' && item.player ? { self: item.player.isSelf, stale: item.player.profile && !item.player.profileCurrent } : null]"
           :style="{ '--d': `${staggers.get(item.key) ?? 0}ms`, '--i': index }"
           :title="item.kind === 'player' && item.player ? playerTitle(item.player) : undefined"
         ><div class="row-clip">
           <div v-if="item.kind === 'head'" class="row-body team-head">
-            <template v-if="editing && sideOfTone(item.tone)">
-              <button type="button" class="inline-team team-title" :aria-label="tr('移至{0}', item.group.title)" :disabled="busy" @click="editor.move(sideOfTone(item.tone))">{{ item.group.title }}</button>
+            <template v-if="editing && memoryKey && sideOfTone(item.tone)">
+              <span class="team-title">{{ item.group.title }}</span>
               <span class="inline-country" role="group" :aria-label="tr('{0}阵营', item.group.title)">
-                <button v-for="c in countries" :key="c ?? 'unknown'" type="button" :aria-pressed="teamCountry(item.tone) === c" :disabled="busy"
-                  @click="editor.country(sideOfTone(item.tone), c)">{{ countryLabel(c) }}</button>
+                <button v-for="c in countries" :key="c ?? 'unknown'" type="button" data-lineup-action :aria-pressed="teamCountry(item.tone) === c" :disabled="changingCountry || saving"
+                  @click="run(() => setCountry(item.tone, c))">{{ countryLabel(c) }}</button>
               </span>
             </template>
             <template v-else>
               <span class="team-title">{{ item.group.title }}</span>
-              <small v-if="lineupAvailable && teamCountry(item.tone)" class="country-read">{{ countryLabel(teamCountry(item.tone)) }}</small>
+              <small v-if="memoryKey && teamCountry(item.tone)" class="country-read">{{ countryLabel(teamCountry(item.tone)) }}</small>
             </template>
-            <span v-if="current.rosterKnown && item.group.key !== 'spectators'" class="team-avg num">{{ current.phase === 'ended' ? tr("赛前均分") : tr("均分") }} <AnimatedNumber :value="item.group.averageValue" :enabled="appearance.animations" /></span>
+            <span v-if="current.rosterKnown && item.group.key !== 'spectators'" class="team-avg num" :title="current.phase === 'ended' ? tr('赛前均分') : undefined">{{ current.phase === 'ended' && !editing ? tr("赛前均分") : tr("均分") }} <AnimatedNumber :value="item.group.averageValue" :enabled="appearance.animations" /></span>
             <span class="team-count num">{{ tr("{0} 人", item.count) }}</span>
           </div>
           <div v-else class="row-body player">
             <div class="identity" :class="{ pending: !item.player }">
-              <button v-if="editing && movableRosterRow(item)" type="button" class="inline-nick nickname" :aria-pressed="chosen === item.key" :title="item.name" :disabled="busy"
-                @click.stop="editor.pick($event, item)" @pointerdown.stop="editor.grab($event, item)" @pointermove="editor.glide" @pointerup="editor.release"
-                @pointercancel="editor.clearDrag" @lostpointercapture="editor.clearDrag"><i aria-hidden="true"></i>{{ item.name }}</button>
-              <PlayerNameHover v-else-if="item.player && !editing" :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
+              <input v-if="memoryKey && editing && movableRosterRow(item) && (!current.rosterKnown || item.player?.team === current.selfTeam || (item.player && item.player.id in memoryMoves.sides))"
+                data-lineup-action type="checkbox" class="memory-check" :aria-label="tr('记住队友：{0}', item.name)"
+                :checked="picker.checked(item.player?.id ?? item.name)" :disabled="saving || changingCountry" @change="run(() => toggleCheck(item.player?.id ?? item.name))" />
+              <PlayerNameHover v-if="item.player" :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
                   :card-preference="preferencePlace === 'hover' ? preferences[item.player.id] : undefined"
                   :card-rating="playerDisplay.overlay === 'compact' ? playerRatings[item.player.id] : undefined" v-slot="{ bind }">
                   <a v-bind="bind" class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" title="" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
@@ -734,10 +780,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
           </div>
         </div></li>
       </TransitionGroup>
-      <div v-if="editing" class="inline-actions">
-        <button type="button" data-lineup-action :disabled="busy" @click="editor.reset">{{ tr("还原自动") }}</button>
-        <button type="button" data-lineup-action class="inline-submit" :disabled="busy" @click="run(editor.submit)">{{ lineupAdapter.submitLabel() }}</button>
-      </div>
     <div v-if="!hudCover" ref="airBox" class="reveal air-reveal" :class="{ visible: airShown }" :aria-hidden="!airShown" :inert="!airShown"><div class="reveal-content">
       <AirPanel v-if="air && airShown" :air="air" :minimized="appearance.airMinimized" @toggle="toggleAir" :post="airPost" :match-key="airMatchKey" :show-own="captureEnabled" :show-forecast="forecastEligible" />
     </div></div>
@@ -975,6 +1017,10 @@ watch(appearance, () => requestAnimationFrame(relayout));
 }
 .result-summary { display: flex; align-items: baseline; gap: 10px; padding-top: 8px; }
 .result-delta { font-size: 23px; font-weight: 600; animation: result-arrive 450ms cubic-bezier(.16, 1, .3, 1); }
+.result-edit { margin-left: auto; align-self: center; flex: none; }
+.result-summary > .result-edit { font-size: 11px; }
+.result-summary:has(.result-edit) { column-gap: 6px; }
+.result-summary:has(.result-edit) > .next { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-total { font-size: 11px; color: var(--bax-muted); }
 .gain { color: var(--bax-good); }
 .loss { color: var(--bax-bad); }
@@ -1175,7 +1221,9 @@ header {
 }
 
 .compact-result { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-top: 3px; }
-.compact-result .match-context { margin: 0; }
+.compact-result .match-context { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact-result:has(.result-delta) { flex-wrap: nowrap; }
+.compact-result:has(.result-delta) .result-summary { flex-shrink: 0; white-space: nowrap; }
 .compact-result .result-summary { align-items: baseline; margin-left: auto; padding: 0; gap: 5px; }
 .compact-result .result-delta { font-size: 18px; order: 2; }
 .compact-result .result-name { font-size: 10px; color: var(--bax-muted); order: 1; }
@@ -1246,34 +1294,28 @@ header {
   padding: 0;
 }
 
+.memory-check { flex: 0 0 auto; margin: 0; cursor: pointer; accent-color: var(--bax-accent); }
 .inline-toolbar, .inline-actions {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   color: var(--bax-muted); font-size: 11px; line-height: 1.4;
 }
-.inline-toolbar { margin: 7px 0 0; padding: 3px 0; border-block: 1px solid var(--bax-border); }
+.inline-toolbar { margin: 7px 0 0; padding: 3px 0; border-bottom: 1px solid var(--bax-border); }
 .inline-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-toolbar .dirty { color: var(--bax-warn); }
 .inline-actions { margin-top: 5px; padding: 6px 0; border-top: 1px solid var(--bax-border); }
-.inline-toolbar button, .inline-actions button, .inline-country button {
+.result-edit, .inline-toolbar button, .inline-actions button, .inline-country button {
   border: 1px solid var(--bax-border); border-radius: var(--bax-radius-xs); background: var(--bax-surface-2);
   color: var(--bax-soft); cursor: pointer; font: inherit; padding: 2px 6px; white-space: nowrap;
 }
 .inline-actions .inline-submit { color: var(--bax-accent); border-color: var(--bax-accent); font-weight: 700; }
+.team-head:has(.inline-country) { column-gap: 4px; white-space: nowrap; }
+@container overlay-panel (max-width: 310px) {
+  .team-head:has(.inline-country) { flex-wrap: wrap; row-gap: 2px; }
+  .team-head > .inline-country { order: 1; flex-basis: 100%; }
+}
 .inline-country { display: inline-flex; align-self: center; }
 .inline-country button { font-size: 10px; line-height: 15px; padding: 0 4px; margin-left: -1px; }
 .inline-country button[aria-pressed=true] { color: var(--bax-accent); border-bottom-color: var(--bax-accent); background: var(--bax-selected-bg); }
-.inline-team, .inline-nick { appearance: none; border: 0; background: none; font: inherit; padding: 1px 2px 1px 0; text-align: left; }
-.inline-team { color: var(--tone); cursor: pointer; font-weight: 700; }
-.inline-nick { display: block; min-width: 0; max-width: 100%; color: inherit; cursor: grab; touch-action: none; user-select: none; }
-.inline-nick i {
-  display: inline-block; width: 5px; height: 9px; margin-right: 4px; opacity: .7;
-  background: radial-gradient(circle at 1px 1px, var(--bax-muted) .8px, transparent 1px) 0 0 / 3px 3px;
-}
-.row.chosen .row-body { background: var(--bax-selected-bg); box-shadow: inset 2px 0 var(--bax-accent); }
-.row.chosen .inline-nick { color: var(--bax-accent); }
-.row.drop-over .row-body, .row.head.targetable:hover .team-head {
-  background: color-mix(in srgb, var(--tone) 16%, transparent); box-shadow: inset 2px 0 var(--tone);
-}
 .country-read { color: var(--bax-soft); font-size: 10px; }
 .roster-reveal button:focus-visible { outline: 1px solid var(--bax-accent); outline-offset: -1px; }
 

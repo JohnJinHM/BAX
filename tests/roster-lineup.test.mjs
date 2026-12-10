@@ -155,3 +155,26 @@ test("a failed submit keeps the draft; a reply for an old match cannot close a n
   const second = editor.submit(); key.value = "66:12"; editor.begin(); resolve(); await second;
   assert.equal(editor.editing.value, true); assert.equal(editor.active.value.enemyCountry, null);
 });
+
+test("confirmation keeps explicit choices for review and saving never submits a lineup", async () => {
+  const m = ref({...early, rosterKnown:true, selfTeam:"alpha", players:[{...self,team:"alpha"},p(2,"Birch","alpha"),p(3,"Ash","alpha"),p(4,"Oak","bravo")]});
+  const key = ref("55:10"), saved = [], remembered = ref(new Set([3,99]));
+  const {useMemoryPicker} = loadTs("../src/overlay/useMemoryPicker.ts");
+  const picker = useMemoryPicker(key,m,remembered,async moves=>saved.push(moves));
+  picker.open({sides:{}, names:{Birch:"ally"}});
+  assert.equal(picker.checked(2),true); assert.equal(picker.checked(3),true);
+  picker.toggle(3); assert.deepEqual(saved,[]);
+  await picker.save(); assert.deepEqual(saved,[{sides:{2:"ally",3:"enemy"},names:{}}]);
+  picker.open(); picker.toggle(2); key.value="another"; assert.equal(picker.opened.value,false);
+});
+
+test("a checkbox on a connecting nickname follows its account through confirmation", async () => {
+  const {useMemoryPicker} = loadTs("../src/overlay/useMemoryPicker.ts");
+  const m=ref(early), saved=[];
+  const picker=useMemoryPicker(ref("55:10"),m,ref(new Set()),async moves=>saved.push(moves));
+  picker.toggle("Ash"); assert.equal(picker.checked("Ash"),true);
+  m.value={...early,rosterKnown:true,selfTeam:"alpha",players:[...early.players,p(7,"Ash","alpha")]};
+  assert.equal(picker.checked(7),true); await picker.save();
+  assert.deepEqual(saved,[{sides:{7:"ally"},names:{}}]);
+  picker.toggle("Oak"); picker.toggle("Oak"); assert.deepEqual(picker.resolved.value.names,{});
+});
