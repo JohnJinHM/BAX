@@ -250,6 +250,27 @@ watch([current, now, meter], () => {
 /** 滑出前计量条停在正中，出现时再滑向实际胜率。 */
 const barShare = computed(() => meter.value && (oddsShown.value || !expanded.value) ? meter.value.share : 0.5);
 
+const postMatch = computed(() => current.value?.phase === "ended" && appearance.value.showPostMatch);
+const outcome = computed(() => {
+  const report = result.value;
+  if (!postMatch.value || !report) return null;
+  if (report.isDraw) return { label: tr("平局"), tone: "draw", winner: null };
+  const winner = report.analysis?.winner;
+  if (winner !== "alpha" && winner !== "bravo") return null;
+  const team = current.value?.selfTeam ?? report.selfTeam;
+  if (team === "alpha" || team === "bravo") {
+    const won = team === winner;
+    return { label: won ? tr("胜利") : tr("失败"), tone: won ? "gain" : "loss", winner };
+  }
+  return { label: tr("{0}获胜", winner === "alpha" ? "Alpha" : "Bravo"), tone: winner, winner };
+});
+// The header also works with a partial roster. Only resolve the bar when both sides are placed.
+const settled = computed(() => {
+  const o = outcome.value, m = meter.value;
+  if (!o || !m || expanded.value) return null;
+  return o.winner == null ? 0.5 : o.winner === m.left.key ? 1 : o.winner === m.right.key ? 0 : null;
+});
+
 // 对局进行中读到计分 HUD 时，战况条顶替胜率条；HUD 消失后换回来。
 const battleStatus = useBattle(captureAvailable);
 const battle = computed(() => captureEnabled.value ? battleStatus.value : null);
@@ -269,13 +290,13 @@ const opening = computed(() => {
   return m.phase === "inBattle" && (elapsed.value == null || elapsed.value <= OPENING_SECS * 1000);
 });
 // 读到计分栏之后战况顶替胜率条；开局这一段两样都留着。
-const meterVisible = computed(() => (!battle.value || opening.value) && (!expanded.value || oddsShown.value));
+const meterVisible = computed(() => (current.value?.phase === "ended" || !battle.value || opening.value) && (!expanded.value || oddsShown.value));
 const floatingAlerts = computed(() => battle.value?.alerts ?? []);
 
 // 顶部原版 HUD 覆盖模式：按 622×115 基准帧自适应等比缩放以完整覆盖原版顶部计分栏，背景自动 100% 不透明，不锁死位置。
 const BASE_COVER_WIDTH = 622;
 const cover = ref<HudCover>({ active: false, width: 0, height: 0 });
-const hudCover = computed(() => captureEnabled.value && cover.value.active && appearance.value.coverTopHud && battle.value != null);
+const hudCover = computed(() => current.value?.phase !== "ended" && captureEnabled.value && cover.value.active && appearance.value.coverTopHud && battle.value != null);
 const hudZoom = computed(() => (hudCover.value && cover.value.width > 0
   ? cover.value.width / BASE_COVER_WIDTH
   : appearance.value.scale));
@@ -555,11 +576,11 @@ watch(appearance, () => requestAnimationFrame(relayout));
     </div>
 
     <header v-if="!hudCover" :data-tauri-drag-region="locked ? undefined : ''">
-      <span class="phase" :class="current?.phase" :data-tauri-drag-region="locked ? undefined : ''">
-        {{ replay ? tr("回放") : current ? phaseNames[current.phase] : "BAX" }}
+      <span class="phase" :class="[current?.phase, outcome && 'verdict', outcome?.tone]" :data-tauri-drag-region="locked ? undefined : ''">
+        {{ replay ? tr("回放") : postMatch ? outcome?.label ?? tr("等待赛果") : current ? phaseNames[current.phase] : "BAX" }}
       </span>
       <span class="map" :title="displayMap ?? undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap }}</span>
-      <span class="timer num" :class="{ countdown: countingDown, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
+      <span v-if="current?.phase !== 'ended'" class="timer num" :class="{ countdown: countingDown, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
       <span class="tools">
         <template v-if="!locked">
           <button :title="expanded ? tr('收起') : tr('展开')" :aria-expanded="expanded" @click="toggleExpanded">
@@ -590,7 +611,17 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </button>
       </span>
     </header>
-    <div v-if="current && !hudCover" class="match-context" role="status">{{ rosterSummary(current, result) || waitingSummary(current) }}</div>
+    <div v-if="current && !hudCover" class="match-meta" :class="{ 'compact-result': postMatch && !expanded }">
+      <div class="match-context" role="status">{{ rosterSummary(current, result) || waitingSummary(current) }}</div>
+      <div v-if="postMatch" class="result-summary" role="status">
+        <template v-if="selfDelta != null">
+          <span class="result-name">{{ expanded ? tr("本场 ELO") : "ELO" }}</span>
+          <AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" />
+          <span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span>
+        </template>
+        <span v-else class="next">{{ result ? tr("本场没有 ELO 变化数据") : tr("比赛已结束 · 等待加分数据") }}</span>
+      </div>
+    </div>
 
     <div v-if="hudCover" class="cover-body" :data-tauri-drag-region="locked ? undefined : ''">
       <BattleStrip v-if="lastBattle" :status="lastBattle" :animations="appearance.animations" compact :draggable="!locked" />
@@ -608,10 +639,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
       @player="id => run(() => commands.openBatracePlayer(id))" />
     <template v-else-if="current">
       <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded"><div class="reveal-content">
-      <div v-if="appearance.showPostMatch && current.phase === 'ended'" class="result-summary" role="status">
-        <template v-if="selfDelta != null"><span>{{ tr("本场 ELO") }}</span><AnimatedNumber :key="current.matchId" class="result-delta" :class="{ gain: selfDelta > 0, loss: selfDelta < 0 }" :value="selfDelta" signed :enabled="appearance.animations" /><span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span></template>
-        <span v-else class="next">{{ result ? tr("本场没有 ELO 变化数据") : tr("比赛已结束 · 等待加分数据") }}</span>
-      </div>
       <TransitionGroup ref="roster" tag="ul" name="row" class="roster" :style="{ '--n': items.length }">
         <li
           v-for="(item, index) in items"
@@ -675,7 +702,8 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="side-title">{{ meter.left.title }}</span>
             <AnimatedNumber class="side-avg" :value="meter.left.averageValue" :enabled="appearance.animations" />
           </span>
-          <span v-if="meter.known" class="odds num">
+          <span v-if="settled != null" class="odds odds-label">{{ meter.known ? tr("赛前 {0}", percent(meter.share)) : "—" }}</span>
+          <span v-else-if="meter.known" class="odds num">
             <span :class="meter.left.tone"><AnimatedNumber :key="`l${oddsShown}`" :value="meter.share * 100" :enabled="appearance.animations" />%</span>
             <span class="odds-label">{{ compactLabel("胜率") }}</span>
             <span :class="meter.right.tone"><AnimatedNumber :key="`r${oddsShown}`" :value="100 - Math.round(meter.share * 100)" :enabled="appearance.animations" />%</span>
@@ -686,9 +714,10 @@ watch(appearance, () => requestAnimationFrame(relayout));
             <span class="side-title">{{ meter.right.title }}</span>
           </span>
         </div>
-        <div class="bar" :class="{ unknown: !meter.known }">
-          <span class="fill" :class="meter.left.tone" :style="{ width: `${barShare * 100}%` }" />
+        <div class="bar" :class="{ unknown: !meter.known && settled == null, settled: settled != null, sweep: settled != null && meter.known }" :style="{ '--prediction': meter.share * 100 + '%' }">
+          <span class="fill" :class="meter.left.tone" :style="{ width: `${(settled ?? barShare) * 100}%` }" />
           <span class="fill" :class="meter.right.tone" />
+          <i v-if="settled != null && meter.known" class="prediction-tick" aria-hidden="true" />
         </div>
       </section>
       </div></div>
@@ -1094,9 +1123,23 @@ header {
   transition: width 420ms var(--reveal-easing);
 }
 
-.bar .fill:last-child {
+.bar .fill:nth-child(2) {
   flex: 1;
 }
+
+.compact-result { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-top: 3px; }
+.compact-result .match-context { margin: 0; }
+.compact-result .result-summary { align-items: baseline; margin-left: auto; padding: 0; gap: 5px; }
+.compact-result .result-delta { font-size: 18px; order: 2; }
+.compact-result .result-name { font-size: 10px; color: var(--bax-muted); order: 1; }
+.compact-result .result-total { margin-right: 3px; }
+.phase.verdict { font-size: 15px; font-weight: 700; color: var(--tone, var(--bax-overlay-value)); }
+.phase.verdict.gain { color: var(--bax-good); }
+.phase.verdict.loss { color: var(--bax-bad); }
+.bar.settled { position: relative; gap: 0; }
+.prediction-tick { position: absolute; top: -2px; bottom: -2px; left: clamp(1px, var(--prediction), calc(100% - 1px)); width: 2px; transform: translateX(-50%); background: var(--bax-overlay-value); box-shadow: 0 0 0 1px var(--bax-surface); pointer-events: none; }
+.bar.sweep .fill:first-child { animation: settle-odds 720ms 250ms var(--reveal-easing) backwards; }
+@keyframes settle-odds { from { width: var(--prediction); } }
 
 .bar.unknown .fill {
   background: var(--bax-surface-2);

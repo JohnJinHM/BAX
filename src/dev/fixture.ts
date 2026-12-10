@@ -389,7 +389,7 @@ export function fixtureReport(id: number): MatchReportView | null {
       name: p.name,
       team: p.team,
       oldRating: old,
-      newRating: old == null ? null : old + (playerWon ? 9 + Math.round(rand() * 8) : -(8 + Math.round(rand() * 8))),
+      newRating: old == null || row.isDraw ? old : old + (playerWon ? 9 + Math.round(rand() * 8) : -(8 + Math.round(rand() * 8))),
       deployedValue: deployed,
       destructionScore: [...units.values()].reduce((sum, u) => sum + u.scoredDeployments.reduce((n, s) => n + s.destructionScore, 0), 0),
       lossesScore: Math.round(deployed * (0.4 + rand() * 0.5)),

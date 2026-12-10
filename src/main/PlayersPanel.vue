@@ -14,6 +14,7 @@ import { useNow } from "../shared/useNow";
 import { openPlayer, playerSource, selectedPlayer, setPlayerSource } from "./navigation";
 import BatracePlayerSearch from "./BatracePlayerSearch.vue";
 import PlayerDetailView from "./PlayerDetailView.vue";
+import SidebarIdentity from "./SidebarIdentity.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { shown } from "../shared/player-display";
@@ -145,15 +146,13 @@ function title(hit: PlayerHit): string {
             @keydown.space.self.prevent="openPlayer(hit.id)"
             @click="openPlayer(hit.id)"
           >
-            <div class="row-top">
-              <span class="player-labels">
-                <span class="name" :title="title(hit)">{{ title(hit) }}</span>
-                <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
-                <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
-                <PlayerRatingBadge :rating="sidebarRatings[hit.id]" />
-              </span>
-              <span class="elo num">{{ rating(hit.rating) }}</span>
-            </div>
+            <SidebarIdentity>
+              <template #name><span class="name" :title="title(hit)">{{ title(hit) }}</span></template>
+              <template #value><span class="elo num">{{ rating(hit.rating) }}</span></template>
+              <PlayerRatingBadge :rating="sidebarRatings[hit.id]" />
+              <UnitPreferenceBadge v-if="shown(snapshot, 'sidebar', 'unitPreference')" :preference="preferences[hit.id]" />
+              <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, hit, hit.traceCount)" />
+            </SidebarIdentity>
             <div class="row-sub hint">
               <span>ID {{ hit.id }}</span>
               <span v-if="filter === 'abnormal' && hit.observedWarnings" class="note-mark">{{ tr("曾标记 {0}", hit.observedWarnings) }}</span>
@@ -240,14 +239,6 @@ li.active {
   background: var(--bax-selected-bg);
   box-shadow: inset 2px 0 0 var(--bax-selected-edge);
 }
-
-.row-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  align-items: baseline;
-  gap: 4px;
-}
-.player-labels { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; min-width: 0; }
 
 .name {
   min-width: 0;

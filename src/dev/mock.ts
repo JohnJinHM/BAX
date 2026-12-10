@@ -290,6 +290,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   }
   const saved = localStorage.getItem("bax.dev.ui");
   if (saved) fixtureSnapshot.ui = { ...fixtureSnapshot.ui, ...JSON.parse(saved) };
+  if (params.get("ratingDemo") === "sidebar") {
+    fixtureSnapshot.ui[displaySettingsKey] = { pages: { sidebar: { rating: "strength" } } };
+  }
   // Separate preview tabs emulate the native app's window-wide settings snapshot.
   window.addEventListener("storage", event => {
     if (event.key !== "bax.dev.ui") return;
@@ -323,7 +326,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     };
   }
   if (params.has("ended") && fixtureSnapshot.current) {
-    fixtureSnapshot.current.matchId = 8999927;
+    const mode = params.get("ended");
+    const sample = fixtureMatches.find(m => mode === "win" ? m.won === true : mode === "loss" ? m.won === false
+      : mode === "draw" ? m.isDraw : mode === "pending" ? m.report.state === "pending" : false);
+    fixtureSnapshot.current.matchId = sample?.matchId ?? 8999927;
     fixtureSnapshot.current.phase = "ended";
     fixtureSnapshot.current.endedAt = Date.now();
     fixtureSnapshot.alert = null;

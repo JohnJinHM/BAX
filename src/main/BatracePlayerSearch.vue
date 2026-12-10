@@ -9,6 +9,7 @@ import { shown } from "../shared/player-display";
 import { archiveBadges } from "../shared/roster";
 import PlayerBadges from "../shared/PlayerBadges.vue";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
+import SidebarIdentity from "./SidebarIdentity.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { usePlayerValues } from "../shared/usePlayerValues";
@@ -84,13 +85,13 @@ async function search() {
   <ul v-if="result?.players.length" :aria-label="tr('BATrace 搜索结果')">
     <li v-for="hit in result.players" :key="hit.id">
       <div class="result" :class="{ selected: selected === hit.id }" @click="emit('select', hit)">
-        <span class="identity">
-          <button type="button" class="nickname" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button>
+        <SidebarIdentity>
+          <template #name><button type="button" class="nickname" :title="hit.name || `ID ${hit.id}`" :aria-pressed="selected === hit.id" @click.stop="emit('select', hit)">{{ hit.name || `ID ${hit.id}` }}</button></template>
+          <template #value><small v-if="hit.level != null" class="hint">{{ tr("等级 {0}", hit.level) }}</small></template>
+          <PlayerRatingBadge :rating="playerRatings[hit.id]" />
           <UnitPreferenceBadge :preference="preferences[hit.id]" />
           <PlayerBadges page="sidebar" :row="archiveBadges(hit.id, snapshot?.current, profiles[hit.id], profiles[hit.id]?.traceCount)" />
-          <PlayerRatingBadge :rating="playerRatings[hit.id]" />
-          <small v-if="hit.level != null" class="hint">{{ tr("等级 {0}", hit.level) }}</small>
-        </span>
+        </SidebarIdentity>
         <small class="hint">ID {{ hit.id }}</small>
         <small v-if="hit.steam_id" class="hint">Steam64 {{ hit.steam_id }}</small>
       </div>
@@ -106,7 +107,5 @@ ul { list-style: none; margin: 0; padding: 0; }
 .result:hover { background: var(--bax-surface-2); }
 .result.selected { background: var(--bax-selected-bg); }
 .result { cursor: pointer; }
-.identity { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .nickname { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
-.identity small { flex: none; margin-left: auto; }
 </style>
