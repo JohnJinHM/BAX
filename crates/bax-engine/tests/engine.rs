@@ -1410,6 +1410,7 @@ async fn batrace_search_works_before_the_first_game_and_preserves_steam64()
         .expect("已保存打开的玩家");
     assert_eq!(selected.steam_id.as_deref(), Some(steam));
     assert_eq!(selected.name.as_deref(), Some("桜 & Dune"));
+    assert!(engine.search_players("", 1).await?[0].last_seen_at.is_some());
     assert_eq!(selected.first_seen_at, None);
     assert_eq!(selected.fetched_at, None);
     engine.refresh_player(PlayerId(201)).await?;

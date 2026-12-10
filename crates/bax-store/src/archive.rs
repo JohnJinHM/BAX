@@ -178,6 +178,27 @@ impl Store {
         }
     }
 
+    /// 为用户主动打开的 BATrace 搜索结果记录访问时间。与日志相遇、资料抓取分别保存。
+    pub fn save_viewed_player(
+        &mut self,
+        id: PlayerId,
+        name: &str,
+        steam_id: Option<&str>,
+        level: Option<i64>,
+        at: Timestamp,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.save_player_identity(id, name, steam_id, level)?;
+        tx.execute(
+            "INSERT INTO settings(key, value) VALUES ('players.viewed.' || ?1, CAST(?2 AS TEXT))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value
+             WHERE CAST(settings.value AS INTEGER) < ?2",
+            params![id_to_db(id.get()), at.as_millis()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 按名字或 ID 查找玩家。查询为空时列出最近见过的玩家。
     ///
     /// 名字同时在接口资料与日志里的名字中查找，不区分英文大小写。完全匹配 ID 的排在最前，
@@ -238,7 +259,9 @@ impl Store {
             "rated" => "rating IS NOT NULL",
             _ => "1 = 1",
         };
-        let sql = format!("WITH hits AS (SELECT p.id, p.name, p.last_log_name, p.rating, p.level, p.last_seen_at,
+        let sql = format!("WITH hits AS (SELECT p.id, p.name, p.last_log_name, p.rating, p.level,
+                    CASE WHEN p.last_seen_at IS NULL OR CAST(v.value AS INTEGER) > p.last_seen_at
+                         THEN CAST(v.value AS INTEGER) ELSE p.last_seen_at END AS last_seen_at,
                     (SELECT COUNT(*) FROM match_players mp JOIN matches m ON m.id = mp.match_id
                       WHERE mp.player_id = p.id AND (m.self_id IS NULL OR m.self_id <> mp.player_id)) AS encounters,
                     EXISTS (SELECT 1 FROM notes n WHERE n.player_id = p.id) AS has_note,
@@ -247,6 +270,7 @@ impl Store {
                             AND mp.team IN ('alpha', 'bravo') AND mp.player_id IS NOT ?5) AS in_match,
                     p.trace_count, w.raw AS observed_warnings
              FROM players p
+             LEFT JOIN settings v ON v.key = 'players.viewed.' || p.id
              LEFT JOIN reference_data w ON w.key = 'player-warning/' || p.id
              WHERE ?1 = ''
                 OR p.id = ?2
@@ -493,6 +517,36 @@ mod tests {
             store.note(PlayerId(101)).expect("读取").map(|n| n.body),
             Some("备注".into())
         );
+    }
+
+    #[test]
+    fn opening_search_result_updates_recency_without_fabricating_an_encounter() {
+        let mut store = sample();
+        let id = PlayerId(777);
+        store
+            .save_viewed_player(id, "Elm", None, None, t(100_000))
+            .expect("读取或保存测试玩家");
+        store
+            .save_viewed_player(id, "Elm", None, None, t(50))
+            .expect("读取或保存测试玩家");
+        let hits = store.search_players("", 2).expect("读取或保存测试玩家");
+        assert_eq!(
+            (hits[0].id, hits[0].last_seen_at, hits[0].encounters),
+            (id, Some(t(100_000)), 0)
+        );
+        let player = store
+            .player(id)
+            .expect("读取或保存测试玩家")
+            .expect("读取或保存测试玩家");
+        assert_eq!(
+            (player.first_seen_at, player.last_seen_at, player.fetched_at),
+            (None, None, None)
+        );
+        store
+            .save_viewed_player(PlayerId(201), "Dune", None, None, t(100_001))
+            .expect("读取或保存测试玩家");
+        let newer = &store.search_players("", 1).expect("读取或保存测试玩家")[0];
+        assert_eq!((newer.id, newer.encounters), (PlayerId(201), 1));
     }
 
     #[test]

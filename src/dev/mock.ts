@@ -272,6 +272,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   const airState = params.has("noair") ? null : previewAir();
   const emptyPlayers = params.has("emptyPlayers");
   const knownPlayers = new Set<number>();
+  const viewedAt = new Map<number, number>();
   const refreshedAt = new Map<number, number>();
   if (emptyPlayers) {
     fixtureSnapshot.current = null;
@@ -582,7 +583,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return null;
       }
       case "save_batrace_player": {
-        knownPlayers.add((args as { hit: { id: number } }).hit.id);
+        const { hit } = args as { hit: { id: number } };
+        knownPlayers.add(hit.id);
+        viewedAt.set(hit.id, Date.now());
         return null;
       }
       case "player_detail": {
@@ -668,6 +671,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "search_players": {
         const { query = "", sort = "recent", filter = "all", limit = 80, offset = 0 } = args as { query?: string; sort?: string; filter?: string; limit?: number; offset?: number };
         const hits = fixtureHits(query).filter(p => !emptyPlayers || knownPlayers.has(p.id))
+          .map(p => ({ ...p, lastSeenAt: Math.max(emptyPlayers ? 0 : p.lastSeenAt ?? 0, viewedAt.get(p.id) ?? 0) || null,
+            encounters: emptyPlayers ? 0 : p.encounters }))
           .filter(p => {
             switch (filter) {
               case "favorite": return p.isFavorite;

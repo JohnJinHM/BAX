@@ -229,13 +229,15 @@ impl Engine {
         if hit.id == 0 {
             return Err(CommandError::Rejected("玩家 ID 无效".into()));
         }
+        let at = self.clock.now();
         self.read(move |store| {
             store
-                .save_player_identity(
+                .save_viewed_player(
                     PlayerId(hit.id),
                     &hit.name,
                     hit.steam_id.as_deref(),
                     hit.level,
+                    at,
                 )
                 .map_err(|err| err.to_string())
         })
