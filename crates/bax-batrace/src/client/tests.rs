@@ -7,6 +7,26 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::*;
 use crate::error::ErrorKind;
 
+#[derive(Debug, Default)]
+pub(super) struct RequestTally(Mutex<Vec<ApiSource>>);
+
+impl RequestObserver for RequestTally {
+    fn record_attempt(&self, source: ApiSource) {
+        self.0.lock().expect("请求记录").push(source);
+    }
+}
+
+impl RequestTally {
+    pub(super) fn count(&self, source: ApiSource) -> usize {
+        self.0
+            .lock()
+            .expect("请求记录")
+            .iter()
+            .filter(|&&request| request == source)
+            .count()
+    }
+}
+
 const PLAYER_INFO: &str = include_str!("../../../../fixtures/batrace/player_info.json");
 const MATCH_REPORT: &str = include_str!("../../../../fixtures/batrace/match_report.json");
 const PLAYER_MATCHES: &str = include_str!("../../../../fixtures/batrace/player_matches.json");
@@ -536,4 +556,46 @@ async fn rate_limit_cooldown_is_shared_with_authoritative_lookups() {
         server.received_requests().await.expect("test result").len(),
         1
     );
+}
+#[tokio::test]
+async fn ban_board_accepts_only_a_complete_nonempty_unique_public_listing() {
+    for (body, good) in [
+        (
+            r#"{"offset":0,"total":2,"leaderboard":[{"id":3,"name":"Ibis"},{"id":7,"name":"Finch"}]}"#,
+            true,
+        ),
+        (
+            r#"{"offset":0,"total":2,"leaderboard":[{"id":3,"name":"Ibis"}]}"#,
+            false,
+        ),
+        (
+            r#"{"offset":1,"total":1,"leaderboard":[{"id":3,"name":"Ibis"}]}"#,
+            false,
+        ),
+        (
+            r#"{"offset":0,"total":2,"leaderboard":[{"id":3},{"id":3}]}"#,
+            false,
+        ),
+        (r#"{"offset":0,"total":1,"leaderboard":[{"id":0}]}"#, false),
+        (r#"{"offset":0,"total":0,"leaderboard":[]}"#, false),
+        (r#"{"reports":[{"id":3,"abnormal":true}]}"#, false),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/leaderboard/ban"))
+            .and(query_param("offset", "0"))
+            .respond_with(json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let r = client(&server).ban_board_at(&server.uri()).await;
+        if good {
+            assert_eq!(
+                r.expect("完整榜").keys().copied().collect::<Vec<_>>(),
+                [PlayerId(3), PlayerId(7)]
+            );
+        } else {
+            assert!(r.is_err(), "{body}");
+        }
+    }
 }

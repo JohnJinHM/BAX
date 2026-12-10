@@ -123,8 +123,11 @@ test('different options on one base unit stay separate in batches', () => {
 });
 
 test('all variant thumbnails are packaged locally', async () => {
-  const data = JSON.parse(await readFile(new URL('../crates/bax-engine/src/unit-variants.json', import.meta.url), 'utf8'));
-  for (const thumbnail of new Set([...data.units, ...data.options].map(x => x.thumbnail).filter(Boolean))) {
-    await access(new URL(`../public/unit-icons/${thumbnail}`, import.meta.url));
+  for (const version of ['1.1.0.2', '1.1.1.1', '1.2.0.3', '1.2.2.1', '1.3.0']) {
+    const data = JSON.parse(await readFile(new URL(`../crates/bax-core/src/unit-catalog/${version}.json`, import.meta.url), 'utf8'));
+    const thumbnails = [...Object.values(data.appearances).map(row => row[0]), ...Object.values(data.options).map(row => row[8])];
+    for (const thumbnail of new Set(thumbnails.filter(Boolean))) {
+      await access(new URL(`../public/unit-icons/${thumbnail}`, import.meta.url));
+    }
   }
 });

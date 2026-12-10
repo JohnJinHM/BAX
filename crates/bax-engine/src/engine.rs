@@ -1,7 +1,7 @@
 //! 引擎的对外句柄。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -14,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::api_requests::RequestMeter;
 use crate::clock::Clock;
 use crate::config::EngineConfig;
 use crate::logthread::LogSource;
@@ -182,6 +183,7 @@ pub struct Engine {
     task: JoinHandle<()>,
     /// 单独刷新一名玩家时直接用它发请求，不占用会话。
     client: BatraceClient,
+    request_meter: Arc<RequestMeter>,
     store_path: PathBuf,
     log_index: Arc<Mutex<crate::match_files::LogIndex>>,
     replay_availability: Arc<crate::replay::ReplayAvailability>,
@@ -202,8 +204,19 @@ pub struct Engine {
 }
 
 impl Engine {
+    pub async fn ban_board(&self) -> Result<BTreeMap<PlayerId, String>, ApiError> {
+        self.client.ban_board().await
+    }
+
     pub async fn check_data_sources(&self) -> Vec<bax_batrace::client::SourceCheck> {
         self.client.check_sources().await
+    }
+
+    pub async fn api_request_counts(&self) -> Result<bax_store::ApiRequestCounts, CommandError> {
+        let meter = Arc::clone(&self.request_meter);
+        tokio::task::spawn_blocking(move || meter.counts())
+            .await
+            .map_err(|err| CommandError::Rejected(err.to_string()))?
     }
 
     pub async fn search_batrace_players(
@@ -229,15 +242,34 @@ impl Engine {
         if hit.id == 0 {
             return Err(CommandError::Rejected("玩家 ID 无效".into()));
         }
+        let at = self.clock.now();
         self.read(move |store| {
             store
-                .save_player_identity(
+                .save_viewed_player(
                     PlayerId(hit.id),
                     &hit.name,
                     hit.steam_id.as_deref(),
                     hit.level,
+                    at,
                 )
                 .map_err(|err| err.to_string())
+        })
+        .await
+    }
+
+    /// 用本机账号隔离用户手动确认的开局队友。
+    pub async fn roster_teammates(
+        &self,
+        owner: PlayerId,
+        changes: BTreeMap<PlayerId, bool>,
+    ) -> Result<std::collections::BTreeSet<PlayerId>, CommandError> {
+        if owner.get() == 0 {
+            return Err(CommandError::Rejected("玩家 ID 无效".into()));
+        }
+        self.read(move |store| {
+            store
+                .roster_teammates(owner, &changes)
+                .map_err(|e| e.to_string())
         })
         .await
     }
@@ -273,7 +305,12 @@ impl Engine {
         })?;
         let store_path = config.store_path.clone();
         let log_zone = config.log_zone;
-        let client = BatraceClient::new(config.api.clone())?;
+        let request_meter = Arc::new(RequestMeter::new(
+            store_path.parent().unwrap_or(Path::new(".")),
+            Arc::clone(&clock),
+        ));
+        let client =
+            BatraceClient::new(config.api.clone())?.with_request_observer(request_meter.clone());
 
         let saved_source = store.setting::<LogSource>(LOG_DIR_KEY).ok().flatten();
         let log_dir_source = match (&config.log_dir, &saved_source) {
@@ -353,6 +390,7 @@ impl Engine {
             snapshots,
             task,
             client,
+            request_meter,
             store_path,
             log_index: Default::default(),
             log_zone,
@@ -599,11 +637,12 @@ impl Engine {
             let rows = store
                 .player_fights(id, self_id)
                 .map_err(|err| err.to_string())?;
-            let catalog = postmatch::cached_catalog(store).map_err(|e| e.to_string())?;
             let fights = rows
                 .into_iter()
                 .map(|row| {
-                    let specs = crate::specs::infer(&row.units)
+                    let version = row.game_version.as_deref();
+                    let catalog = bax_core::unit_catalog::kinds(version);
+                    let specs = crate::specs::infer(&row.units, version)
                         .into_iter()
                         .flatten()
                         .map(|id| crate::specs::entry(vec![id], 1))
@@ -613,7 +652,7 @@ impl Engine {
                         .filter(|_| row.mode == crate::MatchMode::Ranked);
                     let values = model_values
                         .as_ref()
-                        .and_then(|models| crate::unit_preferences::class_values(&catalog, models));
+                        .and_then(|models| crate::unit_preferences::class_values(catalog, models));
                     let mut composition = BTreeMap::new();
                     let mut opening = Vec::new();
                     let mut deployed_units = Vec::new();
@@ -1019,6 +1058,19 @@ impl Engine {
 
     /// 导出本场战报。玩家档案和本地比赛记录共用相同的归档。
     pub async fn report_file(&self, id: MatchId) -> Result<PathBuf, CommandError> {
+        let raw = self.read_or_fetch_report(id).await?;
+        let dir = self.store_path.with_file_name("match-reports");
+        tokio::task::spawn_blocking(move || crate::match_files::export_report(&dir, id, &raw))
+            .await
+            .map_err(|e| CommandError::Rejected(e.to_string()))?
+            .map_err(|e| CommandError::Rejected(format!("保存战报文件失败：{e}")))
+    }
+
+    pub async fn lookup_match_report(&self, id: MatchId) -> Result<(), CommandError> {
+        self.read_or_fetch_report(id).await.map(drop)
+    }
+
+    async fn read_or_fetch_report(&self, id: MatchId) -> Result<String, CommandError> {
         let archived = self
             .read(move |store| {
                 if store.report_cancelled(id).map_err(|e| e.to_string())? {
@@ -1038,13 +1090,7 @@ impl Engine {
                 self.archive_fetched_report(id, report).await?
             }
         };
-        let dir = self.store_path.with_file_name("match-reports");
-        let path =
-            tokio::task::spawn_blocking(move || crate::match_files::export_report(&dir, id, &raw))
-                .await
-                .map_err(|e| CommandError::Rejected(e.to_string()))?
-                .map_err(|e| CommandError::Rejected(format!("保存战报文件失败：{e}")))?;
-        Ok(path)
+        Ok(raw)
     }
 
     async fn archive_fetched_report(
@@ -1065,7 +1111,6 @@ impl Engine {
                     .map_err(|e| e.to_string())?;
                 Ok((
                     crate::reports::ReportEvent {
-                        catalog_changed: false,
                         pending: store.pending_reports().map_err(|e| e.to_string())?,
                         archived: Some((id, players)),
                     },

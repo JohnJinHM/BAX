@@ -48,6 +48,7 @@ pub(super) fn consumption(
     info: &MatchInfo,
     analysis: &MatchAnalysis,
     kinds: &HashMap<i64, UnitKind>,
+    version: Option<&str>,
 ) -> Vec<SupplyPlayer> {
     info.data
         .iter()
@@ -68,9 +69,9 @@ pub(super) fn consumption(
                     continue;
                 }
                 let kind = unit.id.and_then(|id| kinds.get(&id));
-                let appearance = unit
-                    .id
-                    .and_then(|id| crate::variants::resolve(id, &unit.option_ids));
+                let appearance = unit.id.and_then(|id| {
+                    bax_core::unit_catalog::appearance(version, id, &unit.option_ids)
+                });
                 let name = appearance
                     .as_ref()
                     .map(|a| a.name.clone())

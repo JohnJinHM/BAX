@@ -122,17 +122,17 @@ fn local_samples(
     cache: &Cache,
     player: PlayerId,
     limit: usize,
-    catalog: &mut Option<bax_store::UnitCatalog>,
 ) -> Result<Vec<LocalSample>, StoreError> {
     let mut samples = Vec::new();
     for id in store.rated_player_report_ids(player)? {
         let score = match cache.get(id) {
             Some(score) => score,
             None => {
-                if catalog.is_none() {
-                    *catalog = Some(crate::postmatch::cached_catalog(store)?);
-                }
-                let kinds = catalog.as_ref().expect("目录已读取");
+                let game = store.match_record(id)?;
+                let version = game
+                    .as_ref()
+                    .and_then(|record| record.game_version.as_deref());
+                let kinds = bax_core::unit_catalog::kinds(version);
                 let score = Arc::new(
                     store
                         .report(id)?
@@ -141,10 +141,7 @@ fn local_samples(
                         .map(|info| match_score(&info, kinds))
                         .unwrap_or_default(),
                 );
-                // 目录还没取到时算不出打法，等目录到了重算。
-                if !kinds.is_empty() {
-                    cache.put(id, Arc::clone(&score));
-                }
+                cache.put(id, Arc::clone(&score));
                 score
             }
         };
@@ -167,12 +164,10 @@ pub(crate) fn local_sample_ids(
     cache: &Cache,
     player: PlayerId,
 ) -> Result<HashSet<MatchId>, StoreError> {
-    Ok(
-        local_samples(store, cache, player, WANTED_MATCHES, &mut None)?
-            .into_iter()
-            .map(|sample| sample.id)
-            .collect(),
-    )
+    Ok(local_samples(store, cache, player, WANTED_MATCHES)?
+        .into_iter()
+        .map(|sample| sample.id)
+        .collect())
 }
 
 pub(crate) fn ratings(
@@ -180,7 +175,6 @@ pub(crate) fn ratings(
     cache: &Cache,
     players: Vec<PlayerId>,
 ) -> Result<BTreeMap<PlayerId, StrengthRating>, StoreError> {
-    let mut catalog = None;
     let mut out = BTreeMap::new();
     let records = store.players(&players)?;
     for player in players {
@@ -191,7 +185,7 @@ pub(crate) fn ratings(
             .and_then(|raw| serde_json::from_str::<PlayerInfoResponse>(raw).ok())
             .and_then(|profile| profile.stat_info)
             .and_then(|stats| career(&stats));
-        let local = local_samples(store, cache, player, MAX_MATCHES, &mut catalog)?;
+        let local = local_samples(store, cache, player, MAX_MATCHES)?;
         let mut performances: Vec<_> = local.iter().map(|sample| sample.performance).collect();
         let shares: Vec<_> = local.iter().filter_map(|sample| sample.share).collect();
         // 本地没有完整战报的场次用比赛摘要补上。

@@ -467,6 +467,5 @@ export function fixtureReport(id: number): MatchReportView | null {
     selfId: row.selfTeam === "spectators" ? null : fixtureSnapshot.selfId,
     selfTeam: row.selfTeam,
     fetchedAt: now - 3_600_000,
-    catalogFetchedAt: now - 86_400_000,
   };
 }

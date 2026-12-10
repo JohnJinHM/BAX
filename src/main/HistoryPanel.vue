@@ -21,6 +21,26 @@ const failure = ref<string | null>(null);
 const exhausted = ref(false);
 const loading = ref(false);
 let sequence = 0;
+const openedId = ref<number | null>(null), fetching = ref(false), lookupError = ref("");
+let lookupSequence = 0;
+const numericId = computed(() => {
+  const text = query.value.trim(), id = Number(text);
+  return /^\d+$/.test(text) && Number.isSafeInteger(id) && id > 0 ? id : null;
+});
+async function lookup() {
+  const id = numericId.value;
+  if (id == null || historyPlayer.value || fetching.value) return;
+  const ticket = ++lookupSequence;
+  if (loading.value) { window.clearTimeout(timer); await load(); }
+  if (ticket !== lookupSequence || failure.value || rows.value.length || id === openedId.value) return;
+  fetching.value = true; lookupError.value = "";
+  try {
+    await commands.lookupMatchReport(id);
+    if (ticket === lookupSequence) { openedId.value = id; selectMatch(id); }
+  } catch (error) {
+    if (ticket === lookupSequence) lookupError.value = errorText(error);
+  } finally { if (ticket === lookupSequence) fetching.value = false; }
+}
 
 async function load(more = false) {
   if (more && (loading.value || exhausted.value)) return;
@@ -42,7 +62,7 @@ async function load(more = false) {
     rows.value = next;
     exhausted.value = atEnd;
     failure.value = null;
-    if (selectedMatch.value == null || ((query.value.trim() || historyPlayer.value) && !next.some(r => r.matchId === selectedMatch.value))) {
+    if (selectedMatch.value == null || ((query.value.trim() || historyPlayer.value) && selectedMatch.value !== openedId.value && !next.some(r => r.matchId === selectedMatch.value))) {
       selectedMatch.value = rows.value.find((r) => r.report.state === "ready")?.matchId ?? rows.value[0]?.matchId ?? null;
     }
   } catch (error) {
@@ -54,6 +74,7 @@ async function load(more = false) {
 
 onMounted(() => void load());
 watch([query, historyPlayer], () => {
+  ++lookupSequence; openedId.value = null; fetching.value = false; lookupError.value = "";
   ++sequence;
   rows.value = [];
   failure.value = null;
@@ -61,7 +82,7 @@ watch([query, historyPlayer], () => {
   window.clearTimeout(timer);
   timer = window.setTimeout(() => void load(), 200);
 });
-onBeforeUnmount(() => { ++sequence; window.clearTimeout(timer); });
+onBeforeUnmount(() => { ++lookupSequence; ++sequence; window.clearTimeout(timer); });
 // 有新比赛、新战报或者队列变了就刷新列表
 watch(
   [() => snapshot.value?.archive.seq, () => snapshot.value?.current?.matchId, () => snapshot.value?.current?.phase],
@@ -104,8 +125,8 @@ function reportTitle(row: HistoryRow): string | undefined {
 <template>
   <div class="layout">
     <section class="card list">
-      <label class="history-search">{{ tr("查询过往对局") }}
-        <input v-model="query" type="search" :placeholder="tr('地图、玩家名、玩家或对局 ID')" />
+      <label class="history-search">{{ tr("查询对局") }}
+        <input v-model="query" type="search" :placeholder="tr('地图、玩家名、玩家或对局 ID')" @keydown.enter.prevent="!$event.isComposing && lookup()" />
       </label>
       <button v-if="historyPlayer" class="scope" :aria-label="tr('取消玩家筛选：{0}', historyPlayer.name)" @click="clearHistoryPlayer">{{ historyPlayer.name }} ×</button>
       <div class="row">
@@ -144,6 +165,14 @@ function reportTitle(row: HistoryRow): string | undefined {
       </ul>
       <button v-if="rows.length && !exhausted" class="more" :disabled="loading" @click="load(true)">{{ tr("更多") }}</button>
       <p v-if="loading" class="hint" role="status">{{ tr("正在查询…") }}</p>
+      <div v-else-if="!rows.length && !failure && numericId && !historyPlayer">
+        <p v-if="openedId" class="hint" role="status">{{ tr("已打开对局 #{0}", openedId) }}</p>
+        <template v-else>
+          <p class="hint" role="status">{{ fetching ? tr("正在读取战报…") : tr("本机未找到此对局。") }}</p>
+          <button :disabled="fetching" @click="lookup">{{ tr("按 ID 读取战报 #{0}", numericId) }}</button>
+          <p v-if="lookupError" class="error" role="alert">{{ lookupError }}</p>
+        </template>
+      </div>
       <p v-else-if="!rows.length && !failure && (query.trim() || historyPlayer)" class="hint" role="status">{{ tr("没有找到符合条件的对局。") }}</p>
       <p v-else-if="!rows.length && !failure" class="hint">{{ tr("还没有比赛记录。展开「日志」可导入历史比赛。") }}</p>
     </section>

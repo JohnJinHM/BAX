@@ -6,9 +6,17 @@ import { useSnapshot } from "../shared/engine";
 import { useSetting } from "../shared/settings";
 import { autoRosterLineup, type RosterLineup } from "../shared/roster-lineup";
 import { useLocalRosterLineup } from "./useLocalRosterLineup";
+import { useTeammateMemory } from "./useTeammateMemory";
+import { commands } from "../shared/engine";
+import type { MatchView } from "../shared/bindings/MatchView";
+import type { RosterMoves } from "../shared/roster-lineup";
 
-export function useRosterLineupAdapter(matchKey: Readonly<Ref<string>>) {
+export function useRosterLineupAdapter(matchKey: Readonly<Ref<string>>, match: Readonly<Ref<MatchView | null>>,
+  owner: Readonly<Ref<number | null>>, onError: (e: unknown) => void, persist = commands.rosterTeammates) {
   const local = useLocalRosterLineup(matchKey);
+  const memory = useTeammateMemory(matchKey, match, owner, persist, onError);
+  const confirmed = () => { local.applied.value = { ...local.applied.value, sides: {}, names: {} }; };
+  watch(() => match.value?.rosterKnown, (known, before) => { if (known && !before) confirmed(); }, { flush: "sync" });
   const snapshot = useSnapshot();
   const settings = useSetting(snapshot, "ui.overlay");
   const air = useAir();
@@ -20,7 +28,7 @@ export function useRosterLineupAdapter(matchKey: Readonly<Ref<string>>) {
   const automatic = autoRosterLineup();
   const applied = computed(() => predict.value ? current.value?.lineup ?? automatic : local.applied.value);
 
-  async function commit(key: string, lineup: RosterLineup) {
+  async function applyLineup(key: string, lineup: RosterLineup) {
     if (!key || key !== matchKey.value) throw Error(tr("对局已变化，请重新打开分队"));
     if (!predict.value) return local.commit(key, lineup);
     const revision = await invoke<number>("set_air_lineup", { matchKey: key, lineup });
@@ -40,6 +48,15 @@ export function useRosterLineupAdapter(matchKey: Readonly<Ref<string>>) {
       check();
     });
   }
-  return { applied, commit, submitLabel: () => predict.value ? tr("刷新预测") : tr("应用分队"),
+  async function commit(key: string, lineup: RosterLineup, moves: RosterMoves, resetPending = false) {
+    if (!key || key !== matchKey.value) throw new Error(tr("对局已变化，请重新打开分队"));
+    const official = match.value?.rosterKnown;
+    // A reset cancels unresolved moves that the user has now removed from the lineup.
+    if (resetPending) memory.clearPending();
+    await memory.apply(moves);
+    await applyLineup(key, lineup);
+    if (match.value?.rosterKnown && !official) confirmed();
+  }
+  return { applied, remembered: memory.remembered, commit, submitLabel: () => predict.value ? tr("刷新预测") : tr("应用分队"),
     dirtyLabel: () => predict.value ? tr("分队已修改 · 预测待刷新") : tr("分队已修改 · 待应用") };
 }

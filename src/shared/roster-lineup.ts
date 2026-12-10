@@ -12,6 +12,7 @@ export interface RosterLineup {
   enemyCountry: RosterCountry;
 }
 export type LineupRow = Extract<OverlayItem, { kind: "player" }>;
+export type RosterMoves = Pick<RosterLineup, "names" | "sides">;
 export const autoRosterLineup = (): RosterLineup => ({ sides: {}, names: {}, allyCountry: null, enemyCountry: null });
 export const copyRosterLineup = (l: RosterLineup): RosterLineup => ({ ...l, sides: { ...l.sides }, names: { ...l.names } });
 export const manualRosterLineup = (l: RosterLineup) =>
@@ -32,7 +33,7 @@ function defaultSide(m: MatchView, row: LineupRow): RosterSide | null {
 }
 // A profile can contain a renamed player, or someone else's nickname. Only a unique log name
 // can carry a pending assignment across the transition to an identified account.
-function assignedLogName(m: MatchView, l: RosterLineup, row: LineupRow): string | undefined {
+function assignedLogName(m: MatchView, l: RosterMoves, row: { name: string; player: { logName: string | null } | null }): string | undefined {
   if (!row.player) return Object.hasOwn(l.names, row.name) ? row.name : undefined;
   const k = fold(row.player.logName);
   if (!k || m.players.filter(p => fold(p.logName) === k).length !== 1 ||
@@ -40,11 +41,27 @@ function assignedLogName(m: MatchView, l: RosterLineup, row: LineupRow): string 
   const keys = Object.keys(l.names).filter(n => fold(n) === k);
   return keys.length === 1 ? keys[0] : undefined;
 }
-function rowSide(m: MatchView, l: RosterLineup, row: LineupRow): RosterSide | null {
+function rowSide(m: MatchView, l: RosterLineup, row: LineupRow, remembered?: ReadonlySet<number>): RosterSide | null {
   if (!movableRosterRow(row)) return defaultSide(m, row);
   if (row.player && Object.hasOwn(l.sides, row.player.id)) return l.sides[row.player.id];
   const n = assignedLogName(m, l, row);
-  return n !== undefined ? l.names[n] : defaultSide(m, row);
+  if (n !== undefined) return l.names[n];
+  if (!m.rosterKnown && row.player && remembered?.has(row.player.id)) return "ally";
+  return defaultSide(m, row);
+}
+
+/** Only promote nickname gestures to persistent memory once this match resolves a unique log identity. */
+export function resolveRosterMoves(m: MatchView, moves: RosterMoves) {
+  const sides = { ...moves.sides }, names = { ...moves.names };
+  for (const p of m.players) {
+    if (p.isSelf || p.team === "spectators" || !p.logName) continue;
+    const match = assignedLogName(m, moves, { name: p.logName, player: p });
+    if (match !== undefined) {
+      if (!Object.hasOwn(sides, p.id)) sides[p.id] = names[match];
+      delete names[match];
+    }
+  }
+  return { sides, names };
 }
 export function moveRosterRow(m: MatchView, l: RosterLineup, row: LineupRow, side: RosterSide): RosterLineup {
   if (!movableRosterRow(row)) return l;
@@ -58,12 +75,12 @@ export function moveRosterRow(m: MatchView, l: RosterLineup, row: LineupRow, sid
 }
 
 /** Local view only. Preserve row identity and original automatic groups outside an edit or override. */
-export function projectRosterLineup(m: MatchView | null, items: OverlayItem[], l: RosterLineup, editing: boolean): OverlayItem[] {
+export function projectRosterLineup(m: MatchView | null, items: OverlayItem[], l: RosterLineup, editing: boolean, remembered?: ReadonlySet<number>): OverlayItem[] {
   if (!m || (!editing && !manualRosterLineup(l))) return items;
   const rows = items.filter((i): i is LineupRow => i.kind === "player");
   const blocks = new Map<string, LineupRow[]>([["ally", []], ["enemy", []], ["waiting", []], ["spectators", []]]);
   for (const row of rows) {
-    const side = row.player?.team === "spectators" ? "spectators" : rowSide(m, l, row) ?? "waiting";
+    const side = row.player?.team === "spectators" ? "spectators" : rowSide(m, l, row, remembered) ?? "waiting";
     blocks.get(side)!.push(row);
   }
   const out: OverlayItem[] = [];

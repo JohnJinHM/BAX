@@ -43,14 +43,40 @@ pub struct SourceCheck {
     pub checked_at: u64,
     pub retry_after_secs: Option<u64>,
     #[serde(skip)]
-    source: &'static str,
+    source: EndpointSource,
     #[serde(skip)]
     endpoint: &'static str,
 }
 
 pub(super) type CheckCache = Arc<tokio::sync::Mutex<Option<(Instant, Vec<SourceCheck>)>>>;
 
-pub(super) const GAME_API: &str = "upstream";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndpointSource {
+    GameApi,
+    GameReports,
+    Batrace,
+    BatraceDash,
+}
+
+impl EndpointSource {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::GameApi => "upstream",
+            Self::GameReports => "reports",
+            Self::Batrace => "batrace",
+            Self::BatraceDash => "batrace-dash",
+        }
+    }
+
+    fn data_source(self) -> ApiSource {
+        match self {
+            Self::GameApi | Self::GameReports => ApiSource::Stb,
+            Self::Batrace | Self::BatraceDash => ApiSource::Batrace,
+        }
+    }
+}
+
+pub(super) const GAME_API: EndpointSource = EndpointSource::GameApi;
 const MAX_CACHED_BYTES: usize = 512 * 1024;
 pub(super) type ResponseSlot = tokio::sync::Mutex<Option<Arc<String>>>;
 
@@ -212,7 +238,7 @@ fn statistics(value: &Value) -> Value {
 impl BatraceClient {
     pub(super) async fn fetch_at<T: DeserializeOwned>(
         &self,
-        source: &str,
+        source: EndpointSource,
         base: &str,
         endpoint: &'static str,
         path: &str,
@@ -226,7 +252,7 @@ impl BatraceClient {
 
     async fn fetch_parsed<T>(
         &self,
-        source: &str,
+        source: EndpointSource,
         base: &str,
         endpoint: &'static str,
         path: &str,
@@ -236,7 +262,7 @@ impl BatraceClient {
         let url = format!("{}{path}", base.trim_end_matches('/'));
         let ttl = match endpoint {
             "match" => 24 * 3600,
-            "players.info" if source == "batrace" => 15 * 60,
+            "players.info" if source == EndpointSource::Batrace => 15 * 60,
             "players.stats" => 15 * 60,
             "units" | "specializations" => 24 * 3600,
             _ => 60,
@@ -285,9 +311,10 @@ impl BatraceClient {
         Ok(Fetched { raw, data })
     }
 
-    fn cooldown(&self, source: &str, endpoint: &str) -> Option<(ApiError, Duration)> {
+    fn cooldown(&self, source: EndpointSource, endpoint: &str) -> Option<(ApiError, Duration)> {
         let state = self.shared.lock().expect("request state");
         let now = Instant::now();
+        let source = source.tag();
         [source, &format!("{source}:{endpoint}")]
             .into_iter()
             .find_map(|key| {
@@ -298,13 +325,13 @@ impl BatraceClient {
 
     async fn read_raw(
         &self,
-        source: &str,
+        source: EndpointSource,
         endpoint: &str,
         url: &str,
         timeout: Duration,
     ) -> Result<String, ApiError> {
         let result = async {
-            tracing::debug!(endpoint, source, "API 请求开始");
+            tracing::debug!(endpoint, source = source.tag(), "API 请求开始");
             let deadline = Instant::now() + timeout;
             let read = || async {
                 if let Some((error, _)) = self.cooldown(source, endpoint) {
@@ -313,13 +340,23 @@ impl BatraceClient {
                 let remaining = deadline
                     .checked_duration_since(Instant::now())
                     .ok_or(ApiError::Timeout)?;
-                let response = self
+                let request = self
                     .http
                     .get(url)
                     .timeout(remaining)
-                    .send()
-                    .await
+                    .build()
                     .map_err(transport_error)?;
+                let sending = self.http.execute(request);
+                let response = if let Some(observer) = &self.request_observer {
+                    let origin = source.data_source();
+                    observer.record_attempt(origin);
+                    HTTP_ATTEMPT
+                        .scope((observer.clone(), origin), sending)
+                        .await
+                } else {
+                    sending.await
+                }
+                .map_err(transport_error)?;
                 let is_json = response
                     .headers()
                     .get(CONTENT_TYPE)
@@ -328,7 +365,7 @@ impl BatraceClient {
                 let status = response.status();
                 let error = if !status.is_success() {
                     if self.upstream.is_some()
-                        && source == "batrace"
+                        && source == EndpointSource::Batrace
                         && status == StatusCode::NOT_FOUND
                         && !is_json
                     {
@@ -352,7 +389,7 @@ impl BatraceClient {
                     if deadline.saturating_duration_since(Instant::now())
                         > Duration::from_millis(250) =>
                 {
-                    tracing::debug!(endpoint, source, "连接中断，重试一次");
+                    tracing::debug!(endpoint, source = source.tag(), "连接中断，重试一次");
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     read().await
                 }
@@ -361,12 +398,12 @@ impl BatraceClient {
         }
         .await;
         if let Err(err) = &result {
-            tracing::debug!(endpoint, source, error = %err, "API 请求失败");
+            tracing::debug!(endpoint, source = source.tag(), error = %err, "API 请求失败");
         }
         result
     }
 
-    fn record_failure(&self, source: &str, endpoint: &str, err: &ApiError) {
+    fn record_failure(&self, source: EndpointSource, endpoint: &str, err: &ApiError) {
         let delay = if let ApiError::RateLimited { retry_after } = err {
             Some(
                 retry_after
@@ -384,6 +421,7 @@ impl BatraceClient {
             None
         };
         if let Some(delay) = delay {
+            let source = source.tag();
             let key = if matches!(err, ApiError::RateLimited { .. }) {
                 source
             } else {
@@ -483,7 +521,7 @@ impl BatraceClient {
         let upstream = self.upstream.as_ref().expect("upstream enabled");
         let primary = self
             .fetch_parsed(
-                "reports",
+                EndpointSource::GameReports,
                 &upstream.reports_url,
                 "match",
                 &format!("/fights/fight_{id}.json"),
@@ -542,7 +580,7 @@ impl BatraceClient {
                 ),
                 (
                     "主源 · 战报样本",
-                    "reports",
+                    EndpointSource::GameReports,
                     "match",
                     format!("{reports}/fights/fight_9845804.json"),
                 ),
@@ -558,21 +596,15 @@ impl BatraceClient {
         targets.extend([
             (
                 "BATrace · 社区标记",
-                "batrace",
+                EndpointSource::Batrace,
                 "players.trace",
                 format!("{base}/api/players/367171/trace"),
             ),
             (
                 "BATrace · 昵称搜索",
-                "batrace",
+                EndpointSource::Batrace,
                 "players.search",
                 format!("{base}/api/players/search?q=JohnLemon&limit=1"),
-            ),
-            (
-                "BATrace · 单位目录",
-                "batrace",
-                "units",
-                format!("{base}/api/units"),
             ),
         ]);
         let mut jobs = tokio::task::JoinSet::new();
@@ -586,28 +618,26 @@ impl BatraceClient {
                         .await?;
                     let mut value: Value = serde_json::from_str(&raw)
                         .map_err(|_| ApiError::Decode("返回内容不是有效 JSON".into()))?;
-                    let valid =
-                        match endpoint {
-                            "players.info" => profile(&value, PlayerId(367171)).is_ok(),
-                            "match" => {
-                                normalize_report(&mut value).is_ok()
-                                    && decode::<MatchInfo>(value.clone())
-                                        .is_ok_and(|r| !r.data.is_empty())
-                            }
-                            "players.trace" => {
-                                value.get("traceCount").and_then(Value::as_u64).is_some()
-                            }
-                            "players.search" => value.get("players").is_some_and(Value::is_array),
-                            "players.recent" => serde_json::from_value::<Vec<String>>(value)
-                                .is_ok_and(|ids| {
-                                    ids.iter().all(|id| {
-                                        id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0)
-                                    })
-                                }),
-                            "units" => decode::<UnitsResponse>(value)
-                                .is_ok_and(|r| !r.data.units.is_empty()),
-                            _ => false,
-                        };
+                    let valid = match endpoint {
+                        "players.info" => profile(&value, PlayerId(367171)).is_ok(),
+                        "match" => {
+                            normalize_report(&mut value).is_ok()
+                                && decode::<MatchInfo>(value.clone())
+                                    .is_ok_and(|r| !r.data.is_empty())
+                        }
+                        "players.trace" => {
+                            value.get("traceCount").and_then(Value::as_u64).is_some()
+                        }
+                        "players.search" => value.get("players").is_some_and(Value::is_array),
+                        "players.recent" => {
+                            serde_json::from_value::<Vec<String>>(value).is_ok_and(|ids| {
+                                ids.iter().all(|id| {
+                                    id.trim().parse::<MatchId>().is_ok_and(|mid| mid.0 > 0)
+                                })
+                            })
+                        }
+                        _ => false,
+                    };
                     if valid {
                         Ok(())
                     } else {

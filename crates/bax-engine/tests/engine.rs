@@ -1410,6 +1410,11 @@ async fn batrace_search_works_before_the_first_game_and_preserves_steam64()
         .expect("已保存打开的玩家");
     assert_eq!(selected.steam_id.as_deref(), Some(steam));
     assert_eq!(selected.name.as_deref(), Some("桜 & Dune"));
+    assert!(
+        engine.search_players("", 1).await?[0]
+            .last_seen_at
+            .is_some()
+    );
     assert_eq!(selected.first_seen_at, None);
     assert_eq!(selected.fetched_at, None);
     engine.refresh_player(PlayerId(201)).await?;
@@ -1626,8 +1631,6 @@ async fn importing_history_updates_encounter_counts() {
 
 // ---------------------------------------------------------------- 战后归档
 
-const UNITS: &str = include_str!("../../../fixtures/batrace/units.json");
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn match_file_follows_the_selected_id_then_exports_or_downloads_its_report() {
     let fx = Fixture::new().await;
@@ -1672,7 +1675,45 @@ async fn match_file_follows_the_selected_id_then_exports_or_downloads_its_report
         .await;
     // 玩家档案必须导出 JSON，即使本场也有可定位的日志。
     std::fs::write(&outside, finished_match(id.get())).expect("恢复测试日志");
-    let file = engine.report_file(id).await.expect("下载玩家战报");
+    let unseen = MatchId(91_000_008);
+    assert!(
+        engine
+            .match_report(unseen)
+            .await
+            .expect("本机查询")
+            .is_none()
+    );
+    Mock::given(method("GET"))
+        .and(path("/api/match"))
+        .and(query_param("matchid", unseen.to_string()))
+        .respond_with(json(report))
+        .expect(1)
+        .mount(&fx.server)
+        .await;
+    engine
+        .lookup_match_report(unseen)
+        .await
+        .expect("读取本机未见的对局");
+    engine
+        .lookup_match_report(unseen)
+        .await
+        .expect("重复查询复用归档");
+    assert!(
+        engine
+            .match_report(unseen)
+            .await
+            .expect("战报详情")
+            .is_some()
+    );
+    engine.lookup_match_report(id).await.expect("按编号读取");
+    assert!(
+        engine
+            .match_report(id)
+            .await
+            .expect("读取本机战报")
+            .is_some()
+    );
+    let file = engine.report_file(id).await.expect("复用按编号归档的战报");
     let expected = fx.dir.path().join("match-reports/fight_7000001.json");
     assert_eq!(file, expected);
     assert_eq!(
@@ -1761,11 +1802,6 @@ async fn a_finished_match_is_archived_once_the_report_appears() {
         .respond_with(ResponseTemplate::new(200).set_body_json(ranked))
         .mount(&fx.server)
         .await;
-    Mock::given(method("GET"))
-        .and(path("/api/units"))
-        .respond_with(json(UNITS))
-        .mount(&fx.server)
-        .await;
 
     let engine = fx.start_with(quick_reports(fx.config()));
     fx.append(&finished_match(9_000_001));
@@ -1811,21 +1847,19 @@ async fn a_finished_match_is_archived_once_the_report_appears() {
     assert_eq!(history[0].match_id, MatchId(9_000_001));
     assert!(matches!(history[0].report, ReportState::Ready { .. }));
 
-    // 有了战报之后取单位目录
-    let mut view = None;
-    for _ in 0..200 {
-        let v = engine
-            .match_report(MatchId(9_000_001))
+    let view = engine
+        .match_report(MatchId(9_000_001))
+        .await
+        .expect("读")
+        .expect("有战报");
+    assert!(
+        fx.server
+            .received_requests()
             .await
-            .expect("读")
-            .expect("有战报");
-        if v.catalog_fetched_at.is_some() {
-            view = Some(v);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let view = view.expect("单位目录应该已经取到");
+            .expect("requests")
+            .iter()
+            .all(|r| r.url.path() != "/api/units")
+    );
     assert_eq!(view.map.as_deref(), Some("Airport"));
     assert_eq!(view.self_id, Some(PlayerId(ME)));
     let analysis = view.analysis.expect("多人战报");
@@ -2047,8 +2081,7 @@ async fn stb_player_history_archives_once_and_keeps_partial_results_after_restar
             .received_requests()
             .await
             .expect("requests")
-            .iter()
-            .all(|r| r.url.path() == "/api/units")
+            .is_empty()
     );
     engine.shutdown().await;
 }

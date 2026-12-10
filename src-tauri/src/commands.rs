@@ -20,6 +20,17 @@ pub async fn check_data_sources(state: State<'_, AppState>) -> Result<serde_json
     serde_json::to_value(state.engine.check_data_sources().await).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub async fn api_request_counts(
+    state: State<'_, AppState>,
+) -> Result<bax_engine::ApiRequestCounts, String> {
+    state
+        .engine
+        .api_request_counts()
+        .await
+        .map_err(rejected("api_request_counts"))
+}
+
 type CommandResult = Result<(), String>;
 
 /// 命令被拒绝或失败时记一条诊断日志，再把原因交给前端。
@@ -450,6 +461,19 @@ pub async fn search_batrace_players(
 }
 
 #[tauri::command]
+pub async fn roster_teammates(
+    state: State<'_, AppState>,
+    owner: PlayerId,
+    changes: std::collections::BTreeMap<PlayerId, bool>,
+) -> Result<std::collections::BTreeSet<PlayerId>, String> {
+    state
+        .engine
+        .roster_teammates(owner, changes)
+        .await
+        .map_err(rejected("roster_teammates"))
+}
+
+#[tauri::command]
 pub async fn save_batrace_player(
     state: State<'_, AppState>,
     hit: bax_engine::PlayerSearchHit,
@@ -515,6 +539,15 @@ pub async fn match_history(
 }
 
 /// 一场比赛的战后分析；还没有战报时为 null。
+#[tauri::command]
+pub async fn lookup_match_report(state: State<'_, AppState>, id: MatchId) -> CommandResult {
+    state
+        .engine
+        .lookup_match_report(id)
+        .await
+        .map_err(rejected("lookup_match_report"))
+}
+
 #[tauri::command]
 pub async fn match_report(
     state: State<'_, AppState>,

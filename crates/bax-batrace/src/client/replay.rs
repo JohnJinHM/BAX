@@ -137,3 +137,37 @@ impl BatraceClient {
             .map_err(|e| format!("保存回放失败：{e}"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use bax_core::ApiSource;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+    use super::*;
+    use crate::ClientConfig;
+    use crate::client::tests::RequestTally;
+
+    #[tokio::test]
+    async fn external_replay_download_is_excluded_from_api_counts() {
+        let cdn = MockServer::start().await;
+        Mock::given(path("/replay.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("zip bytes", "application/zip"))
+            .expect(1)
+            .mount(&cdn)
+            .await;
+        let attempts = Arc::new(RequestTally::default());
+        let client = BatraceClient::new(ClientConfig::default())
+            .expect("client")
+            .with_request_observer(attempts.clone());
+        let mut bytes = Vec::new();
+        client
+            .copy_replay(&format!("{}/replay.zip", cdn.uri()), &mut bytes)
+            .await
+            .expect("下载回放");
+        assert_eq!(bytes, b"zip bytes");
+        assert_eq!(attempts.count(ApiSource::Stb), 0);
+        assert_eq!(attempts.count(ApiSource::Batrace), 0);
+    }
+}

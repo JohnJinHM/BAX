@@ -8,10 +8,10 @@ use bax_batrace::{
     BatraceClient,
     model::{MatchInfo, MatchReportResponse},
 };
-use bax_core::{Connection, MatchId, Phase, Team, Timestamp, report::UnitKind};
+use bax_core::{Connection, MatchId, Phase, Team, Timestamp, unit_catalog};
 use bax_store::Store;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::Arc,
     time::Duration,
@@ -121,7 +121,6 @@ fn local_facts(
     store: &mut Store,
     window: Option<VersionWindow>,
     id: MatchId,
-    catalog: &HashMap<i64, UnitKind>,
 ) -> Option<Option<Facts>> {
     let raw = store.report(id).ok()??;
     let response: MatchReportResponse = serde_json::from_str(&raw.raw).ok()?;
@@ -129,7 +128,6 @@ fn local_facts(
         store,
         id,
         &response.match_info?,
-        catalog,
         raw.fetched_at,
         window,
     ))
@@ -139,18 +137,15 @@ fn ranked_facts(
     store: &mut Store,
     id: MatchId,
     info: &MatchInfo,
-    catalog: &HashMap<i64, UnitKind>,
     fetched: Timestamp,
     window: Option<VersionWindow>,
 ) -> Option<Facts> {
     if store.report_mode(id).ok()? != Some(crate::MatchMode::Ranked) {
         return None;
     }
-    let mut facts = Facts::ranked(info, catalog)?;
-    let Ok(log) = store.match_record(id) else {
-        return Some(facts);
-    };
+    let log = store.match_record(id).ok().flatten();
     let version = log.as_ref().and_then(|r| r.game_version.as_deref());
+    let mut facts = Facts::ranked(info, unit_catalog::kinds(version))?;
     let supported = window.is_some_and(|w| w.matches(version, info));
     if let Some(log) = log {
         if (log.rejoined || matches!(log.end_cause, Some(bax_core::ExitCause::ConnectionLost)))
@@ -195,7 +190,6 @@ pub(crate) async fn scan(
         let _ = tx.send(Update::Labels(seq, Labels::new(), Vec::new()));
         return;
     };
-    let mut catalog = postmatch::cached_catalog(&store).unwrap_or_default();
     let mut local = BTreeMap::new();
     for m in &req.members {
         let ids = if m.recent.is_empty() {
@@ -203,7 +197,7 @@ pub(crate) async fn scan(
                 .recent_player_units(m.id, 100)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|v| v.0)
+                .map(|report| report.match_id)
                 .collect()
         } else {
             m.recent.clone()
@@ -217,7 +211,7 @@ pub(crate) async fn scan(
         .filter(|id| *id != req.id)
         .collect();
     let mut facts = FactsMap::new();
-    let load = async |facts: &mut FactsMap, store: &mut Store, catalog: &HashMap<i64, UnitKind>| {
+    let load = async |facts: &mut FactsMap, store: &mut Store| {
         let mut visited = BTreeSet::new();
         for list in local.values() {
             let mut possible = 0;
@@ -229,7 +223,7 @@ pub(crate) async fn scan(
                 if visited.insert(*id) {
                     // 名单还在陆续到达；已取消的旧扫描最多再解析一份本地战报。
                     tokio::task::yield_now().await;
-                    if let Some(f) = local_facts(store, req.cooldown_window, *id, catalog) {
+                    if let Some(f) = local_facts(store, req.cooldown_window, *id) {
                         facts.insert(*id, f);
                     }
                 }
@@ -242,7 +236,7 @@ pub(crate) async fn scan(
             }
         }
     };
-    load(&mut facts, &mut store, &catalog).await;
+    load(&mut facts, &mut store).await;
     let publish = |facts: &FactsMap| {
         let h = histories(&req, &local, facts);
         let (labels, inferred) = labels::evaluate_roster(&req.members, &h, facts);
@@ -251,23 +245,6 @@ pub(crate) async fn scan(
     publish(&facts);
     if !online || ids.is_empty() {
         return;
-    }
-    if catalog.is_empty()
-        && let Ok(r) = client.units().await
-    {
-        catalog = Arc::new(postmatch::catalog(&r.data));
-        if store
-            .set_reference(postmatch::UNITS_KEY, &r.raw, clock.now())
-            .is_ok()
-        {
-            let _ = tx.send(Update::Archived(crate::reports::ReportEvent {
-                pending: store.pending_reports().unwrap_or_default(),
-                archived: None,
-                catalog_changed: true,
-            }));
-        }
-        load(&mut facts, &mut store, &catalog).await;
-        publish(&facts);
     }
     // Round robin across players. Only IDs from STB history are fetched.
     let mut attempted = BTreeSet::new();
@@ -298,7 +275,7 @@ pub(crate) async fn scan(
                 continue;
             }
             attempted.insert(id);
-            if let Some(f) = local_facts(&mut store, req.cooldown_window, id, &catalog) {
+            if let Some(f) = local_facts(&mut store, req.cooldown_window, id) {
                 facts.insert(id, f);
                 changed = true;
                 continue;
@@ -315,7 +292,6 @@ pub(crate) async fn scan(
                         ) {
                             Ok(players) => {
                                 let _ = tx.send(Update::Archived(crate::reports::ReportEvent {
-                                    catalog_changed: false,
                                     pending: store.pending_reports().unwrap_or_default(),
                                     archived: Some((id, players)),
                                 }));
@@ -324,14 +300,7 @@ pub(crate) async fn scan(
                         }
                         facts.insert(
                             id,
-                            ranked_facts(
-                                &mut store,
-                                id,
-                                &r.data,
-                                &catalog,
-                                fetched,
-                                req.cooldown_window,
-                            ),
+                            ranked_facts(&mut store, id, &r.data, fetched, req.cooldown_window),
                         );
                         changed = true;
                     }
@@ -411,7 +380,7 @@ mod tests {
                 )
                 .expect("归档测试战报");
             let window = VersionWindow::for_game(game, until);
-            let ranked = local_facts(&mut store, window, mid, &HashMap::new())
+            let ranked = local_facts(&mut store, window, mid)
                 .flatten()
                 .expect("完整 5v5 排位");
             let facts = [(mid, Some(ranked))].into();

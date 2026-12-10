@@ -62,7 +62,7 @@ function confirmed(p: PlayerView, labels: MatchView["labels"]): RosterRow {
   return { ...p, labels: playerLabels(p.id, labels), name: p.name?.trim() || p.logName?.trim() || tr("资料读取中"), key: `player-${p.id}`,
     displayLevel: p.profile?.level ?? null };
 }
-export function rosterGroups(m: MatchView | null): RosterGroup[] {
+export function rosterGroups(m: MatchView | null, remembered?: ReadonlySet<number>): RosterGroup[] {
   if (!m) return [];
   if (m.rosterKnown) {
     const order: Team[] = m.selfTeam === 'bravo' ? ['bravo', 'alpha', 'spectators'] : ['alpha', 'bravo', 'spectators'];
@@ -76,8 +76,8 @@ export function rosterGroups(m: MatchView | null): RosterGroup[] {
   const rows = m.players.map(p => confirmed(p, m.labels));
   const assigned = new Set<number>();
   const groups: RosterGroup[] = [];
-  if (m.inferredTeammates?.length) {
-    const mine = rows.filter(p => p.isSelf || m.inferredTeammates.includes(p.id));
+  if (m.inferredTeammates?.length || rows.some(p => !p.isSelf && p.team !== "spectators" && remembered?.has(p.id))) {
+    const mine = rows.filter(p => p.isSelf || (p.team !== "spectators" && (m.inferredTeammates?.includes(p.id) || remembered?.has(p.id))));
     mine.forEach(p => assigned.add(p.id));
     groups.push(group('likely-mine', tr("推测我方"), 'mine', mine));
   }

@@ -144,6 +144,9 @@ fn archived_values_follow_recorded_costs_versions_and_original_ownership() -> cr
     assert_eq!(values(&store, 500)?, Some(BTreeMap::from([(3, 85 + 130)])));
     matched.game_version = Some("1.3.0".into());
     store.record_match(&matched)?;
+    assert_eq!(values(&store, 500)?, Some(BTreeMap::from([(3, 85 + 130)])));
+    matched.game_version = Some("1.3.2".into());
+    store.record_match(&matched)?;
     assert!(values(&store, 500)?.is_none());
     store.save_report(
         mid,

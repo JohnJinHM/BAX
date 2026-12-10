@@ -160,7 +160,6 @@ pub(crate) async fn run(
                 {
                     let pending = store.pending_reports().unwrap_or(0);
                     let _ = events.send(ReportEvent {
-                        catalog_changed: false,
                         pending,
                         archived: Some((match_id, players)),
                     });

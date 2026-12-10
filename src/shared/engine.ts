@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { shallowRef, type ShallowRef } from "vue";
 import type { ReplayLabelColors } from "../replay/theme";
 
+import type { ApiRequestCounts } from "./bindings/ApiRequestCounts";
 import type { HistoryRow } from "./bindings/HistoryRow";
 import type { ImportSummary } from "./bindings/ImportSummary";
 import type { MatchReportView } from "./bindings/MatchReportView";
@@ -33,8 +34,14 @@ export interface HudCover {
   height: number;
 }
 
+export type SpecialNotice =
+  | { id: string; kind: "release"; title: string; text: string }
+  | { id: string; kind: "bans"; players: [number, string][]; checkedAt: number };
+
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
+  notice: SpecialNotice | null;
+  banMonitorEnabled: boolean;
   update: {
     currentVersion: string; canInstall: boolean; automatic: boolean; build: string;
     state: string; version: string | null; notes: string | null;
@@ -121,9 +128,12 @@ export interface SourceCheck {
 }
 
 export const commands = {
+  setBanMonitor: (enabled: boolean) => invoke<void>("set_ban_monitor", { enabled }),
+  noticePresented: (id: string) => invoke<void>("notice_presented", { id }),
   getGameAutostart: () => invoke<boolean>("get_game_autostart"),
   setGameAutostart: (enabled: boolean) => invoke<void>("set_game_autostart", { enabled }),
   checkDataSources: () => invoke<SourceCheck[]>("check_data_sources"),
+  apiRequestCounts: () => invoke<ApiRequestCounts>("api_request_counts"),
   setAutomaticUpdates: (enabled: boolean) => invoke<void>("set_automatic_updates", { enabled }),
   checkUpdate: () => invoke<void>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
@@ -174,6 +184,7 @@ export const commands = {
   searchBatracePlayers: (query: string) => invoke<PlayerSearchResponse>("search_batrace_players", { query }),
   cachedBadgeProfiles: (ids: number[]) => invoke<Record<number, import("./bindings/BadgeProfile").BadgeProfile>>("cached_badge_profiles", { ids }),
   saveBatracePlayer: (hit: PlayerSearchHit) => invoke<void>("save_batrace_player", { hit }),
+  rosterTeammates: (owner: number, changes: Record<number, boolean>) => invoke<number[]>("roster_teammates", { owner, changes }),
   /** 内容为空时删除备注。 */
   setPlayerFavorite: (id: number, favorite: boolean) => invoke<void>("set_player_favorite", { id, favorite }),
   setNote: (id: number, body: string) => invoke<void>("set_note", { id, body }),
@@ -182,6 +193,7 @@ export const commands = {
   matchHistory: (limit = 100, offset = 0, query = "", player: number | null = null) => invoke<HistoryRow[]>("match_history", { limit, offset, query, player }),
   /** 一场比赛的战后分析；还没有战报时为 null。 */
   matchReport: (id: number) => invoke<MatchReportView | null>("match_report", { id }),
+  lookupMatchReport: (id: number) => invoke<void>("lookup_match_report", { id }),
   matchDestructions: (id: number) => invoke<MatchDestructions | null>("match_destructions", { id }),
   matchReplay: (id: number) => invoke<MatchReplay | null>("match_replay", { id }),
   replayLabelColors: () => invoke<ReplayLabelColors | null>("replay_label_colors"),

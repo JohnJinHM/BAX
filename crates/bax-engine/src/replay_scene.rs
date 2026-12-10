@@ -1122,7 +1122,8 @@ fn assemble(
                     .or_else(|| {
                         bax_core::loadout::recorded_cost(info.and_then(|u| u.cost.as_ref()))
                     });
-                let appearance = crate::variants::resolve(unit, options);
+                let appearance =
+                    bax_core::unit_catalog::appearance(Some(&model.client_version), unit, options);
                 // 游戏的名称表里有的名字带尾随空格
                 let name = appearance
                     .as_ref()

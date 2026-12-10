@@ -226,6 +226,21 @@ test('recent reports retry independently while the archive is visible and respec
   } finally { app.unmount(); }
 });
 
+test('history opens missing numeric IDs explicitly and keeps text and known matches local', async () => {
+  for (const [term, local, expected] of [['Cypress',[],[]], ['0',[],[]], ['9007199254740992',[],[]], ['51',[{matchId:51,report:{state:'ready'}}],[]], [' 52 ',[],[52]]]) {
+    const selectedMatch = ref(null), calls = [];
+    const history = component('HistoryPanel', {useSnapshot:()=>shallowRef(snapshotData()),errorText:String,commands:{
+      matchHistory:async()=>local, lookupMatchReport:async id=>{calls.push(id);}
+    }},{'./navigation':{selectedMatch,selectMatch:id=>selectedMatch.value=id,historyPlayer:ref(null),historyQuery:ref(term),historyLimit:ref(100),historyPageSize:100}});
+    const app=renderer.createApp(history); app.mount({});
+    try {
+      await flush(); const state=app._instance.setupState;
+      assert.deepEqual(calls,[]); await state.lookup(); await state.load();
+      assert.deepEqual(calls,expected); if(expected.length) assert.equal(selectedMatch.value,52);
+    } finally {app.unmount();}
+  }
+});
+
 test('saving timeline height or receiving a profile snapshot does not reload match history', async () => {
   const snapshot = shallowRef(snapshotData());
   let loads = 0;

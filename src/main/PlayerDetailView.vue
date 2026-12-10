@@ -99,13 +99,15 @@ watch(() => props.id, () => {
 onActivated(() => { pageActive.value = true; });
 onDeactivated(() => { pageActive.value = false; });
 onBeforeUnmount(() => { pageActive.value = false; });
+let savedSelection: PlayerSearchHit | null = null;
 watch([() => props.id, () => props.searchHit, pageActive], async ([id, hit, active], _, cleanup) => {
   if (!active) return;
   let current = true;
   cleanup(() => { current = false; checkFreshness = false; ++loadSequence; });
-  if (hit?.id === id) {
+  if (hit?.id === id && hit !== savedSelection) {
     try {
       await commands.saveBatracePlayer(hit);
+      if (current) savedSelection = hit;
     } catch (error) {
       if (current) failure.value = tr("保存玩家失败：{0}", errorText(error));
       return;

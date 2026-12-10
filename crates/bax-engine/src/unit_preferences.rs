@@ -1,4 +1,3 @@
-use crate::postmatch;
 use bax_core::report::UnitKind;
 use bax_core::{PlayerId, report::UnitClass};
 use bax_store::Store;
@@ -82,15 +81,13 @@ pub fn preferences(
     store: &Store,
     ids: &[PlayerId],
 ) -> bax_store::Result<BTreeMap<PlayerId, UnitPreference>> {
-    let catalog = postmatch::cached_catalog(store)?;
     let mut players = BTreeMap::<PlayerId, Shares>::new();
-    if !catalog.is_empty() {
-        store.visit_ranked_values(ids, |id, models| {
-            if let Some(values) = class_values(&catalog, &models) {
-                players.entry(id).or_default().add_game(values.into_iter());
-            }
-        })?;
-    }
+    store.visit_ranked_values(ids, |id, models, version| {
+        let catalog = bax_core::unit_catalog::kinds(version.as_deref());
+        if let Some(values) = class_values(catalog, &models) {
+            players.entry(id).or_default().add_game(values.into_iter());
+        }
+    })?;
     Ok(players
         .into_iter()
         .filter_map(|(id, shares)| Some((id, shares.preference()?)))
@@ -108,10 +105,10 @@ mod tests {
         let at = Timestamp::from_millis(1000);
         let ids = [PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)];
         let ranked = r#"{"matchInfo":{"Data":{
-            "1":{"UnitData":{"shared":{"Id":10,"Cost":300}}},
-            "2":{"TransferredUnits":{"shared":{"Id":10}},"UnitData":{"own":{"Id":20,"Cost":45}}},
-            "3":{"UnitData":{"unknown":{"Id":30,"Cost":25}}},
-            "5":{"UnitData":{"extra":{"Id":10,"Cost":35}}}
+            "1":{"UnitData":{"shared":{"Id":44,"Cost":300}}},
+            "2":{"TransferredUnits":{"shared":{"Id":10}},"UnitData":{"own":{"Id":57,"Cost":45}}},
+            "3":{"UnitData":{"unknown":{"Id":999999,"Cost":25}}},
+            "5":{"UnitData":{"extra":{"Id":44,"Cost":35}}}
         }}}"#;
         for (id, raw) in [
             (1, ranked.to_owned()),
@@ -120,12 +117,6 @@ mod tests {
         ] {
             store.save_report_with_players(MatchId(id), &raw, Default::default(), at)?;
         }
-        assert!(preferences(&store, &ids)?.is_empty());
-        store.set_reference(
-            postmatch::UNITS_KEY,
-            r#"{"units":[{"id":10,"category_type":6},{"id":20,"category_type":1}]}"#,
-            at,
-        )?;
         let results = preferences(&store, &ids)?;
         assert_eq!(results.len(), 2);
         for (id, class) in [(1, UnitClass::Jet), (2, UnitClass::Infantry)] {

@@ -171,7 +171,7 @@ Rust 向前端发送当前比赛、玩家摘要、查询进度和提醒事件。
 ## 参考资料
 
 - 原型 BA-ELO-Overlay：主程序 `src/ba_elo_overlay.py`、检测模块 `src/elo_cheat_check.py`，MIT 许可；许可声明与移植登记见 [NOTICE.md](../../NOTICE.md)。
-- [BATrace](https://bot.batrace.top/)：玩家资料、比赛详情与单位目录。
+- [BATrace](https://bot.batrace.top/)：社区标记、昵称搜索及兼容接口。归档所用的静态单位目录来自 BA-Units 游戏导出。
 - [VRCX](https://github.com/vrcx-team/VRCX)：玩家档案、备注、历史与主题组织方式的参考。
 - [Tauri 窗口 API](https://v2.tauri.app/reference/javascript/api/namespacewindow/) 与 [Tauri 架构](https://v2.tauri.app/concept/architecture/)：窗口能力及运行结构。
 - [ECharts 样式与主题](https://echarts.apache.org/handbook/en/concepts/style/)：图表主题和样式配置。

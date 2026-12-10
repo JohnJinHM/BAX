@@ -10,6 +10,7 @@
 //!
 //! 这个库不发起网络请求，也不读系统时钟；时间由调用方传入。
 
+mod api_requests;
 mod archive;
 mod cache;
 mod db;
@@ -17,13 +18,13 @@ mod error;
 mod reports;
 mod store;
 
+pub use api_requests::{ApiRequestCounts, ApiRequestStore};
 pub use archive::{CoPlayer, EncounterRow, Note, PlayerHit, Relation};
 pub use cache::{CacheStore, CachedEntry};
 pub use error::StoreError;
 pub use reports::{
     FightMember, FightPerformance, HistoryRow, IndexedReport, MatchMode, QueuedReport, RadarGame,
-    ReportMeta, ReportState, ReportTiming, StoredPlayerFight, StoredRaw, UNIT_CATALOG_KEY,
-    UnitCatalog,
+    RecentPlayerUnits, ReportMeta, ReportState, ReportTiming, StoredPlayerFight, StoredRaw,
 };
 pub use store::{
     EncounterSummary, MatchPlayerRow, MatchRecord, PlayerRecord, ProfileUpdate, RatingPoint, Store,

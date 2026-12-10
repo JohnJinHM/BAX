@@ -298,6 +298,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   }
   const emptyPlayers = params.has("emptyPlayers");
   const knownPlayers = new Set<number>();
+  const viewedAt = new Map<number, number>();
   const refreshedAt = new Map<number, number>();
   if (emptyPlayers) {
     fixtureSnapshot.current = null;
@@ -428,7 +429,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   let overlayLocked = options.locked ?? false;
   const airState = params.has("noair") ? null : previewAir();
+  let banMonitorEnabled = false;
+  let demoNotice = params.has("notice");
   const appStatus = () => ({
+    banMonitorEnabled,
+    notice: demoNotice ? { id: "dev-notice", kind: "bans", checkedAt: 1796853600, players: [[103, "Cypress"]] } : null,
     windowCaptureAvailable: false,
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
     overlayVisible: true,
@@ -487,12 +492,14 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "reserve_reminder_id":
         return ++lastReminderId;
+      case "api_request_counts":
+        return { stb: 128, batrace: 36, total: 164 };
       case "check_data_sources":
         return new Promise(resolve => setTimeout(() => resolve([
           { name: "主源 · 玩家资料", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
           { name: "主源 · 战报样本", available: true, message: "预览样本：查询成功", latencyMs: 240, checkedAt: Math.floor(Date.now() / 1000) },
           { name: "主源 · 近期对局", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
-          ...["社区标记", "昵称搜索", "单位目录"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "预览样本：HTTP 404", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
+          ...["社区标记", "昵称搜索"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "预览样本：HTTP 404", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
         ]), 900));
       case "get_snapshot":
         return structuredClone(fixtureSnapshot);
@@ -508,6 +515,14 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_app_status":
         return appStatus();
+      case "set_ban_monitor":
+        banMonitorEnabled = Boolean((args as { enabled: boolean }).enabled);
+        void emit("bax://app", appStatus());
+        return null;
+      case "notice_presented":
+        demoNotice = false;
+        void emit("bax://app", appStatus());
+        return null;
       case "set_overlay_locked": {
         overlayLocked = Boolean((args as { locked?: boolean }).locked);
         void emit("bax://app", appStatus());
@@ -617,8 +632,20 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return null;
       }
       case "save_batrace_player": {
-        knownPlayers.add((args as { hit: { id: number } }).hit.id);
+        const { hit } = args as { hit: { id: number } };
+        knownPlayers.add(hit.id);
+        viewedAt.set(hit.id, Date.now());
         return null;
+      }
+      case "roster_teammates": {
+        const { owner, changes } = args as { owner: number; changes: Record<number, boolean> };
+        const key = `bax.dev.rosterTeammates.${owner}`;
+        const ids = new Set<number>(JSON.parse(localStorage.getItem(key) ?? "[]"));
+        for (const [id, ally] of Object.entries(changes)) {
+          if (ally) ids.add(Number(id)); else ids.delete(Number(id));
+        }
+        if (Object.keys(changes).length) localStorage.setItem(key, JSON.stringify([...ids]));
+        return [...ids];
       }
       case "player_detail": {
         const { id } = args as { id: number };
@@ -681,6 +708,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         if (cmd === "download_replay_file") return null;
         return cmd === "match_replay" ? replay : replayScene(id);
       }
+      case "lookup_match_report":
+        if (!fixtureReport(Number((args as { id: number }).id))) throw new Error("预览中没有此战报");
+        return null;
       case "match_report": {
         const report = fixtureReport(Number((args as { id?: number } | undefined)?.id));
         if (report && reportMode !== "ranked") {
@@ -703,6 +733,8 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "search_players": {
         const { query = "", sort = "recent", filter = "all", limit = 80, offset = 0 } = args as { query?: string; sort?: string; filter?: string; limit?: number; offset?: number };
         const hits = fixtureHits(query).filter(p => !emptyPlayers || knownPlayers.has(p.id))
+          .map(p => ({ ...p, lastSeenAt: Math.max(emptyPlayers ? 0 : p.lastSeenAt ?? 0, viewedAt.get(p.id) ?? 0) || null,
+            encounters: emptyPlayers ? 0 : p.encounters }))
           .filter(p => {
             switch (filter) {
               case "favorite": return p.isFavorite;

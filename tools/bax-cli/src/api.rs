@@ -18,6 +18,37 @@ pub fn api(command: ApiCommand) -> Result<()> {
     if let ApiCommand::CheckCache { path } = &command {
         return check_cache(path);
     }
+    if let ApiCommand::Units { raw } = &command {
+        let catalog = bax_core::unit_catalog::latest();
+        if *raw {
+            let mut entries: Vec<_> = catalog.units.iter().collect();
+            entries.sort_by_key(|(id, _)| **id);
+            let units: Vec<_> = entries
+                .into_iter()
+                .map(|(id, unit)| {
+                    serde_json::json!({
+                        "id": id, "name": unit.name, "cost": unit.base_cost,
+                        "category_type": unit.category, "role": unit.role,
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::json!({ "version": catalog.version, "count": units.len(), "units": units })
+            );
+        } else {
+            let mut by_category = BTreeMap::new();
+            for unit in catalog.units.values() {
+                *by_category.entry(unit.category).or_insert(0) += 1;
+            }
+            println!(
+                "BA-Units {} · {} 个单位，按分类：{by_category:?}",
+                catalog.version,
+                catalog.units.len()
+            );
+        }
+        return Ok(());
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -67,23 +98,9 @@ pub fn api(command: ApiCommand) -> Result<()> {
                     );
                 }
             }
-            ApiCommand::Units { raw } => {
-                let fetched = client.units().await?;
-                if raw {
-                    println!("{}", fetched.raw);
-                    return Ok(());
-                }
-                let mut by_category: BTreeMap<Option<i64>, usize> = BTreeMap::new();
-                for unit in &fetched.data.units {
-                    *by_category.entry(unit.category_type).or_default() += 1;
-                }
-                println!(
-                    "单位 {} 个（接口报告 {:?}），按分类：{by_category:?}",
-                    fetched.data.units.len(),
-                    fetched.data.count
-                );
+            ApiCommand::Units { .. } | ApiCommand::CheckCache { .. } => {
+                unreachable!("前面已经处理")
             }
-            ApiCommand::CheckCache { .. } => unreachable!("前面已经处理"),
         }
         Ok(())
     })

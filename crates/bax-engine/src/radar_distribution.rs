@@ -1,7 +1,4 @@
-use crate::{
-    postmatch,
-    unit_preferences::{self, Shares},
-};
+use crate::unit_preferences::{self, Shares};
 use bax_core::{MatchId, PlayerId, report::UnitClass};
 use bax_store::Store;
 use serde::Serialize;
@@ -91,7 +88,6 @@ impl PlayerTotals {
 }
 
 pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistributions> {
-    let catalog = postmatch::cached_catalog(store)?;
     let mut totals = BTreeMap::<PlayerId, PlayerTotals>::new();
     let mut combat_matches = HashSet::<MatchId>::new();
     let mut loss_matches = HashSet::new();
@@ -100,7 +96,10 @@ pub(crate) fn from_archive(store: &Store) -> bax_store::Result<RadarDistribution
     let mut preference_matches = HashSet::new();
     store.visit_radar_games(|game| {
         let player = totals.entry(game.player).or_default();
-        let (destruction, loss, efficiency, preference) = player.add(&game, &catalog);
+        let (destruction, loss, efficiency, preference) = player.add(
+            &game,
+            bax_core::unit_catalog::kinds(game.game_version.as_deref()),
+        );
         if game.deployed > 0 {
             combat_matches.insert(game.match_id);
             if destruction {
@@ -180,18 +179,13 @@ mod tests {
     fn player_means_use_only_eligible_games_for_each_axis() -> bax_store::Result<()> {
         let mut store = Store::open_in_memory()?;
         let at = Timestamp::from_millis(1000);
-        store.set_reference(
-            postmatch::UNITS_KEY,
-            r#"{"units":[{"id":10,"category_type":0},{"id":20,"category_type":1}]}"#,
-            at,
-        )?;
         let first = r#"{"matchInfo":{"TotalPlayTimeInSec":900,"Data":{
-            "1":{"Destruction":10,"DestructionScore":1500,"LossesScore":600,"TotalSpawnedUnitScore":90,"UnitData":{"a":{"Id":10,"Cost":30},"b":{"Id":20,"Cost":70}}},
-            "2":{"Destruction":20,"Losses":3,"UnitData":{"c":{"Id":10,"Cost":100}}},
+            "1":{"Destruction":10,"DestructionScore":1500,"LossesScore":600,"TotalSpawnedUnitScore":90,"UnitData":{"a":{"Id":29,"Cost":30},"b":{"Id":57,"Cost":70}}},
+            "2":{"Destruction":20,"Losses":3,"UnitData":{"c":{"Id":29,"Cost":100}}},
             "4":{"UnitData":{"g":{"Id":999,"Cost":10}}}
         }}}"#;
         let second = r#"{"matchInfo":{"Data":{
-            "1":{"Destruction":30,"UnitData":{"d":{"Id":20,"Cost":200}}},
+            "1":{"Destruction":30,"UnitData":{"d":{"Id":57,"Cost":200}}},
             "3":{"UnitData":{"e":{"Id":999,"Cost":100}}}
         }}}"#;
         let short = r#"{"matchInfo":{"TotalPlayTimeInSec":899,"Data":{"99":{"DestructionScore":9900,"LossesScore":9000,"TotalSpawnedUnitScore":899,"UnitData":{"a":{"Id":999,"Cost":100}}}}}}"#;

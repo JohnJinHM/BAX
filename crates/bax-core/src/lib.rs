@@ -11,6 +11,7 @@ pub mod reminder;
 pub mod report;
 pub mod roster;
 pub mod time;
+pub mod unit_catalog;
 
 pub use event::{ExitCause, LogEvent, RoomKind, RoomStatus};
 pub use ids::{MatchId, PlayerId};
@@ -21,3 +22,10 @@ pub use lifecycle::{
 pub use reminder::{ReminderOutcome, ReminderRule};
 pub use roster::{ReplayMatch, RosterEntry, Team};
 pub use time::Timestamp;
+
+/// 用于本机请求计数的数据源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApiSource {
+    Stb,
+    Batrace,
+}

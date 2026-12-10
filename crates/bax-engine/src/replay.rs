@@ -75,6 +75,8 @@ pub(crate) struct Model {
     id: MatchId,
     #[serde(alias = "summary")]
     summary: Option<Summary>,
+    #[serde(alias = "clientVersion")]
+    client_version: Option<String>,
     #[serde(alias = "details")]
     details: Details,
 }
@@ -199,6 +201,7 @@ type UnitValues = BTreeMap<i64, UnitValue>;
 pub(crate) struct ReplayAnalysis {
     pub lifetimes: UnitLifetimes,
     pub units: UnitValues,
+    pub game_version: Option<String>,
 }
 
 pub(crate) fn cached_unit_values(
@@ -365,9 +368,13 @@ impl Model {
             .unit_infos
             .iter()
             .map(|info| {
-                crate::variants::resolve(info.unit_id, &info.options)
-                    .map(|v| v.name)
-                    .unwrap_or_else(|| format!("型号 #{}", info.unit_id))
+                bax_core::unit_catalog::appearance(
+                    self.client_version.as_deref(),
+                    info.unit_id,
+                    &info.options,
+                )
+                .map(|v| v.name)
+                .unwrap_or_else(|| format!("型号 #{}", info.unit_id))
             })
             .collect();
         for (net_id, unit) in details.units {
@@ -475,15 +482,18 @@ fn decode(path: &Path, id: MatchId) -> Result<MatchReplay, String> {
 
 pub(crate) fn local_analysis(cache: &Path, game: Option<&Path>, id: MatchId) -> ReplayAnalysis {
     let mut units = UnitValues::new();
+    let mut game_version = None;
     let result = local_with(cache, game, id, |path, id| {
         let (mut archive, manifest, model) = open_model(path, id)?;
         units = model.unit_values();
+        game_version = model.client_version;
         let stream = manifest.stream_path.ok_or("回放缺少事件流")?;
         let bytes = member_bytes(&mut archive, &stream, MAX_ARCHIVE_BYTES)?;
         lifetimes::decode(&bytes, &model.details).map_err(|e| format!("回放事件流无法解析：{e}"))
     });
     ReplayAnalysis {
         units,
+        game_version,
         lifetimes: result.ok().flatten().unwrap_or_default(),
     }
 }

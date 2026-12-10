@@ -125,7 +125,10 @@ const activeAlert = computed(() => {
 function beforeRating(p: RosterRow): number | null {
   return (p.id != null ? ratingResults.value.get(p.id)?.oldRating : null) ?? p.profile?.rating ?? null;
 }
-const teams = computed(() => rosterGroups(current.value)
+const lineupKey = computed(() => rosterLineupKey(current.value, !!snapshot.value?.log.selectedFile));
+const lineupAdapter = useRosterLineupAdapter(lineupKey, current, computed(() => snapshot.value?.selfId ?? null),
+  err => { failure.value = errorText(err); });
+const teams = computed(() => rosterGroups(current.value, lineupKey.value ? lineupAdapter.remembered.value : undefined)
   .map(g => {
     const values = g.players.flatMap(p => beforeRating(p) != null ? [beforeRating(p)!] : []);
     return { ...g, rated: values.length, averageValue: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
@@ -137,10 +140,9 @@ const teams = computed(() => rosterGroups(current.value)
  */
 const staggers = new Map<string, number>();
 const automaticItems = computed(() => overlayItems(current.value, teams.value));
-const lineupKey = computed(() => rosterLineupKey(current.value, !!snapshot.value?.log.selectedFile));
 const lineupAvailable = computed(() => !!lineupKey.value && automaticItems.value.some(i => i.kind === "player"));
-const lineupAdapter = useRosterLineupAdapter(lineupKey);
 const editor = useRosterEditor(current, lineupKey, automaticItems, lineupAdapter);
+watch(() => current.value?.rosterKnown, (known, before) => { if (known && !before) editor.close(); }, { flush: "sync" });
 const { editing, busy, selected, chosen, dirty, hoverSide, active: activeLineup } = editor;
 const countries: RosterCountry[] = [null, "us", "ru"];
 const countryLabel = (c: RosterCountry) => c === "us" ? tr("美军") : c === "ru" ? tr("俄军") : tr("未知");
@@ -153,7 +155,7 @@ const lineupHint = computed(() => editing.value
   : manualRosterLineup(activeLineup.value) ? tr("手动名单") : tr("自动名单"));
 watch([expanded, lineupAvailable], ([open, available]) => { if (!open || !available) editor.close(); });
 const items = computed(() => {
-  const list = lineupAvailable.value ? projectRosterLineup(current.value, automaticItems.value, activeLineup.value, editing.value) : automaticItems.value;
+  const list = lineupAvailable.value ? projectRosterLineup(current.value, automaticItems.value, activeLineup.value, editing.value, lineupAdapter.remembered.value) : automaticItems.value;
   const live = new Set(list.map(item => item.key));
   for (const key of [...staggers.keys()]) if (!live.has(key)) staggers.delete(key);
   let fresh = 0;

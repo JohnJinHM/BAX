@@ -1170,10 +1170,6 @@ impl Session {
         let archive = &mut self.archive;
         archive.pending = event.pending;
         archive.seq += 1;
-        if event.catalog_changed {
-            archive.context_seq += 1;
-            archive.reset_players();
-        }
         if let Some((match_id, affected)) = event.archived {
             archive.report_seq += 1;
             if archive.recent_reports.len() == 32 {
