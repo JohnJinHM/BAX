@@ -1,4 +1,4 @@
-import { tr } from "../i18n/vue";
+import { locale, tr } from "../i18n/vue";
 
 /** The engine returns ascending per-player means. Equal means are not surpassed. */
 export function surpassedPercent(sorted: readonly number[] | undefined, value: number | null, lowerIsBetter = false) {
@@ -11,11 +11,15 @@ export function surpassedPercent(sorted: readonly number[] | undefined, value: n
     if (lowerIsBetter ? sorted[mid] <= value + eps : sorted[mid] < value - eps) left = mid + 1;
     else right = mid;
   }
-  return Math.round(100 * (lowerIsBetter ? sorted.length - left : left) / sorted.length);
+  return 100 * (lowerIsBetter ? sorted.length - left : left) / sorted.length;
 }
 
 export function radarDetail(percent: number | null, mean: string, reference: string, low: string, high: string, rule: string) {
-  const rank = percent == null ? tr("暂无可比较的样本") : tr("超过了 {0}% 的玩家（本机归档）", percent);
+  // Near the endpoints, retain enough digits to distinguish almost all players from all of them.
+  const gap = percent == null ? 0 : Math.min(percent, 100 - percent);
+  const digits = gap > 0 && gap < 1 ? Math.min(14, Math.max(1, Math.ceil(-Math.log10(gap)))) : 1;
+  const rank = percent == null ? tr("暂无可比较的样本") : tr("超过了 {0}% 的玩家（本机归档）",
+    percent.toLocaleString(locale.value, { maximumFractionDigits: digits }));
   return [rank, "", tr("场均 {0} · 基准 {1}", mean, reference), tr("低值 {0} · 高值 {1}", low, high), "",
     tr("计算方式：{0}", rule)].join("\n");
 }
