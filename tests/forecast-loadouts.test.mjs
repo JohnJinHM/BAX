@@ -34,6 +34,17 @@ test('forecast rows show two named stores, orange only on ARM, and overflow by d
     assert.match(deployment, /首波直升机/);
     assert.match(deployment, /Ka-52 Alligator/);
     assert.match(deployment, /4× Verba/);
+    // Roles drive ordering only; keep the catalog name and the observed price in the row.
+    assert.doesNotMatch(deployment, /对空武直|可运兵|其他直升机|鱼鹰/);
+    const o = { ...heli, unitId: 259, name: 'CV-22B Osprey', role: 32, cost: 225 };
+    const osprey = await renderToString(h(Forecast, { post: false, forecast: { ...sample, openingHelicopters: [o] } }));
+    assert.match(osprey, /CV-22B Osprey/);
+    assert.match(osprey, /225 分/);
+    assert.doesNotMatch(osprey, /鱼鹰/);
+    const post = await renderToString(h(Forecast, { post: true, forecast: sample, matchKey: 'example' }));
+    assert.match(post, /后续战机/);
+    assert.match(post, /回看首波/);
+    assert.doesNotMatch(post, /调整分队|收起分队/);
     assert.match(deployment, /F-22/);
     assert.doesNotMatch(await renderToString(h(Forecast, { post: true, forecast: sample })), /首波直升机|Ka-52 Alligator/);
     const su = archive.later.find(r => r.name === 'Su-34');

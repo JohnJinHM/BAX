@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::battle::model::Reading;
 use forecast::Forecast;
-use lineup::Lineup;
+use lineup::{Lineup, Roster};
 use tracker::Tracker;
 
 pub const AIR_EVENT: &str = "bax://air";
@@ -34,15 +34,87 @@ pub struct AirStatus {
     pub enemy: Forecast,
 }
 
+#[derive(Debug)]
+struct LineupRequest {
+    key: String,
+    lineup: Lineup,
+    revision: u32,
+    snapshot_revision: u64,
+}
+
 #[derive(Debug, Default)]
 struct Inner {
     tracker: Tracker,
-    requested: Option<(String, Lineup, u32)>,
+    requested: Option<LineupRequest>,
+    enemy_ids: Vec<PlayerId>,
     enemy: Forecast,
     deck: Option<String>,
     names: screen::NameBook,
     glyph_cache: BTreeMap<i64, Vec<screen::Glyphs>>,
     glyph_cache_path: Option<PathBuf>,
+}
+
+impl Inner {
+    fn request_lineup(&mut self, key: String, lineup: Lineup, snapshot_revision: u64) -> u32 {
+        let revision = self
+            .requested
+            .as_ref()
+            .filter(|r| r.key == key)
+            .map_or(1, |r| r.revision.saturating_add(1));
+        self.requested = Some(LineupRequest {
+            key,
+            lineup,
+            revision,
+            snapshot_revision,
+        });
+        revision
+    }
+
+    /// Confirm roster edits independently of slow, missing or unreadable history.
+    /// An older poll must not prune a name accepted from a newer engine snapshot.
+    fn sync_lineup(
+        &mut self,
+        key: &str,
+        roster: &Roster,
+        automatic: &[PlayerId],
+        snapshot_revision: u64,
+    ) -> Option<bool> {
+        if self
+            .requested
+            .as_ref()
+            .is_some_and(|r| r.snapshot_revision > snapshot_revision)
+        {
+            return None;
+        }
+        if self.requested.as_ref().is_some_and(|r| r.key != key) {
+            self.requested = None;
+        }
+        let (lineup, revision) = self
+            .requested
+            .as_mut()
+            .map(|r| {
+                r.lineup.retain_current(roster);
+                (r.lineup.clone(), r.revision)
+            })
+            .unwrap_or_default();
+        let enemies = lineup.opponents(roster, automatic);
+        if self.enemy.match_key == key
+            && self.enemy.revision == revision
+            && self.enemy.lineup == lineup
+            && self.enemy_ids == enemies
+        {
+            return Some(false);
+        }
+        self.enemy = Forecast {
+            match_key: key.into(),
+            lineup,
+            revision,
+            opponents: enemies.len(),
+            ..Default::default()
+        };
+        self.enemy_ids = enemies;
+        Some(true)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -199,7 +271,7 @@ struct MatchContext {
     match_id: MatchId,
     deck: Option<String>,
     enemies: Vec<PlayerId>,
-    eligible: Vec<PlayerId>,
+    roster: Roster,
     before: i64,
 }
 fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
@@ -239,12 +311,26 @@ fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
         match_id: current.match_id,
         deck: current.deck.clone(),
         enemies,
-        eligible: current
-            .players
-            .iter()
-            .filter(|p| forecast_eligible && !p.is_self && p.team != Some(Team::Spectators))
-            .map(|p| p.id)
-            .collect(),
+        roster: Roster::new(
+            current
+                .connecting_names
+                .iter()
+                .map(String::as_str)
+                .filter(|n| {
+                    forecast_eligible
+                        && !snapshot
+                            .persona
+                            .as_ref()
+                            .is_some_and(|p| p.trim().to_lowercase() == n.trim().to_lowercase())
+                }),
+            current.players.iter().map(|p| {
+                (
+                    p.id,
+                    p.log_name.as_deref(),
+                    forecast_eligible && !p.is_self && p.team != Some(Team::Spectators),
+                )
+            }),
+        ),
         before: current
             .clock
             .map_or(current.discovered_at, |c| c.start_at)
@@ -325,13 +411,19 @@ pub fn start(app: AppHandle) {
                     let match_changed =
                         state.with(|inner| inner.tracker.begin_match(&ctx.key)) == Some(true);
                     if match_changed {
-                        state.with(|inner| inner.enemy = Forecast::default());
                         intel_seen = None;
                         dirty = true;
                     }
-                } else if intel_seen.take().is_some() {
-                    state.with(|inner| inner.enemy = Forecast::default());
-                    dirty = true;
+                } else {
+                    intel_seen = None;
+                    dirty |= state.with(|inner| {
+                        if inner.enemy.match_key.is_empty() {
+                            return false;
+                        }
+                        inner.enemy = Forecast::default();
+                        inner.enemy_ids.clear();
+                        true
+                    }) == Some(true);
                 }
                 let capture = crate::battle::enabled(&snapshot.ui);
                 if crate::battle::WINDOW_CAPTURE_AVAILABLE {
@@ -373,17 +465,28 @@ pub fn start(app: AppHandle) {
                         dirty = true;
                     }
                 }
-                if let (Some(ctx), Some(st)) = (&current, store.as_ref()) {
-                    let (lineup, revision) = state
+                if let Some(ctx) = &current
+                    && let Some((changed, enemies, country, revision)) = state
                         .with(|i| {
-                            i.requested
-                                .as_ref()
-                                .filter(|v| v.0 == ctx.key)
-                                .map(|v| (v.1.clone(), v.2))
-                                .unwrap_or_default()
+                            let changed = i.sync_lineup(
+                                &ctx.key,
+                                &ctx.roster,
+                                &ctx.enemies,
+                                snapshot.revision,
+                            )?;
+                            Some((
+                                changed,
+                                i.enemy_ids.clone(),
+                                i.enemy.lineup.enemy_country,
+                                i.enemy.revision,
+                            ))
                         })
-                        .unwrap_or_default();
-                    let enemies = lineup.opponents(&ctx.eligible, &ctx.enemies);
+                        .flatten()
+                {
+                    if changed {
+                        intel_seen = None;
+                        publish(&app); // Acknowledge even when there is no history store.
+                    }
                     let sig = (
                         ctx.key.clone(),
                         enemies.clone(),
@@ -392,27 +495,24 @@ pub fn start(app: AppHandle) {
                         snapshot.archive.report_seq,
                         snapshot.archive.reset_seq,
                     );
-                    if intel_seen.as_ref() != Some(&sig) {
-                        let res = if enemies.is_empty() {
-                            Ok(Forecast {
-                                match_key: ctx.key.clone(),
-                                ..Default::default()
-                            })
-                        } else {
-                            history.forecast(
-                                st,
-                                &ctx.key,
-                                ctx.match_id,
-                                ctx.before,
-                                &enemies,
-                                lineup.enemy_country,
-                            )
-                        };
-                        match res {
+                    if !enemies.is_empty()
+                        && intel_seen.as_ref() != Some(&sig)
+                        && let Some(st) = store.as_ref()
+                    {
+                        match history.forecast(
+                            st,
+                            &ctx.key,
+                            ctx.match_id,
+                            ctx.before,
+                            &enemies,
+                            country,
+                        ) {
                             Ok(mut forecast) => {
-                                forecast.lineup = lineup;
-                                forecast.revision = revision;
-                                state.with(|inner| inner.enemy = forecast);
+                                state.with(|inner| {
+                                    forecast.lineup = inner.enemy.lineup.clone();
+                                    forecast.revision = revision;
+                                    inner.enemy = forecast;
+                                });
                                 intel_seen = Some(sig);
                                 dirty = true;
                             }
@@ -447,6 +547,45 @@ pub fn start(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lineup_is_acknowledged_without_history_and_survives_later_polls() {
+        use lineup::{Country, Roster, Side};
+        let mut i = Inner::default();
+        let pending = Roster::new(["Echo"].into_iter(), std::iter::empty());
+        let resolved = Roster::new(
+            std::iter::empty(),
+            [(PlayerId(12), Some("ECHO"), true)].into_iter(),
+        );
+        let lineup = Lineup {
+            names: [("Echo".into(), Side::Enemy)].into(),
+            enemy_country: Some(Country::Us),
+            ..Default::default()
+        };
+        let rev = i.request_lineup("a".into(), lineup.clone(), 20);
+        assert_eq!(i.sync_lineup("a", &Roster::default(), &[], 19), None);
+        assert_eq!(i.sync_lineup("a", &pending, &[], 20), Some(true));
+        assert_eq!(
+            (&i.enemy.lineup, i.enemy.revision, i.enemy.opponents),
+            (&lineup, rev, 0)
+        );
+        assert_eq!(i.sync_lineup("a", &resolved, &[], 21), Some(true));
+        assert_eq!(i.enemy_ids, [PlayerId(12)]);
+        assert_eq!((i.enemy.opponents, i.enemy.covered), (1, 0));
+        i.enemy.player_games = 4; // A successful history refresh has filled the forecast.
+        assert_eq!(i.sync_lineup("a", &resolved, &[], 22), Some(false));
+        assert_eq!(
+            (i.enemy.player_games, i.enemy.revision, &i.enemy.lineup),
+            (4, rev, &lineup)
+        );
+        assert_eq!(i.sync_lineup("b", &resolved, &[], 23), Some(true));
+        assert_eq!(i.enemy.match_key, "b");
+        assert_eq!(
+            (i.enemy.revision, i.enemy.opponents, i.enemy.player_games),
+            (0, 0, 0)
+        );
+        assert_eq!(i.enemy.lineup, Lineup::default());
+    }
 
     #[test]
     fn deck_cards_become_planes_with_their_own_delays() {

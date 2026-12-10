@@ -9,13 +9,14 @@ import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
 import { combatAxes, playerAverages, preferenceAxes, preferredModels } from "../shared/player-analysis";
 import { displaySettingsKey } from "../shared/player-display";
-import { currentRelations } from "../shared/roster";
+import { currentRelations, overlayItems, rosterGroups } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
 // Anonymized forecast probabilities with representative catalog loadouts for the preview.
 import forecastExample from "./air-forecast.json";
 import unitCountries from "../../src-tauri/src/air/unit-countries.json";
-import { autoLineup, type AirLineup } from "../shared/air-lineup";
+import { autoRosterLineup, projectRosterLineup, type RosterLineup } from "../shared/roster-lineup";
+import type { EnemyAirStatus } from "../shared/air";
 import airCatalog from "../../src-tauri/src/air/catalog.json";
 
 /** 预览页控制按钮使用虚构快照模拟阶段变化，不进入正式构建。 */
@@ -226,8 +227,29 @@ function previewAir() {
   const own = ([["284", 2], ["287", 1], ["297", 2], ["282", 2], ["299", 1]] as const).map(([id, copies], i) => ({
     key: `own:${i}`, ...standard(id), copies, airborne: i === 0 ? 1 : 0, timers: timers[i] ?? [],
   }));
-  const enemy = { ...forecastExample, lineup: autoLineup(), revision: 0, matchKey: `${fixtureSnapshot.current?.matchId}:${fixtureSnapshot.current?.discoveredAt}` };
+  const enemy = previewEnemy(autoRosterLineup(), 0);
   return { gameVersion: airCatalog.gameVersion, deck: "预览卡组", own, namesKnown: !new URLSearchParams(location.search).has("nonames"), enemy };
+}
+
+function previewEnemy(lineup: RosterLineup, revision: number): EnemyAirStatus {
+  const m = fixtureSnapshot.current;
+  const items = projectRosterLineup(m, overlayItems(m, rosterGroups(m)), lineup, true);
+  const opponents = items.filter(row => row.kind === "player" && row.player && row.tone === "enemy").length;
+  const country = lineup.enemyCountry === "us" ? 2 : lineup.enemyCountry === "ru" ? 1 : null;
+  const keep = (r: {unitId: number}) => opponents > 0 && (!country || (unitCountries as Record<string,number>)[r.unitId] === country);
+  // The checked-in example contains one five-opponent forecast, not per-player archives.
+  // Only the native predictor can recalculate calibrated quantity ranges for a different lineup.
+  const pair = (v: number[]): [number, number] => [v[0], v[1]];
+  const rows = (list: typeof forecastExample.later) => list.filter(keep).map(r => ({
+    ...r, otherLongRange: r.otherLongRange.map(pair),
+  }));
+  const example = forecastExample;
+  const fullSample = !country && opponents === example.opponents && !Object.keys(lineup.sides).length && !Object.keys(lineup.names).length;
+  return { ...example, matchKey: `${m?.matchId}:${m?.discoveredAt}`, revision, lineup, opponents,
+    covered: Math.min(example.covered, opponents), playerGames: opponents ? example.playerGames : 0,
+    opening: rows(example.opening), openingHelicopters: rows(example.openingHelicopters), later: rows(example.later),
+    openingCount: fullSample ? pair(example.openingCount) : null, openingHelicopterCount: fullSample ? pair(example.openingHelicopterCount) : null,
+    nukes: fullSample ? pair(example.nukes) : null };
 }
 
 export function installMock(options: { locked?: boolean; collapsed?: boolean; playerPreview?: boolean } = {}) {
@@ -274,7 +296,6 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }];
     });
   }
-  const airState = params.has("noair") ? null : previewAir();
   const emptyPlayers = params.has("emptyPlayers");
   const knownPlayers = new Set<number>();
   const refreshedAt = new Map<number, number>();
@@ -406,6 +427,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   }
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   let overlayLocked = options.locked ?? false;
+  const airState = params.has("noair") ? null : previewAir();
   const appStatus = () => ({
     windowCaptureAvailable: false,
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
@@ -492,16 +514,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return null;
       }
       case "set_air_lineup": {
-        const { matchKey, lineup } = args as { matchKey: string; lineup: AirLineup };
+        const { matchKey, lineup } = args as { matchKey: string; lineup: RosterLineup };
         const m = fixtureSnapshot.current;
         if (!airState || !m || matchKey !== airState.enemy.matchKey) throw Error("Stale preview match");
-        const enemies = m.players.filter(p => !p.isSelf && p.team !== "spectators" && (lineup.sides[p.id] ??
-          (m.selfTeam && p.team && p.team !== m.selfTeam ? "enemy" : "ally")) === "enemy");
-        const country = lineup.enemyCountry === "us" ? 2 : lineup.enemyCountry === "ru" ? 1 : null;
-        const keep = (r: {unitId:number}) => enemies.length > 0 && (!country ||
-          (unitCountries as Record<string,number>)[r.unitId] === country);
-        airState.enemy = { ...airState.enemy, lineup, revision: airState.enemy.revision + 1, opponents: enemies.length,
-          opening: forecastExample.opening.filter(keep), openingHelicopters: forecastExample.openingHelicopters.filter(keep), later: forecastExample.later.filter(keep) };
+        airState.enemy = previewEnemy(lineup, airState.enemy.revision + 1);
         const revision = airState.enemy.revision;
         return emit("bax://air", structuredClone(airState)).then(() => revision);
       }

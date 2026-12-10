@@ -81,7 +81,7 @@ function ownCardTitle(card: AirCard): string {
         </div>
       </div>
 
-      <AirForecast v-if="showForecast" :match-key="matchKey" :forecast="air.enemy.matchKey === matchKey ? air.enemy : null" :post="post" :key="matchKey" />
+      <AirForecast v-if="showForecast" :forecast="air.enemy.matchKey === matchKey ? air.enemy : null" :post="post" :key="matchKey" />
     </div></div>
   </section>
 </template>

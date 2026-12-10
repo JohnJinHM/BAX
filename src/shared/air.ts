@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { shallowRef, type ShallowRef } from "vue";
 
-import type { AirLineup } from "./air-lineup";
+import type { RosterLineup } from "./roster-lineup";
 import type { AirDelays, AirReason } from "./air-timers";
 
 const AIR_EVENT = "bax://air";
@@ -38,7 +38,7 @@ export interface AirCandidate {
   percent: number; games: number; players: number; weapons: string[]; kitGames: number; otherLongRange: [number, number][];
 }
 export interface EnemyAirStatus {
-  lineup: AirLineup; revision: number;
+  lineup: RosterLineup; revision: number;
   matchKey: string; opening: AirCandidate[]; later: AirCandidate[]; openingHelicopters: AirCandidate[];
   openingCount: [number, number] | null; openingHelicopterCount: [number, number] | null; nukes: [number, number] | null;
   covered: number; opponents: number; playerGames: number; backgroundGames: number;
