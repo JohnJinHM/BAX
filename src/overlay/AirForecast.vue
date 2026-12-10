@@ -8,7 +8,7 @@ import { shortPlane } from "../shared/air-timers";
 import loadoutIndex from "./forecast-loadouts.json";
 
 const props = defineProps<{ forecast: EnemyAirStatus | null; post: boolean; matchKey?: string }>();
-const review = ref(false), more = ref(false), pinned = ref<number | "nuke" | null>(null);
+const review = ref(false), more = ref(false), moreHelis = ref(false), pinned = ref<number | "nuke" | null>(null);
 const editing = ref(false);
 const manual = computed(() => {
   const l = props.forecast?.lineup;
@@ -18,19 +18,33 @@ const manual = computed(() => {
 });
 const opening = computed(() => !props.post || review.value);
 const rows = computed(() => (opening.value ? props.forecast?.opening : props.forecast?.later) ?? []);
-const visible = computed(() => more.value ? rows.value : rows.value.slice(0, 8));
+const groups = computed(() => {
+  const list = [{ heli: false, rows: rows.value, limit: 8, expanded: more.value }];
+  if (opening.value && props.forecast?.covered)
+    list.push({ heli: true, rows: props.forecast.openingHelicopters ?? [], limit: 3, expanded: moreHelis.value });
+  return list.map(g => ({ ...g, visible: g.expanded ? g.rows : g.rows.slice(0, g.limit) }));
+});
+function toggleList(heli: boolean) {
+  const flag = heli ? moreHelis : more;
+  flag.value = !flag.value;
+  pinned.value = null;
+}
 watch(() => props.post, () => { review.value = false; });
-watch(opening, () => { more.value = false; pinned.value = null; });
+watch(opening, () => { more.value = moreHelis.value = false; pinned.value = null; });
 function toggle(id: number | "nuke") { pinned.value = pinned.value === id ? null : id; }
 function range(v: [number, number]) { return v[0] === v[1] ? String(v[0]) : v.join("–"); }
 function longRange(flags: number) {
   return [flags & 2 && "R-37", flags & 4 && "AIM-174"].filter(Boolean).join(" / ");
 }
 const catalog: Readonly<Record<string, readonly number[] | undefined>> = loadoutIndex;
-const kits = computed(() => new Map(visible.value.map(r => [r.unitId, r.weapons.map(label => {
+const kits = computed(() => new Map(groups.value.flatMap(g => g.visible.map(r => [r.unitId, r.weapons.map(label => {
   const [slot, flag] = catalog[label.replace(/^\d+×\s*/, "")] ?? [-1, 0];
-  return { label, slot, arm: flag === 1, order: flag & 6 ? 2 : flag || Infinity };
-}).sort((a, b) => a.order - b.order).slice(0, 2)])));
+  const order = g.heli && r.role === 16 && flag === 16 ? 0 : flag & 6 ? 2 : flag || Infinity;
+  return { label, slot, arm: flag === 1, order };
+}).sort((a, b) => a.order - b.order).slice(0, 2)] as const))));
+function heliLabel(role: number) {
+  return role === 32 ? tr("鱼鹰") : role === 16 ? tr("对空武直") : role === 64 ? tr("可运兵") : tr("其他直升机");
+}
 const evidence = computed(() => props.forecast && tr("历史覆盖 {0}/{1} 名对手，合计 {2} 个玩家场次。", props.forecast.covered, props.forecast.opponents, props.forecast.playerGames));
 function detail(r: AirCandidate) {
   return [r.name,
@@ -41,7 +55,7 @@ function detail(r: AirCandidate) {
 }
 const nukeDetail = computed(() => [tr("按整局出动飞机实际携带的核弹枚数估计，区间取历史模型的第 15–85 百分位。"), evidence.value].filter(Boolean).join("\n"));
 const tips = computed(() => pinned.value === null ? [
-  ...visible.value.map(r => ({ key: String(r.unitId), title: r.name, detail: detail(r) })),
+  ...groups.value.flatMap(g => g.visible.map(r => ({ key: String(r.unitId), title: r.name, detail: detail(r) }))),
   { key: "nuke", title: tr("核弹预估"), detail: nukeDetail.value },
 ] : []);
 const pending = computed(() => !props.forecast ? tr("正在读取历史战报…") : !props.forecast.opponents ? tr("等待敌方名单…")
@@ -51,18 +65,20 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
 <template>
   <section class="forecast" :aria-label="tr('空军预测')" @keydown.esc="pinned = null">
     <div class="head">
-      <strong>{{ opening ? tr("首波空军") : tr("后续战机") }}</strong>
+      <strong>{{ opening ? tr("首波固定翼") : tr("后续战机") }}</strong>
       <button v-if="post" type="button" class="sub air-action" @click="review = !review">{{ review ? tr("返回后续") : tr("回看首波") }}</button>
       <button v-if="matchKey" type="button" class="air-action sub" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("收起分队") : manual || tr("调整分队") }}</button>
       <b class="summary num">{{ opening ? (forecast?.openingCount ? tr("约 {0} 架", range(forecast.openingCount)) : "—") : tr("{0} 型候选", rows.length) }}</b>
     </div>
     <AirLineupEditor v-if="editing && matchKey" :key="matchKey" :match-key="matchKey" :forecast="forecast" @done="editing=false" />
     <HoverTip :items="tips" :key="String(opening)"><template #default="{ trigger }">
-    <template v-if="rows.length">
+    <template v-for="g in groups" :key="String(g.heli)">
+    <div v-if="g.heli" class="head heli-head"><strong>{{ tr("首波直升机") }}</strong><small>{{ tr("开局 60 秒内") }}</small><b class="summary num">{{ forecast?.openingHelicopterCount ? tr("约 {0} 架", range(forecast.openingHelicopterCount)) : "—" }}</b></div>
+    <template v-if="g.rows.length">
       <div class="columns"><span>{{ tr("候选机型") }}</span><span>{{ tr("挂载") }}</span><span>{{ tr("出现概率") }}</span></div>
-      <template v-for="r in visible" :key="r.unitId">
+      <template v-for="r in g.visible" :key="r.unitId">
         <button type="button" class="plane air-action" v-bind="trigger(String(r.unitId))" :aria-expanded="pinned === r.unitId" @click="toggle(r.unitId)">
-          <span class="ident"><img alt="" :src="'/unit-icons/' + r.image + '.webp'"><span class="aircraft-name"><b>{{ shortPlane(r.name) }}</b><small v-if="r.cost != null" class="cost num">{{ tr("{0} 分", r.cost) }}</small></span></span>
+          <span class="ident"><img alt="" :src="'/unit-icons/' + r.image + '.webp'"><span class="aircraft-name"><b>{{ shortPlane(r.name) }}</b><small v-if="g.heli || r.cost != null" class="cost num">{{ [g.heli ? heliLabel(r.role) : null, r.cost != null ? tr("{0} 分", r.cost) : null].filter(Boolean).join(" · ") }}</small></span></span>
           <span class="loadout">
             <span v-for="(w, i) in kits.get(r.unitId)" :key="w.label" class="weapon" :class="{ arm: w.arm }">
               <i v-if="w.slot >= 0" aria-hidden="true" class="silhouette" :style="{ maskPosition: '0 ' + (-12 * w.slot) + 'px' }"/>
@@ -75,9 +91,10 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
         </button>
         <p v-if="pinned === r.unitId" class="detail">{{ detail(r) }}</p>
       </template>
-      <button v-if="rows.length > 8" type="button" class="more air-action" :aria-expanded="more" @click="more = !more; pinned = null">{{ more ? tr("收起列表") : tr("另有 {0} 型", rows.length - 8) }}</button>
+      <button v-if="g.rows.length > g.limit" type="button" class="more air-action" :aria-expanded="g.expanded" @click="toggleList(g.heli)">{{ g.expanded ? tr("收起列表") : tr("另有 {0} 型", g.rows.length - g.limit) }}</button>
     </template>
     <p v-else class="empty">{{ pending }}</p>
+    </template>
     <button type="button" class="nuke air-action" :aria-expanded="pinned === 'nuke'" v-bind="trigger('nuke')" @click="toggle('nuke')">
       <span class="rad" aria-hidden="true">☢︎</span><strong>{{ tr("核弹预估") }}</strong><small>{{ tr("整局") }}</small>
       <small v-if="forecast?.covered && forecast.playerGames < 10">{{ tr("样本少") }}</small>
@@ -93,6 +110,7 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
 .forecast button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 .forecast button:focus-visible { outline: 1px solid var(--bax-accent); outline-offset: -1px; }
 .head,.nuke { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.heli-head { margin-top: 4px; }.heli-head small { font-size:10px; color:var(--bax-muted); }
 .summary,.prob { color: var(--bax-overlay-value); margin-left: auto; font-variant-numeric: tabular-nums; }
 .loadout { min-width: 0; display: grid; gap: 1px; }
 .weapon { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; line-height: 14px; }
@@ -100,7 +118,7 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
 :global([data-skin="orbital"]) .weapon.arm { color: #994800; }
 .weapon i { width: 28px; height: 12px; flex: none; }
 .silhouette { background: currentColor; mask: url("/ui-icons/air/forecast-loadouts.png") no-repeat; mask-size: 28px auto; }
-.weapon-name,.aircraft-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weapon-name,.aircraft-name b,.cost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .extra,.unspecified { color: var(--bax-muted); font-size: 10px; }.extra { flex: none; }
 .columns,.plane { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.3fr) 45px; align-items: center; gap: 4px; }
 .columns { font-size: 10px; color: var(--bax-muted); }

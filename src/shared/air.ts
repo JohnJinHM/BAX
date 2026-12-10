@@ -39,8 +39,8 @@ export interface AirCandidate {
 }
 export interface EnemyAirStatus {
   lineup: AirLineup; revision: number;
-  matchKey: string; opening: AirCandidate[]; later: AirCandidate[];
-  openingCount: [number, number] | null; nukes: [number, number] | null;
+  matchKey: string; opening: AirCandidate[]; later: AirCandidate[]; openingHelicopters: AirCandidate[];
+  openingCount: [number, number] | null; openingHelicopterCount: [number, number] | null; nukes: [number, number] | null;
   covered: number; opponents: number; playerGames: number; backgroundGames: number;
 }
 

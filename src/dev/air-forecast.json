@@ -460,5 +460,147 @@
   "covered": 5,
   "opponents": 5,
   "playerGames": 67,
-  "backgroundGames": 245
+  "backgroundGames": 245,
+  "openingHelicopters": [
+    {
+      "unitId": 259,
+      "name": "CV-22B Osprey",
+      "image": "US_MV22-Label",
+      "role": 32,
+      "percent": 40,
+      "games": 7,
+      "players": 2,
+      "weapons": [
+        "1× GAU-21"
+      ],
+      "cost": 100,
+      "kitGames": 7,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 80,
+      "name": "MV-22B Osprey",
+      "image": "US_MV22-Label",
+      "role": 32,
+      "percent": 20,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "1× GAU-21"
+      ],
+      "cost": 100,
+      "kitGames": 3,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 105,
+      "name": "Ka-50 Akula",
+      "image": "DLC3_KA50-Label",
+      "role": 16,
+      "percent": 50,
+      "games": 8,
+      "players": 3,
+      "weapons": [
+        "4× R-73",
+        "1× 2А42-30mm"
+      ],
+      "cost": 205,
+      "kitGames": 6,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 87,
+      "name": "AH-1W Supercobra",
+      "image": "US_AH_1W-Label",
+      "role": 16,
+      "percent": 40,
+      "games": 5,
+      "players": 3,
+      "weapons": [
+        "14× 70mm Hydra",
+        "2× AIM-9",
+        "1× M197 20mm"
+      ],
+      "cost": 135,
+      "kitGames": 3,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 46,
+      "name": "Ka-52 Alligator",
+      "image": "RU_KA52-Label",
+      "role": 16,
+      "percent": 20,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "40× 80mm S-8",
+        "4× Verba",
+        "1× 2А42-30mm"
+      ],
+      "cost": 215,
+      "kitGames": 3,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 260,
+      "name": "MH-60X Silent Hawk",
+      "image": "US_MH60X-Label",
+      "role": 64,
+      "percent": 30,
+      "games": 5,
+      "players": 2,
+      "weapons": [],
+      "cost": 110,
+      "kitGames": 5,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 79,
+      "name": "MH-6 Little Bird",
+      "image": "US_MH6-Label",
+      "role": 64,
+      "percent": 20,
+      "games": 3,
+      "players": 1,
+      "weapons": [],
+      "cost": 30,
+      "kitGames": 3,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 262,
+      "name": "MH-60M SOAR",
+      "image": "US_MH60M_SOAR-Label",
+      "role": 64,
+      "percent": 10,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "2× M240"
+      ],
+      "cost": 105,
+      "kitGames": 2,
+      "otherLongRange": []
+    },
+    {
+      "unitId": 267,
+      "name": "OH-58D Kiowa Warrior",
+      "image": "US_OH58_KIOWA-Label",
+      "role": 0,
+      "percent": 35,
+      "games": 6,
+      "players": 1,
+      "weapons": [
+        "4× FIM-92K Stinger"
+      ],
+      "cost": 115,
+      "kitGames": 6,
+      "otherLongRange": []
+    }
+  ],
+  "openingHelicopterCount": [
+    2,
+    6
+  ]
 }

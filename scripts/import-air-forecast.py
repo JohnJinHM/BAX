@@ -13,7 +13,7 @@ units = table("Units")
 # Country evidence includes ground-only player-games in the probability denominator.
 country_ids = {u["Id"]: u["CountryId"] for u in units if u["CountryId"] in (1, 2)}
 dest.with_name("unit-countries.json").write_text(json.dumps(country_ids, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf8")
-planes = {p["Id"]: p for p in units if p["CategoryType"] == 6}
+planes = {p["Id"]: p for p in units if p["CategoryType"] in (5, 6)}
 ammo = {r["Id"]: r for r in table("Ammunitions")}
 weapon_names = {r["Id"]: r["HUDName"] or r["Name"] for r in table("Weapons")}
 turrets = {r["Id"]: r for r in table("Turrets")}
@@ -35,10 +35,12 @@ for u in table("TurretUnits"):
 result = {}
 for uid, p in sorted(planes.items()):
     selected, groups = set(), []
+    replacements = {}
     for (owner, _), options in sorted(slots.items()):
         if owner != uid:
             continue
         choices = {o["Id"]: [o[f"Turret{i}Id"] for i in range(21) if o[f"Turret{i}Id"]] for o in options}
+        replacements.update({o["Id"]: o["ReplaceUnitId"] for o in options if o["ReplaceUnitId"] and o["ReplaceUnitId"] != uid})
         selected.update(t for ts in choices.values() for t in ts)
         groups.append({"default": next((o["Id"] for o in options if o["IsDefault"]), None), "choices": choices})
     fixed = sorted(t for t in defaults[uid] if t not in selected)
@@ -61,7 +63,7 @@ for uid, p in sorted(planes.items()):
                 elif n.startswith(("Bomb ", "Rocket ", "Missile AGM ", "Missile AT ", "Missile Cruise ")):
                     flags |= 8
                     labels[8, a["HUDName"] or n] += qty
-                elif n.startswith("Missile A2A "):
+                elif n.startswith("Missile A2A ") or (p["CategoryType"] == 5 and n.startswith("Missile AA ")):
                     flags |= 16
                     labels[16, a["HUDName"] or n] += qty
                 elif n.startswith(("Round ", "Shell ", "Bullet ")):
@@ -71,4 +73,8 @@ for uid, p in sorted(planes.items()):
         if labels or flags or nuke:
             mounts[tid] = [flags, nuke, [[f, name, amount] for (f, name), amount in sorted(labels.items())]]
     result[uid] = {"name": p["HUDName"] or p["Name"], "image": p["ThumbnailFileName"], "fixed": fixed, "slots": groups, "mounts": mounts}
+    if p["CategoryType"] == 5:
+        result[uid]["helicopter"] = {"osprey": uid in (80, 259), "attack": p["Role"] == 73, "seats": p["InfantrySlots"]}
+        if replacements:
+            result[uid]["replaces"] = replacements
 dest.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")

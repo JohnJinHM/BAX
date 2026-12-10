@@ -27,6 +27,15 @@ test('forecast rows show two named stores, orange only on ARM, and overflow by d
     optimizeDeps: { noDiscovery: true, include: [] }, logLevel: 'error' });
   try {
     const { default: Forecast } = await server.ssrLoadModule('/src/overlay/AirForecast.vue');
+    const heli = { ...archive.opening[0], unitId: 46, name: 'Ka-52 Alligator', role: 16,
+      weapons: ['4× Verba', '2× Vikhr', '1× test gun'] };
+    const sample = { ...archive, openingHelicopters: [heli] };
+    const deployment = await renderToString(h(Forecast, { post: false, forecast: sample }));
+    assert.match(deployment, /首波直升机/);
+    assert.match(deployment, /Ka-52 Alligator/);
+    assert.match(deployment, /4× Verba/);
+    assert.match(deployment, /F-22/);
+    assert.doesNotMatch(await renderToString(h(Forecast, { post: true, forecast: sample })), /首波直升机|Ka-52 Alligator/);
     const su = archive.later.find(r => r.name === 'Su-34');
     const render = weapons => renderToString(h(Forecast, { post: true,
       forecast: { ...archive, later: [{ ...su, weapons }] } }));

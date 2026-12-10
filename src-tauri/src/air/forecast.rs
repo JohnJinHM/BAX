@@ -1,4 +1,4 @@
-//! Historical fixed-wing forecast. The reporting unit is one original owner's player-game;
+//! Historical air forecast. The reporting unit is one original owner's player-game;
 //! repeated sorties of the same type/loadout count once for occurrence, individually for quantity.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -17,6 +17,10 @@ const R37: u8 = 2;
 const AIM174: u8 = 4;
 const GROUND: u8 = 8;
 const AA: u8 = 16;
+const OSPREY: u8 = 32;
+const TRANSPORT: u8 = 64;
+// Opening / later fixed-wing remain independent from opening rotorcraft.
+const HELIS: usize = 2;
 
 #[derive(Deserialize)]
 struct Slot {
@@ -30,6 +34,15 @@ struct Plane {
     fixed: Vec<i64>,
     slots: Vec<Slot>,
     mounts: BTreeMap<i64, Mount>,
+    helicopter: Option<Helicopter>,
+    #[serde(default)]
+    replaces: BTreeMap<i64, i64>,
+}
+#[derive(Deserialize)]
+struct Helicopter {
+    osprey: bool,
+    attack: bool,
+    seats: u32,
 }
 fn planes() -> &'static BTreeMap<i64, Plane> {
     static TABLE: OnceLock<BTreeMap<i64, Plane>> = OnceLock::new();
@@ -70,7 +83,17 @@ impl Plane {
                 *labels.entry((order, name.as_str())).or_insert(0u32) += amount;
             }
         }
-        let kind = if flags & ARM != 0 {
+        let kind = if let Some(h) = &self.helicopter {
+            if h.osprey {
+                OSPREY
+            } else if h.attack && flags & AA != 0 {
+                AA
+            } else if h.seats > 0 {
+                TRANSPORT
+            } else {
+                0
+            }
+        } else if flags & ARM != 0 {
             ARM
         } else if flags & GROUND != 0 {
             GROUND
@@ -98,6 +121,18 @@ fn tier(f: u8) -> u8 {
         2
     }
 }
+fn phase_rank(phase: usize, role: u8) -> u8 {
+    match phase {
+        HELIS => match role {
+            OSPREY => 0,
+            AA => 1,
+            TRANSPORT => 2,
+            _ => 3,
+        },
+        1 => tier(role),
+        _ => 0,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,8 +157,10 @@ pub struct Forecast {
     pub lineup: Lineup,
     pub revision: u32,
     pub opening: Vec<Candidate>,
+    pub opening_helicopters: Vec<Candidate>,
     pub later: Vec<Candidate>,
     pub opening_count: Option<[u32; 2]>,
+    pub opening_helicopter_count: Option<[u32; 2]>,
     pub nukes: Option<[u32; 2]>,
     pub covered: usize,
     pub opponents: usize,
@@ -134,8 +171,9 @@ pub struct Forecast {
 #[derive(Debug, Default)]
 struct PlayerGame {
     country: Option<Country>,
-    seen: [BTreeMap<Key, BTreeSet<Kit>>; 2],
+    seen: [BTreeMap<Key, BTreeSet<Kit>>; 3],
     opening: u32,
+    opening_helis: u32,
     nukes: u32,
 }
 #[derive(Debug)]
@@ -170,6 +208,17 @@ struct Unit {
     spawn_time: Option<i64>,
     #[serde(default)]
     option_ids: Vec<i64>,
+}
+impl Unit {
+    fn aircraft(&self) -> Option<(i64, &'static Plane)> {
+        let uid = self.id?;
+        let base = planes().get(&uid)?;
+        // Ka-226's cargo option replaces the airframe and drops all passenger seats.
+        match self.option_ids.iter().find_map(|o| base.replaces.get(o)) {
+            Some(&variant) => Some((variant, planes().get(&variant)?)),
+            None => Some((uid, base)),
+        }
+    }
 }
 fn observed_country(ids: impl IntoIterator<Item = i64>) -> Option<Country> {
     static UNITS: OnceLock<BTreeMap<i64, u8>> = OnceLock::new();
@@ -213,9 +262,22 @@ fn parse(raw: &str) -> Option<Game> {
             ..Default::default()
         };
         for u in p.unit_data.values() {
-            let Some((uid, plane)) = u.id.and_then(|uid| Some((uid, planes().get(&uid)?))) else {
+            let Some((uid, plane)) = u.aircraft() else {
                 continue;
             };
+            if plane.helicopter.is_some() {
+                let Some(t) = u.spawn_time else { continue };
+                if !(i.start_time..=i.start_time + OPENING_SECS).contains(&t) {
+                    continue;
+                }
+                let (role, _, labels) = plane.loadout(&u.option_ids);
+                game.opening_helis += 1;
+                game.seen[HELIS]
+                    .entry((uid, role))
+                    .or_default()
+                    .insert((labels, bax_core::loadout::recorded_cost(u.cost.as_ref())));
+                continue;
+            }
             let ts = u.spawn_time.filter(|t| *t > 0)?;
             let late = usize::from(ts - i.start_time > OPENING_SECS);
             if late == 0 {
@@ -252,7 +314,14 @@ fn candidates(hist: &[Vec<&PlayerGame>], pool: &[&PlayerGame], phase: usize) -> 
     }
     let mut best = BTreeMap::<i64, (Candidate, f64)>::new();
     let mut long_range = BTreeMap::<i64, Vec<(u8, u8)>>::new();
-    let rank = |c: &Candidate| (c.games < 2, if phase == 0 { 0 } else { tier(c.role) });
+    let rank = |c: &Candidate| {
+        let order = phase_rank(phase, c.role);
+        if phase == HELIS {
+            (order, 0)
+        } else {
+            (u8::from(c.games < 2), order)
+        }
+    };
     for key in keys {
         let prior = bg.get(&key).copied().unwrap_or(0) as f64 / pool.len().max(1) as f64;
         let (mut none, mut games, mut players) = (1., 0, 0);
@@ -308,8 +377,8 @@ fn candidates(hist: &[Vec<&PlayerGame>], pool: &[&PlayerGame], phase: usize) -> 
     }
     let mut rows: Vec<_> = best.into_values().collect();
     rows.sort_by(|(a, p), (b, q)| {
-        (if phase == 0 { 0 } else { tier(a.role) })
-            .cmp(&(if phase == 0 { 0 } else { tier(b.role) }))
+        phase_rank(phase, a.role)
+            .cmp(&phase_rank(phase, b.role))
             .then_with(|| q.total_cmp(p))
             .then(a.unit_id.cmp(&b.unit_id))
     });
@@ -433,8 +502,10 @@ impl History {
             lineup: Lineup::default(),
             revision: 0,
             opening: candidates(&hist, &pool, 0),
+            opening_helicopters: candidates(&hist, &pool, HELIS),
             later: candidates(&hist, &pool, 1),
             opening_count: range(&hist, &pool, |p| p.opening),
+            opening_helicopter_count: range(&hist, &pool, |p| p.opening_helis),
             nukes: range(&hist, &pool, |p| p.nukes),
             covered: hist.iter().filter(|h| !h.is_empty()).count(),
             opponents: hist.len(),
@@ -448,6 +519,90 @@ impl History {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn opening_helis_use_selected_weapons_capacity_and_do_not_change_fixed_wing() {
+        let start = 100;
+        let units = json!({
+            "jet":{"Id":297,"SpawnTime":100},
+            "osprey":{"Id":259,"SpawnTime":160},
+            "aa":{"Id":46,"SpawnTime":109,"OptionIds":[208,210,212]},
+            "aa2":{"Id":46,"SpawnTime":120,"OptionIds":[208,210,212]},
+            "troops":{"Id":263,"SpawnTime":119,"OptionIds":[667,675,1669]},
+            "cargo":{"Id":258,"SpawnTime":113,"OptionIds":[3028]},
+            "scout":{"Id":267,"SpawnTime":115,"OptionIds":[685,689]},
+            "before":{"Id":80,"SpawnTime":99},
+            "late":{"Id":80,"SpawnTime":161}
+        });
+        let mut data: BTreeMap<_, _> = (1..=10)
+            .map(|p| {
+                (
+                    p.to_string(),
+                    json!({"TeamId":(p-1)/5, "UnitData":{"x":{"Id":1,"SpawnTime":100}}}),
+                )
+            })
+            .collect();
+        data.get_mut("1").unwrap()["UnitData"] = units.clone();
+        data.get_mut("2").unwrap()["TransferredUnits"] = units;
+        let raw = json!({"matchInfo":{"StartTime":start,"EndTime":600,"Data":data}});
+        let mut db = bax_store::Store::open_in_memory().unwrap();
+        let at = bax_core::Timestamp(SINCE + 1000);
+        db.save_report(
+            MatchId(1),
+            &raw.to_string(),
+            bax_store::ReportMeta {
+                start_time: Some(at),
+                ..Default::default()
+            },
+            at.plus_millis(1000),
+        )
+        .unwrap();
+        let mut history = History::default();
+        let mut predict = |players: &[PlayerId], country| {
+            serde_json::to_value(
+                history
+                    .forecast(&db, "test", MatchId(2), SINCE + 10000, players, country)
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let forecast = predict(&[PlayerId(1)], None);
+        assert_eq!(forecast["openingCount"], json!([0, 1]));
+        assert_eq!(forecast["openingHelicopterCount"], json!([0, 6]));
+        assert_eq!(forecast["opening"].as_array().unwrap().len(), 1);
+        assert_eq!(forecast["later"], json!([]));
+        let rows = forecast["openingHelicopters"]
+            .as_array()
+            .expect("opening helicopter list");
+        assert_eq!(
+            rows.iter()
+                .map(|r| r["unitId"].as_i64().unwrap())
+                .collect::<Vec<_>>(),
+            [259, 46, 263, 267, 611]
+        );
+        assert_eq!(rows[1]["kitGames"], 1);
+        assert!(
+            rows[1]["weapons"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("4× Verba"))
+        );
+        assert!(
+            rows[3]["weapons"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("4× FIM-92K Stinger"))
+        );
+        assert_eq!(
+            predict(&[PlayerId(2)], None)["openingHelicopters"],
+            json!([])
+        );
+        // Player 1 has both countries' units; a manual enemy country drops that player-game.
+        assert_eq!(
+            predict(&[PlayerId(1)], Some(Country::Ru))["openingHelicopters"],
+            json!([])
+        );
+    }
 
     #[test]
     fn country_evidence_uses_ground_only_games_and_rejects_mixed_evidence() {
@@ -466,10 +621,15 @@ mod tests {
             let start = at.as_millis() / 1000;
             let players: BTreeMap<_, _> = (1..=10)
                 .map(|p| {
+                    let mut units = json!({"a":{"Id":unit,"SpawnTime":start+10}});
+                    if idx < 2 {
+                        let helicopter = [80, 105][idx];
+                        units["h"] = json!({"Id":helicopter,"SpawnTime":start+60});
+                    }
                     (
                         p.to_string(),
                         json!({
-                            "TeamId":(p-1)/5,"UnitData":{"a":{"Id":unit,"SpawnTime":start+10}}
+                            "TeamId":(p-1)/5,"UnitData":units
                         }),
                     )
                 })
@@ -508,7 +668,23 @@ mod tests {
             [315]
         );
         assert_eq!(ru.opening_count, Some([0, 1]));
+        assert_eq!(
+            ru.opening_helicopters
+                .iter()
+                .map(|r| r.unit_id)
+                .collect::<Vec<_>>(),
+            [105]
+        );
+        assert_eq!(ru.opening_helicopter_count, Some([0, 1]));
         let us = run(Some(Country::Us));
+        assert_eq!(
+            us.opening_helicopters
+                .iter()
+                .map(|r| r.unit_id)
+                .collect::<Vec<_>>(),
+            [80]
+        );
+        assert_eq!(us.opening_helicopter_count, Some([1, 1]));
         assert_eq!(
             (us.player_games, us.opening[0].unit_id, us.opening_count),
             (1, 297, Some([1, 1]))
@@ -590,7 +766,7 @@ mod tests {
             "c":{"Id":315,"SpawnTime":161},
             "d":{"Id":702,"SpawnTime":170}
         });
-        data["1"]["TransferredUnitData"] = data["0"]["UnitData"].clone();
+        data["1"]["TransferredUnits"] = data["0"]["UnitData"].clone();
         let raw = json!({"matchInfo":{"StartTime":100,"EndTime":1200,"Data":data}});
         let g = parse(&raw.to_string()).expect("complete ranked report fixture");
         let p = &g.players[&0];
@@ -637,6 +813,9 @@ mod tests {
         let mut history = History::default();
         let mut evaluated = 0;
         let mut hits = [0; 3];
+        let (mut heli_positive, mut heli_listed, mut heli_top3) = (0, 0, 0);
+        let mut heli_range_hits = 0;
+        let example = std::env::var("BAX_AIR_EXAMPLE").ok();
         let mut nuclear_positive = 0;
         for m in db.recent_matches(100)?.into_iter().rev() {
             let Some(team @ (Team::Alpha | Team::Bravo)) = m.self_team else {
@@ -679,6 +858,18 @@ mod tests {
             let n = actual.iter().map(|p| p.opening).sum::<u32>();
             let b = actual.iter().map(|p| p.nukes).sum::<u32>();
             nuclear_positive += u32::from(b > 0);
+            heli_positive += usize::from(actual.iter().any(|p| !p.seen[HELIS].is_empty()));
+            heli_listed += usize::from(!f.opening_helicopters.is_empty());
+            let heli_count = actual.iter().map(|p| p.opening_helis).sum::<u32>();
+            heli_range_hits += usize::from(
+                f.opening_helicopter_count
+                    .is_some_and(|[lo, hi]| (lo..=hi).contains(&heli_count)),
+            );
+            heli_top3 += usize::from(f.opening_helicopters.iter().take(3).any(|r| {
+                actual
+                    .iter()
+                    .any(|p| p.seen[HELIS].contains_key(&(r.unit_id, r.role)))
+            }));
             let top = f.opening.iter().take(2).any(|r| {
                 actual
                     .iter()
@@ -688,7 +879,7 @@ mod tests {
             hits[1] += u32::from((nukes[0]..=nukes[1]).contains(&b));
             hits[2] += u32::from(top);
             evaluated += 1;
-            if std::env::var("BAX_AIR_EXAMPLE").ok().as_deref() == Some(&m.id.to_string()) {
+            if example.as_deref() == Some("all") || example.as_deref() == Some(&m.id.to_string()) {
                 println!("EXAMPLE {}", serde_json::to_string(&f)?);
             }
         }
@@ -696,10 +887,65 @@ mod tests {
             "evaluated={evaluated}, nuclear_positive={nuclear_positive}, opening_range={}, nuclear_range={}, top2_loadout={}",
             hits[0], hits[1], hits[2]
         );
+        println!(
+            "heli_actual={heli_positive}, heli_forecast_nonempty={heli_listed}, heli_top3_exact_type_and_class={heli_top3}, heli_range_hits={heli_range_hits}"
+        );
         assert!(
             evaluated > 0,
             "no complete supported matches with prior opponent history"
         );
+        Ok(())
+    }
+
+    /// Aggregate only: no match identifiers, names, or player identifiers are emitted.
+    #[test]
+    #[ignore = "requires a local ranked archive"]
+    fn opening_heli_archive() -> anyhow::Result<()> {
+        let path = std::env::var("BAX_AIR_TEST_DB")?;
+        let db = bax_store::Store::open_read_only(std::path::Path::new(&path))?;
+        let keys = db.air_history_keys(None, SINCE, i64::MAX, MatchId(0), BACKGROUND)?;
+        let mut matches = 0;
+        let (mut sorties, mut player_games, mut with_heli) = ([0u32; 4], [0u32; 4], 0);
+        let (mut earliest, mut negative) = (i64::MAX, 0);
+        for (id, _) in keys {
+            let Some(r) = db.report(id)? else { continue };
+            let Some(g) = parse(&r.raw) else { continue };
+            let info = serde_json::from_str::<Envelope>(&r.raw)?.info;
+            matches += 1;
+            with_heli += usize::from(g.players.values().any(|p| !p.seen[HELIS].is_empty()));
+            for p in g.players.values() {
+                let present: BTreeSet<_> = p.seen[HELIS]
+                    .keys()
+                    .map(|(_, role)| phase_rank(HELIS, *role))
+                    .collect();
+                for class in present {
+                    player_games[class as usize] += 1;
+                }
+            }
+            for u in info.data.values().flat_map(|p| p.unit_data.values()) {
+                let Some((_, pl)) = u.aircraft() else {
+                    continue;
+                };
+                if pl.helicopter.is_none() {
+                    continue;
+                }
+                let Some(ts) = u.spawn_time.filter(|&t| t > 0) else {
+                    continue;
+                };
+                let delta = ts - info.start_time;
+                earliest = earliest.min(delta);
+                negative += u32::from(delta < 0);
+                if (0..=OPENING_SECS).contains(&delta) {
+                    let role = pl.loadout(&u.option_ids).0;
+                    sorties[phase_rank(HELIS, role) as usize] += 1;
+                }
+            }
+        }
+        println!(
+            "accepted={matches}, with_opening_heli={with_heli}, player_games={}, earliest_spawn_delta={earliest}, before_start={negative}, sorties={sorties:?}, class_positive_player_games={player_games:?}",
+            matches * 10
+        );
+        assert!(matches > 0 && with_heli > 0);
         Ok(())
     }
 }

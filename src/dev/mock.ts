@@ -14,6 +14,7 @@ import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureRepo
 import { demoSceneFile } from "./replay-demo-scene";
 // Anonymized forecast probabilities with representative catalog loadouts for the preview.
 import forecastExample from "./air-forecast.json";
+import unitCountries from "../../src-tauri/src/air/unit-countries.json";
 import { autoLineup, type AirLineup } from "../shared/air-lineup";
 import airCatalog from "../../src-tauri/src/air/catalog.json";
 
@@ -473,11 +474,11 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         if (!airState || !m || matchKey !== airState.enemy.matchKey) throw Error("Stale preview match");
         const enemies = m.players.filter(p => !p.isSelf && p.team !== "spectators" && (lineup.sides[p.id] ??
           (m.selfTeam && p.team && p.team !== m.selfTeam ? "enemy" : "ally")) === "enemy");
-        const country = lineup.enemyCountry === "us" ? "USA" : lineup.enemyCountry === "ru" ? "Russia" : null;
+        const country = lineup.enemyCountry === "us" ? 2 : lineup.enemyCountry === "ru" ? 1 : null;
         const keep = (r: {unitId:number}) => enemies.length > 0 && (!country ||
-          (airCatalog.planes as Record<string,{country:string}>)[r.unitId]?.country === country);
+          (unitCountries as Record<string,number>)[r.unitId] === country);
         airState.enemy = { ...airState.enemy, lineup, revision: airState.enemy.revision + 1, opponents: enemies.length,
-          opening: forecastExample.opening.filter(keep), later: forecastExample.later.filter(keep) };
+          opening: forecastExample.opening.filter(keep), openingHelicopters: forecastExample.openingHelicopters.filter(keep), later: forecastExample.later.filter(keep) };
         const revision = airState.enemy.revision;
         return emit("bax://air", structuredClone(airState)).then(() => revision);
       }
