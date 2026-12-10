@@ -1,4 +1,9 @@
 {
+  "暂无可比较的样本": "No comparable sample",
+  "超过了 {0}% 的玩家（本机归档）": "Ahead of {0}% of players in your local archive",
+  "场均 {0} · 基准 {1}": "Average {0} · Reference {1}",
+  "低值 {0} · 高值 {1}": "Low {0} · High {1}",
+  "计算方式：{0}": "Calculation: {0}",
   "烟幕配色": "Smoke colors",
   "炮弹烟幕": "Shell smoke",
   "载具烟幕": "Vehicle smoke",
