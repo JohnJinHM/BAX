@@ -8,18 +8,13 @@ const { OverlayAutomation } = await import(`data:text/javascript;base64,${Buffer
 const settings = { autoExpand: true, collapseBeforeBattleSecs: 60 };
 const match = { matchId: 1, discoveredAt: 0, phase: 'loading', rosterKnown: true, connectingNames: [], players: [], connection: 'connected', clock: null, endedAt: null };
 
-test('air forecasts keep the roster open through deployment and battle without overriding a manual toggle', () => {
+test('an old aircraft-prediction preference leaves normal roster timing intact', () => {
   const a = new OverlayAutomation();
-  const keep = { ...settings, airPredictionEnabled: true };
+  const old = { ...settings, airPredictionEnabled: true };
   const deploy = { ...match, phase: 'deployment', clock: { startAt: 60000 } };
-  assert.equal(a.update(deploy, keep, 0), true);
-  assert.equal(a.update(deploy, keep, 15000), null);
-  assert.equal(a.update(deploy, keep, 60000), null);
-  const battle = { ...deploy, phase: 'inBattle' };
-  assert.equal(a.update(battle, keep, 65000), null);
-  assert.equal(a.update(battle, settings, 66000), false);
-  assert.equal(a.update(battle, keep, 67000), true);
-  assert.equal(a.update({ ...battle, connection: 'disconnected' }, keep, 68000), false);
+  assert.equal(a.update(deploy, old, 0), true);
+  assert.equal(a.update(deploy, old, 10000), false);
+  assert.equal(a.update({ ...deploy, phase: 'inBattle' }, old, 60000), null);
 });
 
 test('a name or account opens the preview once and the official roster gets its own reading time', () => {
@@ -117,10 +112,10 @@ test('custom zero-second threshold works and legacy result duration no longer cl
   assert.equal(a.update(ended, custom, 98000), null);
 });
 
-test('post-match display can be disabled independently of the forecast or manual layout', () => {
-  for (const airPredictionEnabled of [true, false]) {
+test('post-match display can be disabled independently of friendly timers or manual layout', () => {
+  for (const friendlyAirTimers of [true, false]) {
     const a = new OverlayAutomation();
-    const off = { ...settings, airPredictionEnabled, showPostMatch: false };
+    const off = { ...settings, friendlyAirTimers, showPostMatch: false };
     a.update(match, off, 0);
     const end = { ...match, phase: 'ended', endedAt: 1000 };
     assert.equal(a.update(end, off, 1000), false);

@@ -1,7 +1,6 @@
-//! 空军计时：己方卡组战机冷却与基于赛前战报的敌队固定翼预测。
+//! 空军计时：从己方卡组和窗口采集识别己方战机冷却。
 
 pub mod deck;
-pub mod forecast;
 pub mod model;
 pub mod screen;
 pub mod tracker;
@@ -11,12 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bax_core::{MatchId, PlayerId, Team};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::battle::model::Reading;
-use forecast::Forecast;
 use tracker::Tracker;
 
 pub const AIR_EVENT: &str = "bax://air";
@@ -29,13 +26,11 @@ pub struct AirStatus {
     pub deck: Option<String>,
     pub own: Vec<tracker::Card>,
     pub names_known: bool,
-    pub enemy: Forecast,
 }
 
 #[derive(Debug, Default)]
 struct Inner {
     tracker: Tracker,
-    enemy: Forecast,
     deck: Option<String>,
     names: screen::NameBook,
     glyph_cache: BTreeMap<i64, Vec<screen::Glyphs>>,
@@ -77,7 +72,6 @@ impl AirState {
             deck: inner.deck.clone(),
             own: inner.tracker.view(),
             names_known: !inner.names.is_empty(),
-            enemy: inner.enemy.clone(),
         }
     }
 
@@ -193,10 +187,7 @@ pub fn own_planes(cards: &[deck::Card]) -> Vec<(model::Loadout, u32)> {
 
 struct MatchContext {
     key: String,
-    match_id: MatchId,
     deck: Option<String>,
-    enemies: Vec<PlayerId>,
-    before: i64,
 }
 fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
     let current = snapshot.current.as_ref()?;
@@ -207,36 +198,13 @@ fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
     {
         return None;
     }
-    let mut enemies = Vec::new();
-    if matches!(
-        current.mode,
-        bax_engine::MatchMode::Ranked | bax_engine::MatchMode::Unknown
-    ) && current.roster_known
-        && let Some(self_team @ (Team::Alpha | Team::Bravo)) = current.self_team
-    {
-        for p in &current.players {
-            if matches!(p.team, Some(Team::Alpha | Team::Bravo))
-                && p.team != Some(self_team)
-                && !p.is_self
-            {
-                enemies.push(p.id);
-            }
-        }
-    }
-    enemies.sort_by_key(|p| p.get());
     Some(MatchContext {
         key: format!(
             "{}:{}",
             current.match_id.0,
             current.discovered_at.as_millis()
         ),
-        match_id: current.match_id,
         deck: current.deck.clone(),
-        enemies,
-        before: current
-            .clock
-            .map_or(current.discovered_at, |c| c.start_at)
-            .as_millis(),
     })
 }
 
@@ -266,12 +234,8 @@ pub fn start(app: AppHandle) {
         .name("bax-air".into())
         .spawn(move || {
             let data_dir = data_dir_of(&app);
-            let db_path = data_dir.as_ref().map(|d| d.join("bax.db"));
-            let mut store = None;
             let mut active = false;
             let mut deck_seen: Option<(Option<String>, Option<SystemTime>)> = None;
-            let mut intel_seen = None;
-            let mut history = forecast::History::default();
             let mut ready_checked = now_ms();
 
             loop {
@@ -280,128 +244,73 @@ pub fn start(app: AppHandle) {
                     continue;
                 };
                 let snapshot = app.state::<crate::app::AppState>().engine.snapshot();
-                if !crate::overlay::air_prediction_enabled(&snapshot.ui) {
+                if !crate::battle::enabled(&snapshot.ui)
+                    || !crate::overlay::friendly_air_timers(&snapshot.ui)
+                {
                     if active {
                         state.with(|inner| *inner = Inner::default());
                         publish(&app);
-                        store = None;
                         deck_seen = None;
-                        intel_seen = None;
-                        history = forecast::History::default();
                         active = false;
                     }
                     continue;
                 }
                 if !active {
-                    if crate::battle::WINDOW_CAPTURE_AVAILABLE
-                        && let Some(dir) = &data_dir
-                    {
+                    if let Some(dir) = &data_dir {
                         restore_glyph_cache(&state, dir);
                     }
                     ready_checked = now_ms();
                     active = true;
                 }
-                if store.is_none()
-                    && let Some(path) = db_path.as_deref()
-                {
-                    store = bax_store::Store::open_read_only(path).ok();
-                }
                 let current = current_match(&snapshot);
-                let mut dirty = false;
-
-                if let Some(ctx) = &current {
-                    let match_changed =
-                        state.with(|inner| inner.tracker.begin_match(&ctx.key)) == Some(true);
-                    if match_changed {
-                        state.with(|inner| inner.enemy = Forecast::default());
-                        intel_seen = None;
-                        dirty = true;
+                let mut dirty = current.as_ref().is_some_and(|ctx| {
+                    state.with(|inner| inner.tracker.begin_match(&ctx.key)) == Some(true)
+                });
+                let name = current.and_then(|ctx| ctx.deck);
+                let dir = deck::decks_dir();
+                let modified = name.as_deref().zip(dir.as_deref()).and_then(|(name, dir)| {
+                    std::fs::metadata(dir.join(format!("{name}.dek")))
+                        .ok()?
+                        .modified()
+                        .ok()
+                });
+                let key = (name.clone(), modified);
+                if deck_seen.as_ref() != Some(&key) {
+                    let own = name
+                        .as_deref()
+                        .zip(dir.as_deref())
+                        .and_then(|(name, dir)| deck::read_aircraft(dir, name))
+                        .map(|cards| own_planes(&cards))
+                        .unwrap_or_default();
+                    let preloaded = state
+                        .with(|inner| {
+                            inner.deck = name.clone();
+                            inner.tracker.set_own(own.clone());
+                            let unit_ids = inner.tracker.unit_ids();
+                            inner.names.preload(&unit_ids, &inner.glyph_cache)
+                        })
+                        .unwrap_or(0);
+                    if name.is_some() {
+                        tracing::info!(
+                            planes = own.len(),
+                            preloaded,
+                            "读取卡组里的战机并预热字形缓存"
+                        );
                     }
-                } else if intel_seen.take().is_some() {
-                    state.with(|inner| inner.enemy = Forecast::default());
+                    deck_seen = Some(key);
                     dirty = true;
                 }
-                let capture = crate::battle::enabled(&snapshot.ui);
-                if crate::battle::WINDOW_CAPTURE_AVAILABLE {
-                    let name = current
-                        .as_ref()
-                        .filter(|_| capture)
-                        .and_then(|c| c.deck.clone());
-                    let dir = deck::decks_dir();
-                    let modified = name.as_deref().zip(dir.as_deref()).and_then(|(name, dir)| {
-                        std::fs::metadata(dir.join(format!("{name}.dek")))
-                            .ok()?
-                            .modified()
-                            .ok()
-                    });
-                    let key = (name.clone(), modified);
-                    if deck_seen.as_ref() != Some(&key) {
-                        let own = name
-                            .as_deref()
-                            .zip(dir.as_deref())
-                            .and_then(|(name, dir)| deck::read_aircraft(dir, name))
-                            .map(|cards| own_planes(&cards))
-                            .unwrap_or_default();
-                        let preloaded = state
-                            .with(|inner| {
-                                inner.deck = name.clone();
-                                inner.tracker.set_own(own.clone());
-                                let unit_ids = inner.tracker.unit_ids();
-                                inner.names.preload(&unit_ids, &inner.glyph_cache)
-                            })
-                            .unwrap_or(0);
-                        if name.is_some() {
-                            tracing::info!(
-                                planes = own.len(),
-                                preloaded,
-                                "读取卡组里的战机并预热字形缓存"
-                            );
-                        }
-                        deck_seen = Some(key);
-                        dirty = true;
-                    }
+                let now = now_ms();
+                // 己方战机冷却到点：响一声。只在到点的那一秒报一次。
+                let ready = state
+                    .with(|inner| inner.tracker.ready_between(ready_checked, now).len())
+                    .unwrap_or(0);
+                ready_checked = now;
+                if ready > 0 {
+                    tracing::info!(planes = ready, "己方战机冷却结束");
+                    crate::overlay::on_air_ready(&app);
                 }
-                if let (Some(ctx), Some(st)) = (&current, store.as_ref()) {
-                    let sig = (
-                        ctx.key.clone(),
-                        ctx.enemies.clone(),
-                        ctx.before,
-                        snapshot.archive.report_seq,
-                        snapshot.archive.reset_seq,
-                    );
-                    if intel_seen.as_ref() != Some(&sig) {
-                        let res = if ctx.enemies.is_empty() {
-                            Ok(Forecast {
-                                match_key: ctx.key.clone(),
-                                ..Default::default()
-                            })
-                        } else {
-                            history.forecast(st, &ctx.key, ctx.match_id, ctx.before, &ctx.enemies)
-                        };
-                        match res {
-                            Ok(forecast) => {
-                                state.with(|inner| inner.enemy = forecast);
-                                intel_seen = Some(sig);
-                                dirty = true;
-                            }
-                            Err(err) => tracing::debug!(%err, "读取预测战报失败"),
-                        }
-                    }
-                }
-
-                if capture {
-                    let now = now_ms();
-                    // 己方战机冷却到点：响一声。只在到点的那一秒报一次。
-                    let ready = state
-                        .with(|inner| inner.tracker.ready_between(ready_checked, now).len())
-                        .unwrap_or(0);
-                    ready_checked = now;
-                    if ready > 0 {
-                        tracing::info!(planes = ready, "己方战机冷却结束");
-                        crate::overlay::on_air_ready(&app);
-                    }
-                    dirty |= state.with(|inner| inner.tracker.prune(now)) == Some(true);
-                }
+                dirty |= state.with(|inner| inner.tracker.prune(now)) == Some(true);
                 if dirty {
                     publish(&app);
                 }
@@ -452,6 +361,6 @@ mod tests {
         assert_eq!(json["own"][0]["airborne"], 0);
         assert!(json["own"][0]["outOfAmmo"].as_i64().is_some());
         assert_eq!(json["own"][0]["timers"], serde_json::json!([]));
-        assert_eq!(json["enemy"]["opening"], serde_json::json!([]));
+        assert!(json.get("enemy").is_none());
     }
 }

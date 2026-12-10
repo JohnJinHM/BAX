@@ -303,19 +303,15 @@ const hudZoom = computed(() => (hudCover.value && cover.value.width > 0
 watch([hudCover, hudZoom], async () => { await nextTick(); relayout(); });
 
 // 空军计时：部署阶段和对局中显示。内容和计时都由外壳给出。
-const airStatus = useAir();
-const air = computed(() => appearance.value.airPredictionEnabled ? airStatus.value : null);
+const air = useAir(computed(() => captureEnabled.value && appearance.value.friendlyAirTimers));
 const airBox = ref<HTMLElement | null>(null);
-const forecastEligible = computed(() => current.value?.mode === "ranked" || current.value?.mode === "unknown");
 const airShown = computed(() => {
   const m = current.value;
-  return !!air.value && !!m && !replay.value && !snapshot.value?.log.selectedFile && (forecastEligible.value || captureEnabled.value) && m.connection === "connected" && (m.phase === "deployment" || m.phase === "inBattle");
+  return !!air.value && !!m && !replay.value && !snapshot.value?.log.selectedFile && m.connection === "connected" && (m.phase === "deployment" || m.phase === "inBattle");
 });
 watch(airShown, async () => { await nextTick(); reportHotspot(); });
 
-const airMatchKey = computed(() => current.value ? `${current.value.matchId}:${current.value.discoveredAt}` : "");
-const airPost = computed(() => current.value?.phase === "inBattle" || (current.value?.phase === "deployment" && elapsed.value != null && elapsed.value >= 0));
-const readyNotes = computed(() => airShown.value && captureEnabled.value
+const readyNotes = computed(() => airShown.value
   ? justReady(air.value?.own ?? [], now.value).map(card => ({ key: card.key, text: tr("{0} 就绪", shortPlane(card.name)) }))
   : []);
 
@@ -626,7 +622,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
     <div v-if="hudCover" class="cover-body" :data-tauri-drag-region="locked ? undefined : ''">
       <BattleStrip v-if="lastBattle" :status="lastBattle" :animations="appearance.animations" compact :draggable="!locked" />
       <div ref="airBox" class="reveal air-reveal" :class="{ visible: airShown && !appearance.airMinimized }" :aria-hidden="!airShown || appearance.airMinimized" :inert="!airShown || appearance.airMinimized"><div class="reveal-content">
-        <AirPanel v-if="air && airShown" :air="air" :minimized="appearance.airMinimized" compact :draggable="!locked" @toggle="toggleAir" :post="airPost" :match-key="airMatchKey" :show-own="captureEnabled" :show-forecast="forecastEligible" />
+        <AirPanel v-if="air && airShown" :air="air" :minimized="appearance.airMinimized" compact :draggable="!locked" @toggle="toggleAir" />
       </div></div>
     </div>
 
@@ -692,7 +688,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
         </div></li>
       </TransitionGroup>
     <div v-if="!hudCover" ref="airBox" class="reveal air-reveal" :class="{ visible: airShown }" :aria-hidden="!airShown" :inert="!airShown"><div class="reveal-content">
-      <AirPanel v-if="air && airShown" :air="air" :minimized="appearance.airMinimized" @toggle="toggleAir" :post="airPost" :match-key="airMatchKey" :show-own="captureEnabled" :show-forecast="forecastEligible" />
+      <AirPanel v-if="air && airShown" :air="air" :minimized="appearance.airMinimized" @toggle="toggleAir" />
     </div></div>
       </div></div>
       <div v-if="meter" class="reveal meter-reveal" :class="{ visible: meterVisible, dropping: meterDropping }" :aria-hidden="!meterVisible" :inert="!meterVisible"><div class="reveal-content">

@@ -1,4 +1,4 @@
-//! 身份查询完成后，按轮询深度补取敌方最近多场战报，用于更精准地识别战前阵营专精与敌方空军挂载。
+//! 身份查询完成后，按轮询深度补取敌方最近多场战报，用于识别对手的阵营专精。
 use crate::reports::ReportEvent;
 use crate::{Clock, Snapshot};
 use bax_batrace::{ApiError, BatraceClient};

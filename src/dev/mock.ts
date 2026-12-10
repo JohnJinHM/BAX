@@ -12,8 +12,6 @@ import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
 import { fixtureDetail, fixtureHistory, fixtureHits, fixtureMatches, fixtureReport, fixtureSnapshot } from "./fixture";
 import { demoSceneFile } from "./replay-demo-scene";
-// Anonymized walk-forward forecast at the start of archived match 10080804.
-import forecastExample from "./air-forecast.json";
 import airCatalog from "../../src-tauri/src/air/catalog.json";
 
 /** 预览页控制按钮使用虚构快照模拟阶段变化，不进入正式构建。 */
@@ -224,8 +222,7 @@ function previewAir() {
   const own = ([["284", 2], ["287", 1], ["297", 2], ["282", 2], ["299", 1]] as const).map(([id, copies], i) => ({
     key: `own:${i}`, ...standard(id), copies, airborne: i === 0 ? 1 : 0, timers: timers[i] ?? [],
   }));
-  const enemy = { ...forecastExample, matchKey: `${fixtureSnapshot.current?.matchId}:${fixtureSnapshot.current?.discoveredAt}` };
-  return { gameVersion: airCatalog.gameVersion, deck: "预览卡组", own, namesKnown: !new URLSearchParams(location.search).has("nonames"), enemy };
+  return { gameVersion: airCatalog.gameVersion, deck: "预览卡组", own, namesKnown: !new URLSearchParams(location.search).has("nonames") };
 }
 
 export function installMock(options: { locked?: boolean; collapsed?: boolean; playerPreview?: boolean } = {}) {
@@ -316,7 +313,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     };
   }
   if (params.has("air")) {
-    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, airPredictionEnabled: true, airMinimized: false };
+    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, friendlyAirTimers: true, airMinimized: false };
   }
   if (options.collapsed || options.playerPreview) {
     const overlay = fixtureSnapshot.ui["ui.overlay"];
@@ -382,7 +379,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
   let lastReminderId = Math.max(0, ...fixtureSnapshot.reminders.map(r => r.id));
   let overlayLocked = options.locked ?? false;
   const appStatus = () => ({
-    windowCaptureAvailable: false,
+    windowCaptureAvailable: params.has("air"),
     update: { currentVersion: "0.2.0", canInstall: true, automatic: localStorage.getItem("bax.dev.automaticUpdates") !== "false", build: "安装版", state: "available", version: "0.2.1", notes: "预览数据：常用专精与自动更新。", downloaded: 0, total: null, message: "发现新版本 0.2.1" },
     overlayVisible: true,
     overlayLocked,

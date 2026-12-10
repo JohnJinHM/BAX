@@ -221,8 +221,8 @@ pub fn run() {
             // Capture pause: no WGC session or scoreboard poller in ordinary builds.
             if crate::battle::WINDOW_CAPTURE_AVAILABLE {
                 crate::battle::start(handle.clone());
+                crate::air::start(handle.clone());
             }
-            crate::air::start(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!());

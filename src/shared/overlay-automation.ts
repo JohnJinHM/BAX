@@ -26,7 +26,7 @@ export class OverlayAutomation {
     // Rust 的 RoomExited 已把连接改为 disconnected；退出优先于赛后展示。
     const stage = match.connection === "disconnected" ? "left"
       : match.phase === "ended" ? (settings.showPostMatch === false ? "noResult" : "ended")
-      : !settings.airPredictionEnabled && (match.phase === "inBattle" || (match.phase === "deployment" && remaining != null &&
+      : (match.phase === "inBattle" || (match.phase === "deployment" && remaining != null &&
         (remaining <= 0 || (remaining <= threshold && rosterRead)))) ? "collapsed"
       : !hasPlayers || match.connection === "reconnecting" ? "waiting"
       : "pregame";

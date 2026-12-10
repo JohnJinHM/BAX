@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { tr } from "../i18n/vue";
-import AirForecast from "./AirForecast.vue";
 import { computed, onUnmounted, ref } from "vue";
 
 import type { AirCard, AirStatus } from "../shared/air";
@@ -8,7 +7,6 @@ import { chipState, clock, delayTitle, shortPlane as short } from "../shared/air
 
 const props = defineProps<{
   air: AirStatus;
-  matchKey: string; post: boolean; showOwn: boolean; showForecast: boolean;
   minimized: boolean;
   compact?: boolean;
   draggable?: boolean;
@@ -34,11 +32,11 @@ function ownTimeLabel(card: AirCard): string | null {
 }
 
 // 只列在等冷却的和刚就绪的。核弹机 CD 为 46 分钟（一局只可能用一次），不展示。
-const ownCards = computed(() => !props.showOwn ? [] : props.air.own.filter(c => !c.nuke && (state(c).nextIn != null || state(c).justReady)));
+const ownCards = computed(() => props.air.own.filter(c => !c.nuke && (state(c).nextIn != null || state(c).justReady)));
 /** 卡组里有战机，但还没学到机名字形：这时认不出在场的是哪架，计时不会自己开始。 */
-const needsNames = computed(() => props.showOwn && !props.air.namesKnown && props.air.own.some(c => !c.nuke));
+const needsNames = computed(() => !props.air.namesKnown && props.air.own.some(c => !c.nuke));
 
-const hasAnything = computed(() => props.showForecast || ownCards.value.length > 0 || needsNames.value);
+const hasAnything = computed(() => ownCards.value.length > 0 || needsNames.value);
 
 function ownCardTitle(card: AirCard): string {
   const base = delayTitle(card.name, card, { cost: card.cost, options: card.options });
@@ -80,8 +78,6 @@ function ownCardTitle(card: AirCard): string {
           <span v-if="compact && needsNames" class="air-hint-inline" :title="tr('首次使用该卡组时打开一次左侧战机页，之后永久缓存')">{{ tr("开战机页缓存") }}</span>
         </div>
       </div>
-
-      <AirForecast v-if="showForecast" :forecast="air.enemy.matchKey === matchKey ? air.enemy : null" :post="post" :key="matchKey" />
     </div></div>
   </section>
 </template>
@@ -112,7 +108,6 @@ function ownCardTitle(card: AirCard): string {
   font-size: 11px; font-weight: 700; line-height: 1;
 }
 .line-tag.mine { background: color-mix(in srgb, var(--bax-friend) 18%, transparent); color: var(--bax-friend); }
-.line-tag.enemy { background: color-mix(in srgb, var(--bax-foe) 18%, transparent); color: var(--bax-foe); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; flex: 1; }
 .chip {

@@ -2,8 +2,6 @@
 
 ## Broken Arrow 单位图标
 
-空军预测的挂载剪影（`public/ui-icons/air/forecast-loadouts.png`）来自本地 BA-DeckEditor 的游戏武器及弹药 HUD 图标，权利归游戏原权利人所有。挂载分类表和图标索引由 BA-Units 的 1.3.0 数据离线生成。
-
 `public/spec-icons/` 原样复制自本地 BA-DeckEditor 的专精图标；ID 与单位可用性映射来自 BA-Units 1.2.2.1 的 Specializations / SpecializationAvailabilities 表。图标权利归游戏原权利人，不属于 MIT 许可范围。
 
 `public/unit-icons/` 与回放剪影图集 `src/replay/caption-icons.webp` 的单位缩略图来自用户本地 BA-DeckEditor 项目已提取的游戏资源；`src/main/unit-icons.json` 的名称与 ID 映射由 BA-Units 的 Units 表生成。导入脚本为 `scripts/import-unit-icons.mjs`，未复制这两个项目的实现代码。
