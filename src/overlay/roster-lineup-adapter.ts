@@ -7,17 +7,17 @@ import type { MatchView } from "../shared/bindings/MatchView";
 import type { RosterLineup, RosterMoves } from "../shared/roster-lineup";
 
 export function useRosterLineupAdapter(matchKey: Readonly<Ref<string>>, match: Readonly<Ref<MatchView | null>>,
-  owner: Readonly<Ref<number | null>>, onError: (e: unknown) => void) {
+  owner: Readonly<Ref<number | null>>, onError: (e: unknown) => void, persist = commands.rosterTeammates) {
   const local = useLocalRosterLineup(matchKey);
-  const memory = useTeammateMemory(matchKey, match, owner, commands.rosterTeammates, onError);
+  const memory = useTeammateMemory(matchKey, match, owner, persist, onError);
   const confirmed = () => { local.applied.value = { ...local.applied.value, sides: {}, names: {} }; };
   watch(() => match.value?.rosterKnown, (known, before) => { if (known && !before) confirmed(); }, { flush: "sync" });
-  async function commit(key: string, lineup: RosterLineup, moves: RosterMoves) {
+  async function commit(key: string, lineup: RosterLineup, moves: RosterMoves, resetPending = false) {
     if (!key || key !== matchKey.value) throw new Error(tr("对局已变化，请重新打开分队"));
     const official = match.value?.rosterKnown;
     // A reset cancels unresolved moves that the user has now removed from the lineup.
-    memory.clearPending();
-    await memory.apply({ sides: moves.sides, names: { ...lineup.names, ...moves.names } });
+    if (resetPending) memory.clearPending();
+    await memory.apply(moves);
     await local.commit(key, lineup);
     if (match.value?.rosterKnown && !official) confirmed();
   }

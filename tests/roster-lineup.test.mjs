@@ -7,6 +7,7 @@ const { autoRosterLineup, projectRosterLineup, moveRosterRow, rosterLineupKey } 
 const { useLocalRosterLineup } = loadTs("../src/overlay/useLocalRosterLineup.ts");
 const { useRosterEditor } = loadTs("../src/overlay/useRosterEditor.ts");
 const { useTeammateMemory } = loadTs("../src/overlay/useTeammateMemory.ts");
+const { useRosterLineupAdapter } = loadTs("../src/overlay/roster-lineup-adapter.ts");
 
 const self = { id: 1, isSelf: true, name: "Self", logName: "Self", team: null };
 const p = (id, logName, team = null) => ({ id, name: "Profile " + id, logName, team, profile: { rating: 2000 + id } });
@@ -57,6 +58,22 @@ test("late identities are remembered once, only inside their originating match, 
     key.value = "56:20"; match.value = {...early, players:[...early.players,p(8,"Oak")]}; await flush();
     assert.deepEqual(updates,[{4:true},{4:false}]); assert.equal(memory.remembered.value.size,0);
   } finally {scope.stop();}
+});
+
+test("another apply before the local account arrives preserves earlier moves; explicit reset cancels them", async () => {
+  for (const reset of [false,true]) {
+    const scope = effectScope(), owner = ref(null), stored = new Set();
+    const adapter = scope.run(() => useRosterLineupAdapter(ref("55:10"), ref(early), owner, assert.fail, async (_owner, changes) => {
+      for (const [id, ally] of Object.entries(changes)) if (ally) stored.add(+id);
+      return [...stored];
+    }));
+    try {
+      await adapter.commit("55:10", autoRosterLineup(), {sides:{2:"ally"}, names:{}});
+      await adapter.commit("55:10", autoRosterLineup(), {sides:{}, names:{}}, reset);
+      owner.value=1; await nextTick(); await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual([...stored],reset ? [] : [2]);
+    } finally {scope.stop();}
+  }
 });
 
 test("idle rows retain automatic team inference; editing offers two real targets even with only pending names", () => {

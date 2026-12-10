@@ -5,9 +5,10 @@ import { autoRosterLineup, copyRosterLineup, countryField, movableRosterRow, mov
   type LineupRow, type RosterCountry, type RosterLineup, type RosterMoves, type RosterSide } from "../shared/roster-lineup";
 
 export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Readonly<Ref<string>>,
-  rows: Readonly<Ref<OverlayItem[]>>, adapter: { applied: Readonly<Ref<RosterLineup>>; commit(key: string, lineup: RosterLineup, moves: RosterMoves): Promise<void> }) {
+  rows: Readonly<Ref<OverlayItem[]>>, adapter: { applied: Readonly<Ref<RosterLineup>>; commit(key: string, lineup: RosterLineup, moves: RosterMoves, resetPending: boolean): Promise<void> }) {
   const editing = ref(false), busy = ref(false), draft = ref(autoRosterLineup());
   const moves = ref<RosterMoves>({ names: {}, sides: {} });
+  let resetPending = false;
   const chosen = ref<string | null>(null), hoverSide = ref<RosterSide | null>(null);
   const selected = computed(() => rows.value.find((i): i is LineupRow =>
     i.kind === "player" && i.key === chosen.value && movableRosterRow(i)));
@@ -29,11 +30,13 @@ export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Rea
   watch(key, close, { flush: "sync" });
   function begin() {
     if (!key.value) return;
+    resetPending = false;
     moves.value = { names: {}, sides: {} };
     draft.value = copyRosterLineup(adapter.applied.value); chosen.value = null; editing.value = true;
   }
   function reset() {
     if (busy.value) return;
+    resetPending = true;
     moves.value = { names: {}, sides: {} };
     draft.value = autoRosterLineup(); chosen.value = null; clearDrag();
   }
@@ -52,7 +55,7 @@ export function useRosterEditor(match: Readonly<Ref<MatchView | null>>, key: Rea
     const gen = generation;
     busy.value = true;
     try {
-      await adapter.commit(key.value, copyRosterLineup(draft.value), { names: { ...moves.value.names }, sides: { ...moves.value.sides } });
+      await adapter.commit(key.value, copyRosterLineup(draft.value), { names: { ...moves.value.names }, sides: { ...moves.value.sides } }, resetPending);
       if (gen === generation) close();
     } catch (err) { if (gen === generation) throw err; }
     finally { if (gen === generation) busy.value = false; }
