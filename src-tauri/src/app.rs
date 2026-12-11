@@ -131,6 +131,7 @@ pub fn run() {
             commands::player_detail,
             commands::player_fights,
             commands::player_overview,
+            commands::match_team_overview,
             commands::maggot_scores,
             commands::strength_ratings,
             commands::lookup_strength,

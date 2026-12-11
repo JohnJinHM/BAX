@@ -83,6 +83,9 @@ for (const [version, ref] of known) {
     role: unit.Role,
     base_cost: unit.Cost >= 0 ? unit.Cost : null,
   }]));
+  const unit_countries = Object.fromEntries(data.Units
+    .filter(unit => unit.CountryId === 1 || unit.CountryId === 2)
+    .map(unit => [unit.Id, unit.CountryId]));
   const appearances = Object.fromEntries(data.Units.map(unit => [unit.Id,
     [thumbnail(unit.ThumbnailFileName), groups.get(unit.Id)?.size ?? 0]]));
   const specializations = Object.fromEntries(data.Specializations.filter(s => s.ShowInHangar)
@@ -95,7 +98,7 @@ for (const [version, ref] of known) {
   }
   const unit_specs = Object.fromEntries(Object.entries(unitSpecs)
     .map(([id, ids]) => [id, [...new Set(ids)].sort((a, b) => a - b)]));
-  const catalog = { version, units, appearances, options, specializations, unit_specs };
+  const catalog = { version, units, appearances, options, specializations, unit_specs, unit_countries };
   await writeFile(path.join(destination, `${version}.json`), JSON.stringify(catalog) + '\n');
   if (!ref) {
     const countries = Object.fromEntries(Object.entries(specializations).map(([id, [country]]) => [id, country]));

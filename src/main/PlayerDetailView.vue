@@ -23,7 +23,7 @@ import PlayerBadges from "../shared/PlayerBadges.vue";
 import { countries } from "../../crates/bax-engine/src/spec-units.json";
 import Sparkline from "./Sparkline.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
-import { ratingMode } from "../shared/player-display";
+import { includesStrength, ratingMode } from "../shared/player-display";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import PlayerBanBadge from "./PlayerBanBadge.vue";
 import type { PlayerRating } from "../shared/usePlayerRatings";
@@ -57,7 +57,7 @@ const noteDraft = computed({
 const refreshingPlayers = reactive(new Set<number>());
 const refreshing = computed(() => refreshingPlayers.has(props.id));
 const snapshot = useSnapshot();
-const showStrength = computed(() => ratingMode(snapshot.value, "profile") === "strength");
+const showStrength = computed(() => includesStrength(ratingMode(snapshot.value, "profile")));
 const pageActive = ref(true);
 const profileMaxAge = 24 * 60 * 60 * 1000;
 let loadSequence = 0;
@@ -249,7 +249,7 @@ async function refresh(id: number, manual = true) {
         </button>
       </div>
       <PlayerRatingBadge detailed :rating="playerRating" />
-      <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating ? tr("正在更新评级…") : tr("正在计算评级…") }}</span>
+      <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating?.strength ? tr("正在更新评级…") : tr("正在计算评级…") }}</span>
       <span v-if="detail?.isSelf" class="tag">{{ tr("本机") }}</span>
       <span class="hint">ID {{ id }}</span>
       <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">{{ tr("日志名 {0}", detail.logName) }}</span>

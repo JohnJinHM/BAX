@@ -25,6 +25,7 @@ import LogDirectory from "./LogDirectory.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import { usePlayerRatings } from "../shared/usePlayerRatings";
 import { shown } from "../shared/player-display";
+import MatchTeamOverview from "./MatchTeamOverview.vue";
 
 const snapshot = useSnapshot();
 const now = useNow(1000);
@@ -170,6 +171,7 @@ async function refresh() {
       </table></div>
     </div>
     <p v-if="expandedPlayers.size" class="hint">{{ tr("损毁比与价值比均为排位累计击毁 ÷ 损失，分别按数量和价值计算。") }}</p>
+    <MatchTeamOverview v-if="current.rosterKnown" />
   </section>
   <section v-else class="card">
     <h2>{{ tr("当前对局") }}</h2>

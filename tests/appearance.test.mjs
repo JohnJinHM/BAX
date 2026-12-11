@@ -27,6 +27,21 @@ test('existing player rating choices survive migration, ignoring legacy boolean 
   assert.equal(ratingMode(snapshot, 'profile'), 'strength');
 });
 
+test('both ratings can be enabled globally or per page while new installs stay off', () => {
+  const { ratingMode, includesMaggot, includesStrength, displaySettingsKey } = loadTs('../src/shared/player-display.ts');
+  assert.equal(ratingMode({ ui: {} }, 'match'), 'off');
+  const config = { ui: { [displaySettingsKey]: {
+    rating: 'both', overlay: 'custom', pages: {
+      history: { rating: 'maggot' }, sidebar: { rating: 'off' }, overlay: { rating: 'strength' },
+    },
+  } } };
+  const active = page => [includesMaggot(ratingMode(config, page)), includesStrength(ratingMode(config, page))];
+  assert.deepEqual(active('match'), [true, true]);
+  assert.deepEqual(active('history'), [true, false]);
+  assert.deepEqual(active('sidebar'), [false, false]);
+  assert.deepEqual(active('overlay'), [false, true]);
+});
+
 test('global display inherits old common choices and saves only effective page differences', async () => {
   const { displaySettings, displaySettingsKey, displayPages, ratingMode, shown } = loadTs('../src/shared/player-display.ts');
   const ui = {};

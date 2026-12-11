@@ -27,6 +27,15 @@ test('archived unit loadouts and unnamed models follow the active language', () 
   assert.deepEqual(reading.value, [caption, '单位 #900010']);
 });
 
+test('team loadout captions show just the configuration in both languages', () => {
+  const caption = '内侧挂架 · 38x 九头蛇火箭弹 (Hydra)';
+  assert.equal(loadoutCaption(caption, true), '38x 九头蛇火箭弹 (Hydra)');
+  assert.equal(loadoutCaption('Mk IV', true), 'Mk IV');
+  setLocale('en');
+  assert.equal(loadoutCaption(caption, true), '38x Hydra rockets');
+  assert.equal(tr('{0}（我方）', tr('B 队')), 'Team B (Your team)');
+});
+
 test('shared links, saved choices and the first supported system language take precedence in order', () => {
   assert.equal(resolveLocale('zh-CN', 'en', ['en-GB']), 'zh-CN');
   assert.equal(resolveLocale('invalid', 'en', ['zh-Hans']), 'en');

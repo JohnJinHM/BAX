@@ -31,24 +31,26 @@ fn wanted(snapshot: &Snapshot) -> bool {
         .get("ui.playerDisplay")
         .filter(|v| v.is_object())
     {
-        let global = display["rating"].as_str() == Some("strength");
+        let global = matches!(display["rating"].as_str(), Some("strength" | "both"));
         return ROSTER_PAGES.iter().any(|&page| {
             if page == "overlay" && display["overlay"].as_str() != Some("custom") {
                 return global;
             }
             match display["pages"][page]["rating"].as_str() {
-                Some("strength") => true,
+                Some("strength" | "both") => true,
                 Some("off" | "maggot") => false,
                 _ => global,
             }
         });
     }
     ROSTER_PAGES.iter().any(|page| {
-        snapshot
-            .ui
-            .get(&format!("ui.playerDisplay.{page}.ratingMode"))
-            .and_then(|mode| mode.as_str())
-            == Some("strength")
+        matches!(
+            snapshot
+                .ui
+                .get(&format!("ui.playerDisplay.{page}.ratingMode"))
+                .and_then(|mode| mode.as_str()),
+            Some("strength" | "both")
+        )
     })
 }
 
@@ -354,6 +356,15 @@ mod tests {
         for (display, expected) in [
             (json!({ "rating": "off" }), false),
             (json!({ "rating": "strength" }), true),
+            (json!({ "rating": "both" }), true),
+            (
+                json!({ "rating": "off", "pages": { "match": { "rating": "both" } } }),
+                true,
+            ),
+            (
+                json!({ "rating": "both", "overlay": "custom", "pages": { "match": { "rating": "maggot" }, "overlay": { "rating": "off" } } }),
+                false,
+            ),
             (
                 json!({ "rating": "off", "pages": { "match": { "rating": "strength" } } }),
                 true,

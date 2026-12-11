@@ -128,7 +128,7 @@ test('opening a player refreshes missing or day-old data once and keeps manual r
       syncPlayerFights: async (id, limit) => { archived.push([id, limit]); },
       lookupStrength: async id => { summaries.push(id); },
     },
-  }, { '../shared/useNow': { useNow: () => ref(0) }, '../shared/player-display': { ratingMode: () => 'strength' } });
+  }, { '../shared/useNow': { useNow: () => ref(0) }, '../shared/player-display': { ratingMode: () => 'both', includesStrength: mode => mode === 'both' } });
   const mount = () => {
     const app = renderer.createApp({ render: () => h(panel, { id: player.value, searchHit: hit.value }) });
     app.mount({});
@@ -163,7 +163,7 @@ test('profile reloads coalesce and ignore reports for other players and pending-
   let loads = 0;
   const panel = component('PlayerDetailView', { useSnapshot: () => snapshot, commands: {
     playerDetail: async () => { loads++; return { profile: {}, fetchedAt: Date.now() }; },
-  } }, { '../shared/useNow': { useNow: () => ref(0) }, '../shared/player-display': { ratingMode: () => 'strength' } });
+  } }, { '../shared/useNow': { useNow: () => ref(0) }, '../shared/player-display': { ratingMode: () => 'strength', includesStrength: mode => mode === 'strength' } });
   const app = renderer.createApp({ render: () => h(panel, { id: 101 }) });
   app.mount({});
   const archive = async (seq, revisions, resetSeq = 0) => {

@@ -36,6 +36,25 @@ pub struct Catalog {
     options: HashMap<i64, Upgrade>,
     pub specializations: BTreeMap<u32, Specialization>,
     pub unit_specs: HashMap<i64, Vec<u32>>,
+    unit_countries: HashMap<i64, UnitCountry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UnitCountry {
+    Us,
+    Ru,
+}
+
+impl<'de> Deserialize<'de> for UnitCountry {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match u32::deserialize(deserializer)? {
+            1 => Ok(Self::Ru),
+            2 => Ok(Self::Us),
+            id => Err(serde::de::Error::custom(format!(
+                "unknown unit country {id}"
+            ))),
+        }
+    }
 }
 
 const SOURCES: [&str; 5] = [
@@ -87,6 +106,19 @@ pub fn kinds(version: Option<&str>) -> &'static HashMap<i64, UnitKind> {
     exact(version).map_or(&*METADATA, |catalog| &catalog.units)
 }
 
+/// With no exact catalog, only use countries that agree across catalogs containing the model.
+pub fn country(version: Option<&str>, id: i64) -> Option<UnitCountry> {
+    if let Some(catalog) = exact(version) {
+        return catalog.unit_countries.get(&id).copied();
+    }
+    let mut entries = all()
+        .iter()
+        .filter(|catalog| catalog.units.contains_key(&id))
+        .map(|catalog| catalog.unit_countries.get(&id).copied());
+    let first = entries.next()??;
+    entries.all(|entry| entry == Some(first)).then_some(first)
+}
+
 /// 版本未知时，只有能解读整组选项的目录都给出相同外观时才使用改装名称。
 pub fn appearance(version: Option<&str>, id: i64, options: &[i64]) -> Option<UnitAppearance> {
     if let Some(catalog) = exact(version) {
@@ -115,6 +147,74 @@ pub fn appearance(version: Option<&str>, id: i64, options: &[i64]) -> Option<Uni
         .iter()
         .rev()
         .find_map(|catalog| catalog.appearance(id, &[]))
+}
+
+/// Resolve recorded choices without treating missing or invalid options as a stock loadout.
+pub fn configured_appearance(
+    version: Option<&str>,
+    model: i64,
+    options: Option<&[i64]>,
+) -> Option<UnitAppearance> {
+    let selected = options.unwrap_or_default();
+    let resolve = |catalog: &Catalog| {
+        let group_count = catalog.appearances.get(&model)?.1;
+        if selected.is_empty() && group_count != 0 {
+            return None;
+        }
+        let mut groups = BTreeSet::new();
+        for id in selected {
+            let option = catalog.options.get(id)?;
+            if option.owner != model || !groups.insert(option.group) {
+                return None;
+            }
+        }
+        catalog.appearance(model, selected)
+    };
+    if let Some(catalog) = exact(version) {
+        return resolve(catalog);
+    }
+    let mut appearances = all().iter().rev().filter_map(resolve);
+    let first = appearances.next()?;
+    // Older catalogs can lack a variant thumbnail even when the loadout is identical.
+    appearances
+        .all(|value| value.name == first.name && value.configuration == first.configuration)
+        .then_some(first)
+}
+
+/// Whether a tracked aircraft actually deployed with its nuclear armament.
+/// None means the relevant weapon slot could not be established.
+pub fn nuclear_aircraft_loadout(
+    version: Option<&str>,
+    model: i64,
+    options: Option<&[i64]>,
+) -> Option<bool> {
+    let nuclear_option = match model {
+        293 => 1026,                                                       // B-1B Lancer
+        299 => 1083,                                                       // B-2 Spirit
+        317 => 1740,                                                       // Tu-160
+        702 => return kinds(version).contains_key(&model).then_some(true), // MiG-31K (S)
+        _ => return Some(false),
+    };
+    let selected = options?;
+    let resolve = |catalog: &Catalog| {
+        let slot = catalog.options.get(&nuclear_option)?;
+        let mut choices = selected.iter().copied().filter(|id| {
+            catalog
+                .options
+                .get(id)
+                .is_some_and(|option| option.owner == model && option.group == slot.group)
+        });
+        let choice = choices.next()?;
+        choices
+            .all(|id| id == choice)
+            .then_some(choice == nuclear_option)
+    };
+    if let Some(catalog) = exact(version) {
+        return resolve(catalog);
+    }
+    let mut resolved = all().iter().filter_map(resolve);
+    let first = resolved.next()?;
+    resolved.all(|value| value == first).then_some(first)
 }
 
 impl Catalog {
@@ -179,6 +279,36 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tracked_nuclear_aircraft_require_the_actual_weapon_slot() {
+        let version = Some("1.3.0");
+        for (model, nuclear, conventional) in
+            [(293, 1026, 1024), (299, 1083, 1082), (317, 1740, 1398)]
+        {
+            assert_eq!(
+                nuclear_aircraft_loadout(version, model, Some(&[nuclear])),
+                Some(true)
+            );
+            assert_eq!(
+                nuclear_aircraft_loadout(None, model, Some(&[conventional])),
+                Some(false)
+            );
+            assert_eq!(
+                nuclear_aircraft_loadout(version, model, Some(&[nuclear, conventional])),
+                None
+            );
+            assert_eq!(nuclear_aircraft_loadout(version, model, None), None);
+        }
+        assert_eq!(nuclear_aircraft_loadout(version, 702, None), Some(true));
+        assert_eq!(nuclear_aircraft_loadout(Some("1.1.0.2"), 702, None), None);
+        assert_eq!(
+            configured_appearance(None, 293, Some(&[1026]))
+                .and_then(|appearance| appearance.thumbnail)
+                .as_deref(),
+            Some("US_B1_NUKE-Label.webp")
+        );
+    }
 
     #[test]
     fn a_matched_version_resolves_explicit_option_names_and_thumbnails() {
