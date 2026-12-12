@@ -105,6 +105,30 @@ fn cancelled_matches_block_old_queues_manual_requests_and_catch_up() {
 }
 
 #[test]
+fn match_ratings_preserve_missing_scores_and_original_player_ids() -> crate::Result<()> {
+    let mut store = Store::open_in_memory()?;
+    for (mid, info) in [
+        (1, r#"{"Data":{"11":{"OldRating":1200,"NewRating":1211.5}}}"#),
+        (2, r#"{"Data":{"5":{"Id":11,"OldRating":1211.5}}}"#),
+        (3, r#"{"Type":1,"Data":{"11":{}}}"#),
+    ] {
+        store.save_report(
+            MatchId(mid),
+            &format!(r#"{{"matchInfo":{info}}}"#),
+            Default::default(),
+            t(10),
+        )?;
+    }
+    let points = store.match_ratings(PlayerId(11))?;
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0].before, Some(1200.0));
+    assert_eq!(points[0].after, Some(1211.5));
+    assert_eq!(points[1].before, Some(1211.5));
+    assert_eq!(points[1].after, None);
+    Ok(())
+}
+
+#[test]
 fn only_multiplayer_reports_fill_recent_samples_after_mode_changes() -> crate::Result<()> {
     let mut store = Store::open_in_memory()?;
     let id = PlayerId(11);

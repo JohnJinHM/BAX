@@ -212,6 +212,9 @@ export function fixtureDetail(id: number): PlayerDetail | null {
       id: other.id, name: other.name, games: Math.max(2, 8 - i),
     })),
     history,
+    matchRatings: history.map((point, i) => ({
+      matchId: 8000000 + i, at: point.at, before: history[i - 1]?.rating ?? null, after: point.rating,
+    })),
     matches,
     isSelf: p.isSelf,
     isFavorite: localStorage.getItem(`bax.dev.favorite.${id}`) === "1",

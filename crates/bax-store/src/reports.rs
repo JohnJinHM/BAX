@@ -14,6 +14,16 @@ use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db, tea
 
 pub use values::{ReportDeployment, ReportDeployments};
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct MatchRating {
+    pub match_id: MatchId,
+    pub at: Option<Timestamp>,
+    pub before: Option<f64>,
+    pub after: Option<f64>,
+}
+
 const MAP_NAMES_EN: &str = include_str!("reports/maps-en.json");
 
 /// Shared with history search and the frontend. Keep custom scenario names intact.
@@ -572,6 +582,31 @@ impl Store {
         )?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
+    }
+
+    pub fn match_ratings(&self, id: PlayerId) -> Result<Vec<MatchRating>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT i.match_id, i.start_time,
+                    CASE WHEN json_type(p.value, '$.OldRating') IN ('real','integer')
+                         THEN p.value ->> '$.OldRating' END,
+                    CASE WHEN json_type(p.value, '$.NewRating') IN ('real','integer')
+                         THEN p.value ->> '$.NewRating' END
+             FROM report_player_units i JOIN classified_reports c USING(match_id)
+             JOIN match_reports r USING(match_id)
+             LEFT JOIN json_each(CASE WHEN json_valid(r.raw) THEN r.raw END, '$.matchInfo.Data') p
+               ON CASE WHEN p.type = 'object' THEN COALESCE(p.value ->> '$.Id', trim(p.key)) END = i.player_id
+             WHERE i.player_id = ?1 AND c.mode = 'ranked' AND i.team_id IN (0,1)
+             GROUP BY i.match_id ORDER BY i.start_time, i.match_id",
+        )?;
+        let rows = stmt.query_map([id_to_db(id.get())], |row| {
+            Ok(MatchRating {
+                match_id: MatchId(id_from_db(row.get(0)?)),
+                at: row.get::<_, Option<i64>>(1)?.map(Timestamp::from_millis),
+                before: row.get(2)?,
+                after: row.get(3)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
     }
 
     pub fn rated_player_report_ids(&self, id: PlayerId) -> Result<Vec<MatchId>> {

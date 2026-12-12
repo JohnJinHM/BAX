@@ -148,11 +148,6 @@ const nickname = computed(() => {
 });
 const title = computed(() => nickname.value ?? `ID ${props.id}`);
 
-const historyPoints = computed(() =>
-  (detail.value?.history ?? [])
-    .filter((p) => p.rating != null)
-    .map((p) => ({ at: p.at, value: p.rating as number })),
-);
 const specCountry: Record<string, number> = countries;
 const factions = [{ id: 2, get name() { return tr("美军"); } }, { id: 1, get name() { return tr("俄军"); } }];
 const factionFavorites = computed(() => factions.map(faction => {
@@ -344,7 +339,7 @@ async function refresh(id: number, manual = true) {
           </ul>
           <p v-else class="hint">{{ tr("收录的对局中，暂无同场两次及以上的玩家。") }}</p>
         </section>
-        <section id="elo-history"><h3>{{ tr("ELO 变化") }}</h3><Sparkline :points="historyPoints" /></section>
+        <section id="elo-history"><h3>{{ tr("ELO 变化") }}</h3><Sparkline :key="id" :matches="detail.matchRatings ?? []" :history="detail.history" /></section>
       </div>
 
     </template>

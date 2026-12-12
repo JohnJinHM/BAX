@@ -1,12 +1,19 @@
 <script lang="ts">
+import { drawLine } from "./team-lines";
 import { shallowRef } from "vue";
 import type { TeamFactionChoices } from "../shared/bindings/TeamFactionChoices";
 
 // Keep this match's choices when switching tabs in the main window.
-const liveManual = shallowRef<{ id: number | null; choices: TeamFactionChoices }>({
-  id: null,
-  choices: { alpha: null, bravo: null },
-});
+function freshMatch(id: number | null) {
+  return {
+    id,
+    choices: { alpha: null, bravo: null } as TeamFactionChoices,
+    relative: { alpha: null, bravo: null } as TeamFactionChoices,
+    lines: { alpha: drawLine(), bravo: drawLine() },
+  };
+}
+
+const liveManual = shallowRef(freshMatch(null));
 </script>
 
 <script setup lang="ts">
@@ -26,7 +33,7 @@ import type { Team } from "../shared/bindings/Team";
 
 const props = defineProps<{ history?: MatchAnalysis; selfTeam?: Team | null }>();
 const manual = props.history
-  ? shallowRef<typeof liveManual.value>({ id: null, choices: { alpha: null, bravo: null } })
+  ? shallowRef(freshMatch(null))
   : liveManual;
 const sides = ["alpha", "bravo"] as const;
 type Side = typeof sides[number];
@@ -49,10 +56,24 @@ const reportRevision = ref(0);
 const result = shallowRef<{ id: number; roster: string; choices: TeamFactionChoices; teams: TeamOverview[] }>();
 const failure = ref<string>();
 
-watch(matchId, id => {
+watch(() => current.value?.matchId, id => {
   if (id != null && manual.value.id !== id) {
-    manual.value = { id, choices: { alpha: null, bravo: null } };
+    manual.value = freshMatch(id);
   }
+}, { immediate: true, flush: "sync" });
+
+const self = computed(() => current.value?.selfTeam);
+const relativeMode = computed(() => !props.history && (!current.value?.rosterKnown ||
+  (self.value == null && !!(manual.value.relative.alpha || manual.value.relative.bravo))));
+watch([self, relativeMode, () => current.value?.matchId], ([team, pending]) => {
+  if (pending || (team !== "alpha" && team !== "bravo")) return;
+  const { alpha, bravo } = manual.value.relative;
+  if (!alpha && !bravo) return;
+  manual.value = {
+    ...manual.value,
+    choices: team === "alpha" ? { alpha, bravo } : { alpha: bravo, bravo: alpha },
+    relative: { alpha: null, bravo: null },
+  };
 }, { immediate: true, flush: "sync" });
 
 watch(() => archive.value?.reportSeq ?? 0, (_, previous) => {
@@ -82,15 +103,20 @@ const cards = computed(() => {
     ? result.value : undefined;
   const order = props.history && current.value?.selfTeam === "bravo" ? [...sides].reverse() : sides;
   return order.map(side => {
-    const stats = currentResult?.teams.find(team => team.team === side);
-    const choice = manual.value.choices[side];
+    const stats = relativeMode.value ? undefined : currentResult?.teams.find(team => team.team === side);
+    const choice = relativeMode.value ? manual.value.relative[side] : manual.value.choices[side];
+    const own = relativeMode.value ? "alpha" : self.value;
+    const relation = own === "alpha" || own === "bravo" ? (side === own ? "ally" : "enemy") : "";
     const pendingChoice = currentResult != null && !stats?.factionConfirmed && currentResult.choices[side] !== choice;
     const faction = pendingChoice ? null : stats?.faction;
     const title = side === "alpha" ? tr("A 队") : tr("B 队");
     return {
       side, stats, choice, pendingChoice, faction,
-      title: side === current.value?.selfTeam ? tr("{0}（我方）", title) : title,
-      sections: stats && faction ? overviewSections(stats.deployed, stats.opening, 10) : [],
+      relation,
+      title: relativeMode.value ? (side === "alpha" ? tr("我方") : tr("敌方"))
+        : relation === "ally" ? tr("{0}（我方）", title) : relation === "enemy" ? tr("{0}（敌方）", title) : title,
+      sections: stats && faction ? overviewSections(stats.deployed, stats.opening, 10)
+        .map(section => section.opening ? { ...section, title: tr("开局阵容"), scope: tr("前 1 分钟") } : section) : [],
       preferenceValues: preferenceAxes.map(axis => stats?.preference?.percents[axis.key] ?? null),
     };
   });
@@ -104,14 +130,12 @@ function factionLabel(faction: TeamFaction) {
 
 function nuclearLabel(chance: number | null) {
   if (chance == null) return tr("样本不足");
-  if (chance === 0) return tr("历史未观察到");
   return chance.toLocaleString(locale.value, { style: "percent", maximumFractionDigits: 1 });
 }
 
-function chooseFaction(side: Side, event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  const faction = choices.find(choice => choice === value) ?? null;
-  manual.value = { id: matchId.value, choices: { ...manual.value.choices, [side]: faction } };
+function chooseFaction(side: Side, faction: TeamFaction | null) {
+  const key = relativeMode.value ? "relative" : "choices";
+  manual.value = { ...manual.value, [key]: { ...manual.value[key], [side]: faction } };
 }
 </script>
 
@@ -121,7 +145,7 @@ function chooseFaction(side: Side, event: Event) {
     <h3 v-else id="match-team-overview-title">{{ tr("队伍画像") }}</h3>
     <p v-if="failure" class="error" role="status">{{ tr("读取队伍画像失败：{0}", failure) }}</p>
     <div class="team-grid">
-      <article v-for="card in cards" :key="card.side" class="team-card" :aria-label="card.title">
+      <article v-for="card in cards" :key="card.side" class="team-card" :class="card.relation" :aria-label="card.title">
         <header class="team-head">
           <div>
             <h4>{{ card.title }}</h4>
@@ -130,18 +154,16 @@ function chooseFaction(side: Side, event: Event) {
           <span v-if="card.stats?.factionConfirmed && card.faction" class="confirmed">
             {{ tr("{0} · 战报确认", factionLabel(card.faction)) }}
           </span>
-          <label v-else-if="card.stats?.rosterSize" class="faction-control">
-            <span>{{ tr("阵营") }}</span>
-            <select :aria-label="tr('{0}阵营', card.title)" :value="card.choice ?? ''" @change="chooseFaction(card.side, $event)">
-              <option value="">{{ tr("自动") }}</option>
-              <option v-for="choice in choices" :key="choice" :value="choice">{{ factionLabel(choice) }}</option>
-            </select>
-          </label>
+          <div v-else class="faction-control" role="group" :aria-label="tr('{0}阵营', card.title)">
+            <button :aria-pressed="!card.choice" @click="chooseFaction(card.side, null)">{{ tr("自动") }}</button>
+            <button v-for="choice in choices" :key="choice" :aria-pressed="card.choice === choice"
+              @click="chooseFaction(card.side, choice)">{{ factionLabel(choice) }}</button>
+          </div>
         </header>
-        <p v-if="!card.stats && !failure" class="hint" role="status">{{ tr("正在读取本机战报…") }}</p>
+        <p v-if="!card.stats && !failure" class="hint" role="status">{{ relativeMode ? tr("等待正式名单") : tr("正在读取本机战报…") }}</p>
         <template v-if="card.stats">
           <div v-if="card.faction && card.stats.nuclear" class="nuclear" aria-describedby="match-nuclear-estimate-note">
-            <span>{{ tr("核挂载出动估算") }}</span>
+            <span>{{ manual.lines[card.side](card.stats.nuclear.chance) }}</span>
             <strong>{{ nuclearLabel(card.stats.nuclear.chance) }}</strong>
             <small class="hint">
               {{ card.stats.nuclear.chance == null
@@ -183,7 +205,16 @@ function chooseFaction(side: Side, event: Event) {
 .team-head h4 { margin: 0 0 3px; }
 .confirmed, .faction-control { color: var(--bax-muted); font-size: calc(12px * var(--bax-font-scale)); }
 .faction-control { display: flex; gap: 6px; align-items: center; }
-.faction-control select { max-width: 100%; }
+.faction-control { flex-wrap: wrap; }
+.faction-control button { padding: 4px 8px; font-size: inherit; }
+.faction-control button[aria-pressed="true"] { background: var(--bax-accent); color: var(--bax-on-accent); }
+.ally { --side: #27ac60; }
+.enemy { --side: #e35050; }
+.team-card:is(.ally,.enemy) {
+  border-color: color-mix(in srgb, var(--side) 76%, var(--bax-border));
+  background: color-mix(in srgb, var(--side) 4%, transparent);
+}
+.nuclear strong { font-size: 1.18em; font-variant-numeric: tabular-nums; }
 .nuclear { display:flex; align-items:baseline; gap:4px 9px; flex-wrap:wrap; border-top:1px solid var(--bax-border); padding:9px 0 12px; }
 .nuclear small { font-size:calc(12px * var(--bax-font-scale)); }
 .nuclear-note { margin:8px 0 0; }

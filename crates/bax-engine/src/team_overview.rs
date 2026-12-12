@@ -381,7 +381,7 @@ mod tests {
                 "1": {"UnitData": {
                     "a":{"Id":29,"OptionIds":[19],"Cost":70,"SpawnTime":1010},
                     "b":{"Id":29,"OptionIds":[19],"Cost":70,"SpawnTime":1020},
-                    "c":{"Id":29,"OptionIds":[19],"Cost":60,"SpawnTime":1030}
+                    "c":{"Id":29,"OptionIds":[19],"Cost":60,"SpawnTime":1059}
                 }}
             }),
             false,
@@ -463,7 +463,7 @@ mod tests {
             &mut store,
             4,
             json!({
-                "2":{"DestructionScore":900,"UnitData":{"a":{"Id":57,"Cost":100,"SpawnTime":1180}}},
+                "2":{"DestructionScore":900,"UnitData":{"a":{"Id":57,"Cost":100,"SpawnTime":1060}}},
                 "4":{"TeamId":1,"UnitData":{"b":{"Id":31,"Cost":300,"SpawnTime":1100}}}
             }),
             false,

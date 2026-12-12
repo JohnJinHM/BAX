@@ -209,7 +209,7 @@ impl LoadoutTotals {
         }
 
         let priced = eligible.iter().all(|unit| unit.value.is_some());
-        let cutoff = start.map(|time| time.as_millis() / 1000 + 180);
+        let cutoff = start.map(|time| time.as_millis() / 1000 + 60);
         let timed = cutoff.is_some() && eligible.iter().any(|unit| unit.spawned_at.is_some());
         let mut deployed = BTreeMap::<_, i64>::new();
         let mut opening = BTreeSet::new();
