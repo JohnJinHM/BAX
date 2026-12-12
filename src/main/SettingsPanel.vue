@@ -145,11 +145,6 @@ async function transfer(action: DataAction) {
     transferring.value = null;
   }
 }
-function goToForecast() {
-  const target = document.getElementById("overlay-air-prediction");
-  target?.scrollIntoView({ block: "center" });
-  target?.focus({ preventScroll: true });
-}
 
 async function run(action: () => Promise<void>, done = tr("已保存")) {
   try {
@@ -585,7 +580,6 @@ async function exportDiag() {
         @change="changeExperiment('showExperimentalFeatures', $event)" />
       {{ tr("展示实验性功能") }}
     </label>
-    <button v-if="appearance.showExperimentalFeatures" @click="goToForecast">{{ tr("前往空军预测") }}</button>
     <p v-if="appearance.airPredictionEnabled" class="hint">{{ tr("隐藏实验性功能时，空军预测也会关闭。") }}</p>
   </section>
 
