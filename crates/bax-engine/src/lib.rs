@@ -47,6 +47,7 @@ mod spec_worker;
 mod specs;
 mod strength;
 mod strength_worker;
+mod team_overview;
 mod unit_preferences;
 
 pub use bax_batrace::model::{PlayerSearchHit, PlayerSearchResponse};
@@ -73,4 +74,5 @@ pub use snapshot::{
     NameStatus, PlayerView, ReminderView, Snapshot, TeamSummary,
 };
 pub use strength::{PlayStyle, StrengthRating};
+pub use team_overview::{TeamFaction, TeamFactionChoices, TeamOverview};
 pub use unit_preferences::{UnitPreference, preferences as cached_unit_preferences};

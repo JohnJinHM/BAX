@@ -12,8 +12,10 @@ import { useRadarBaselines } from "./settings";
 import { useSnapshot } from "./engine";
 import { axisRatio, calibratedAxes, referenceValue, type RadarAxis } from "./player-analysis";
 
-const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; destructionGames?:number; lossGames?:number; efficiencyGames?:number; compact?:boolean; readOnly?:boolean}>();
+const props = defineProps<{title:string; axes:RadarAxis[]; values:(number|null)[]; games:number; destructionGames?:number; lossGames?:number; efficiencyGames?:number; compact?:boolean; readOnly?:boolean; team?:boolean}>();
 const passive = computed(() => props.compact || props.readOnly);
+const averageLabel = computed(() => props.team ? tr("队员场均") : tr("玩家场均"));
+const chartDescription = computed(() => props.team ? tr("，实线为队员场均，虚线为参考基准") : tr("，实线为玩家场均，虚线为参考基准"));
 const snapshot = useSnapshot();
 const baselines = useRadarBaselines(snapshot);
 const tipOpen = ref(false);
@@ -23,7 +25,7 @@ const revision = computed(() => {
   return [a?.reportSeq, a?.contextSeq, a?.resetSeq].join(":");
 });
 watch([tipOpen, revision], async ([open, rev], _, cleanup) => {
-  if (!open || passive.value) return;
+  if (!open || passive.value || props.team) return;
   let current = true;
   cleanup(() => { current = false; });
   try {
@@ -69,21 +71,21 @@ const tips = computed(() => [
     const rule = combatHints[axis.key] ?? tr("仅统计出兵价值可核对的排位对局。每场用{0}的累计出兵价值（含回收架次）除以八类作战单位的出兵价值总和，再取场均。", axis.label);
     const reference = referenceValue(axis).toLocaleString(locale.value, { maximumFractionDigits: 3 });
     const withUnit = (n: string) => n + " " + axis.unit;
-    const count = axis.key === "destructionPer45" ? props.destructionGames : axis.key === "lossPer45" ? props.lossGames : axis.key === "efficiency" ? props.efficiencyGames : undefined;
-    const sample = count == null ? "" : tr("有效对局 {0} 场。", count);
+    const count = axis.key === "destructionPer45" ? props.destructionGames : axis.key === "lossPer45" ? props.lossGames : axis.key === "efficiency" ? props.efficiencyGames : props.team ? props.games : undefined;
+    const sample = count == null ? "" : props.team ? tr("有效样本 {0} 人场。", count) : tr("有效对局 {0} 场。", count);
     const percent = surpassedPercent(samples.value?.[axis.key]?.values, props.games ? props.values[i] : null, axis.lowerIsBetter);
     return {key:axis.key,title:axis.label,detail:radarDetail(percent, displayValue(i), withUnit(reference),
       withUnit(format(axis.low)), withUnit(format(axis.base)), rule + (sample ? " " + sample : ""))};
   }),
-  {key:"average",title:tr("玩家场均"),detail:tr("实线表示玩家在有效归档对局中的场均值。轴旁标注实际数值。")},
+  {key:"average",title:averageLabel.value,detail:props.team ? tr("先算每名队员的历史排位场均，再对有有效样本的队员等权平均。") : tr("实线表示玩家在有效归档对局中的场均值。轴旁标注实际数值。")},
   {key:"baseline",title:tr("参考基准"),detail:tr("虚线连接各轴参考值，默认取玩家场均的 P50。参考值对应一半半径，两侧分别按低值与高值缩放。表现超出外圈时全图等比扩展。")},
 ]);
 </script>
 <template>
   <section class="radar" :class="{compact, passive}" :aria-label="title">
-    <header v-if="!compact"><h4>{{ title }}</h4><small>{{ tr("多人对战 · {0} 场", games) }}</small></header>
+    <header v-if="!compact"><h4>{{ title }}</h4><small>{{ team ? tr("有效样本 · {0} 人场", games) : tr("多人对战 · {0} 场", games) }}</small></header>
     <HoverTip v-slot="{ trigger }" :items="tips" @visibility="tipOpen = $event">
-    <svg :viewBox="locale === 'en' ? '-12 0 324 218' : compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + tr('，实线为玩家场均，虚线为参考基准')">
+    <svg :viewBox="locale === 'en' ? '-12 0 324 218' : compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + chartDescription">
       <polygon v-for="fraction in [0.5,1]" :key="fraction" :points="grid(68*fraction)" class="grid" />
       <line v-for="(axis,i) in axes" :key="axis.label" x1="150" y1="106" :x2="position(i,68).x" :y2="position(i,68).y" class="grid" />
       <polygon :points="benchmark" class="benchmark" />
@@ -96,7 +98,7 @@ const tips = computed(() => [
         </text>
       </g>
     </svg>
-    <span class="legend"><span v-bind="passive ? {} : trigger('average')"><i />{{ tr("玩家场均") }}</span><span v-bind="passive ? {} : trigger('baseline')"><i class="base" />{{ tr("参考基准") }}</span></span>
+    <span class="legend"><span v-bind="passive ? {} : trigger('average')"><i />{{ averageLabel }}</span><span v-bind="passive ? {} : trigger('baseline')"><i class="base" />{{ tr("参考基准") }}</span></span>
     </HoverTip>
   </section>
 </template>

@@ -3,10 +3,11 @@ import { tr } from "../i18n/vue";
 import { computed, ref, shallowRef, watch } from "vue";
 import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
 import { badgeGroups, badgeSymbol, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
-  pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
+  includesMaggot, includesStrength, pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
 import PlayerDisplayOverrides from "./PlayerDisplayOverrides.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
+import type { PlayerRating } from "../shared/usePlayerRatings";
 
 const snapshot = useSnapshot();
 const appStatus = useAppStatus();
@@ -59,12 +60,15 @@ const otherPages = (Object.keys(displayPages) as DisplayPage[]).filter(id => id 
 const exceptions = computed(() => otherPages.filter(id => form.value.pages[id]));
 const exampleStrength: StrengthRating = { grade: "B+", score: 67, style: "frontline", smurf: false, matches: 12, summaries: 0, career: true };
 const exampleMode = computed(() => pageRating(form.value, "overlay"));
-const exampleRating = computed(() => exampleMode.value === "strength" ? exampleStrength : exampleMode.value === "maggot" ? "3.8 大腿" : undefined);
+const exampleRating = computed<PlayerRating>(() => ({
+  strength: includesStrength(exampleMode.value) ? exampleStrength : undefined,
+  maggot: includesMaggot(exampleMode.value) ? "3.8 大腿" : undefined,
+}));
 const exampleKeys = ["unitPreference", "疑", "标", "车"];
 const exampleRow = computed(() => exampleKeys.filter(key => placement(form.value, "overlay", key) === "row"));
 const exampleCard = computed(() => {
   const labels = exampleKeys.filter(key => placement(form.value, "overlay", key) === "hover").map(featureName);
-  if (form.value.overlay === "compact" && exampleMode.value === "strength") labels.unshift(tr("前线型"));
+  if (form.value.overlay === "compact" && includesStrength(exampleMode.value)) labels.unshift(tr("前线型"));
   return labels;
 });
 </script>

@@ -49,6 +49,16 @@ impl PlayerTotals {
         game: &bax_store::RadarGame,
         catalog: &std::collections::HashMap<i64, bax_core::report::UnitKind>,
     ) -> (bool, bool, bool, bool) {
+        let (destruction, loss, efficiency) = self.add_combat(game);
+        let preference = game
+            .model_values
+            .as_ref()
+            .and_then(|models| unit_preferences::class_values(catalog, models))
+            .is_some_and(|values| self.preference.add_game(values.into_iter()));
+        (destruction, loss, efficiency, preference)
+    }
+
+    pub(super) fn add_combat(&mut self, game: &bax_store::RadarGame) -> (bool, bool, bool) {
         let mut loss = false;
         let mut destruction = false;
         let mut efficiency = false;
@@ -78,12 +88,27 @@ impl PlayerTotals {
                 efficiency = true;
             }
         }
-        let preference = game
-            .model_values
-            .as_ref()
-            .and_then(|models| unit_preferences::class_values(catalog, models))
-            .is_some_and(|values| self.preference.add_game(values.into_iter()));
-        (destruction, loss, efficiency, preference)
+        (destruction, loss, efficiency)
+    }
+
+    pub(super) fn combat_samples(&self) -> [u32; 4] {
+        [
+            self.destruction_games,
+            self.combat_games,
+            self.loss_games,
+            self.efficiency_games,
+        ]
+    }
+
+    pub(super) fn combat_means(&self) -> [Option<f64>; 4] {
+        let sums = [
+            self.destruction_per_45,
+            self.objectives,
+            self.loss_per_45,
+            self.efficiency,
+        ];
+        let samples = self.combat_samples();
+        std::array::from_fn(|i| (samples[i] > 0).then(|| sums[i] / f64::from(samples[i])))
     }
 }
 
