@@ -513,6 +513,18 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_app_status":
         return appStatus();
+      case "ban_history":
+        return emptyPlayers ? [] : [
+          { id: 103, name: "Cypress", checkedAt: 1796853600 },
+          { id: 101, name: "Ash", checkedAt: null },
+        ];
+      case "data_transfer": {
+        const { action, english } = args as { action: string; english: boolean };
+        if (action === "export") return english ? "Preview only · BAX-example.db" : "仅预览 · BAX-example.db";
+        if (action === "open") return english ? "Preview: opens File Explorer in BAX." : "预览：桌面版会打开数据文件夹。";
+        if (action === "import") return english ? "Preview: choose a backup and confirm before restarting." : "预览：桌面版会让你选择备份文件，确认后重启迁入。";
+        return english ? "Preview: choose an empty folder and confirm the move." : "预览：桌面版会让你选择一个空文件夹，确认后迁移。";
+      }
       case "set_ban_monitor":
         banMonitorEnabled = Boolean((args as { enabled: boolean }).enabled);
         void emit("bax://app", appStatus());

@@ -79,8 +79,13 @@ fn minutes(points: &[u64]) -> Vec<Duration> {
     points.iter().map(|m| Duration::from_secs(m * 60)).collect()
 }
 
-/// 显式数据目录优先。便携包及已搬到程序旁的旧库使用相邻的 data。
+/// 桌面和命令行共用同一份路径选择；磁盘离线时避免误建空库。
 pub fn default_data_dir() -> Option<PathBuf> {
+    configured_data_dir(&data_root()?).ok()
+}
+
+/// 固定的配置锚点。随游戏启动始终传这个目录，避免每次迁移都要重写启动项。
+pub fn data_root() -> Option<PathBuf> {
     let non_empty = |name: &str| {
         env::var_os(name)
             .filter(|v| !v.is_empty())
@@ -94,6 +99,36 @@ pub fn default_data_dir() -> Option<PathBuf> {
         exe.as_deref().and_then(Path::parent),
         app_data,
     )
+}
+
+const STORAGE_PATH: &str = "storage-path.json";
+
+pub fn configured_data_dir(root: &Path) -> std::io::Result<PathBuf> {
+    let path = root.join(STORAGE_PATH);
+    if !path.try_exists()? {
+        return Ok(root.to_owned());
+    }
+    let dir: PathBuf = serde_json::from_slice(&std::fs::read(&path)?)?;
+    if !dir.is_absolute() || !store_path(&dir).is_file() {
+        return Err(std::io::Error::other(format!(
+            "找不到自定义数据目录中的 bax.db：{}。请检查磁盘连接，或移走 {} 以使用原目录。",
+            dir.display(),
+            path.display()
+        )));
+    }
+    Ok(dir)
+}
+
+/// 在新库已经可用后原子切换。重复迁移只更新锚点处的同一个文件。
+pub fn save_data_dir(root: &Path, dir: &Path) -> std::io::Result<()> {
+    if !dir.is_absolute() || !store_path(dir).is_file() {
+        return Err(std::io::Error::other("目标目录缺少长期库"));
+    }
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    serde_json::to_writer(&mut file, dir)?;
+    file.as_file().sync_all()?;
+    file.persist(root.join(STORAGE_PATH))?;
+    Ok(())
 }
 
 fn resolve_data_dir(

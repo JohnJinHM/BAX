@@ -58,7 +58,10 @@ pub use bax_store::{
     EncounterRow, HistoryRow, Note, PlayerHit, RatingPoint, Relation, ReportState,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use config::{EngineConfig, cache_path, default_data_dir, store_path};
+pub use config::{
+    EngineConfig, cache_path, configured_data_dir, data_root, default_data_dir, save_data_dir,
+    store_path,
+};
 pub use engine::{
     BadgeProfile, CommandError, Engine, EngineError, ImportSummary, PlayerFight, PlayerFightArchive,
 };

@@ -8,6 +8,37 @@ fn t(secs: i64) -> Timestamp {
 }
 
 #[test]
+fn portable_backup_stays_readable_without_wal_and_rejects_newer_databases() -> Result<()> {
+    let dir = tempfile::tempdir().expect("临时目录");
+    let source = dir.path().join("source.db");
+    let dest = dir.path().join("transfer.db");
+    let old = db::open(Some(&source), &MIGRATIONS[..6], true)?;
+    drop(old);
+    Store::open_read_only(&source)?.backup_to(&dest)?;
+    Store::open(&dest)?.finish_backup()?;
+    assert_eq!(Store::open_read_only(&source)?.schema_version()?, 6);
+    let db = Store::open_read_only(&dest)?;
+    db.check_backup()?;
+    assert_eq!(
+        db.conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))?,
+        "delete"
+    );
+    drop(db);
+    let future = Store::open(&source)?;
+    future.conn.pragma_update(None, "user_version", 999)?;
+    assert!(matches!(
+        future.backup_to(&dest),
+        Err(StoreError::SchemaTooNew { .. })
+    ));
+    assert_eq!(
+        Store::open_read_only(&dest)?.schema_version()?,
+        MIGRATIONS.len() as u32
+    );
+    Ok(())
+}
+
+#[test]
 fn first_fight_query_stays_pending_across_failure_and_restart() -> Result<()> {
     let dir = tempfile::tempdir().expect("临时目录");
     let path = dir.path().join("bax.db");

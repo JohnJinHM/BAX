@@ -38,6 +38,9 @@ export type SpecialNotice =
   | { id: string; kind: "release"; title: string; text: string }
   | { id: string; kind: "bans"; players: [number, string][]; checkedAt: number };
 
+export type BanReminder = { id: number; name: string; checkedAt: number | null };
+export type DataAction = "open" | "export" | "import" | "relocate";
+
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
   notice: SpecialNotice | null;
@@ -128,6 +131,8 @@ export interface SourceCheck {
 }
 
 export const commands = {
+  banHistory: () => invoke<BanReminder[]>("ban_history"),
+  dataTransfer: (action: DataAction) => invoke<string | null>("data_transfer", { action, english: getLocale() === "en" }),
   setBanMonitor: (enabled: boolean) => invoke<void>("set_ban_monitor", { enabled }),
   noticePresented: (id: string) => invoke<void>("notice_presented", { id }),
   getGameAutostart: () => invoke<boolean>("get_game_autostart"),

@@ -18,7 +18,7 @@ import {
   toHex,
   worstContrast,
 } from "../shared/appearance";
-import { commands, errorText, useAppStatus, useSnapshot, type SourceCheck } from "../shared/engine";
+import { commands, errorText, useAppStatus, useSnapshot, type DataAction, type SourceCheck } from "../shared/engine";
 import { type DiagSettings, saveSetting, useSetting } from "../shared/settings";
 import { appearanceRevision } from "../shared/skin";
 import { type SkinId, skins } from "../shared/skins";
@@ -131,6 +131,25 @@ const skinSettings = computed(() => normalizeAppearance(skin.value));
 const currentSkin = computed(() => skinSettings.value.id);
 const currentSkinName = computed(() => skins.find((s) => s.id === currentSkin.value)?.name ?? "");
 const message = ref<{ ok: boolean; text: string } | null>(null);
+const transferring = ref<DataAction | null>(null);
+async function transfer(action: DataAction) {
+  if (transferring.value) return;
+  transferring.value = action;
+  message.value = null;
+  try {
+    const result = await commands.dataTransfer(action);
+    if (result) message.value = { ok: true, text: action === "export" ? tr("备份已导出：{0}", result) : result };
+  } catch (error) {
+    message.value = { ok: false, text: errorText(error) };
+  } finally {
+    transferring.value = null;
+  }
+}
+function goToForecast() {
+  const target = document.getElementById("overlay-air-prediction");
+  target?.scrollIntoView({ block: "center" });
+  target?.focus({ preventScroll: true });
+}
 
 async function run(action: () => Promise<void>, done = tr("已保存")) {
   try {
@@ -284,7 +303,7 @@ async function exportDiag() {
       <p class="hint">{{ tr("结果仅代表本机此次样本请求。战报样本可能过期；一个接口可用不代表所有功能正常。") }}</p>
     </div>
   </section>
-  <PlayerDisplaySettings />
+  <PlayerDisplaySettings :saving-experiment="savingExperiment" @forecast="changeExperiment('airPredictionEnabled', $event)" />
   <section class="card">
     <h2>{{ tr("随游戏启动与退出") }}</h2>
     <label class="row">
@@ -540,9 +559,24 @@ async function exportDiag() {
     </div>
   </section>
 
-  <section class="card">
+  <section id="data-storage" class="card" :aria-busy="!!transferring">
     <h2>{{ tr("数据") }}</h2>
-    <p class="hint">{{ tr("长期数据保存在 {0}", status?.dataDir ?? "…") }}</p>
+    <fieldset :disabled="!status?.dataDir || !!transferring">
+      <div class="row">
+        <span class="path">{{ status?.dataDir ?? "…" }}</span>
+        <button @click="transfer('open')">{{ tr("打开文件夹") }}</button>
+        <button :disabled="matchActive" @click="transfer('relocate')">{{ tr("更改存储路径") }}</button>
+      </div>
+      <p class="hint">{{ tr("选择空文件夹后，BAX 会复制长期库并重启，原目录保留。") }}</p>
+      <div class="row backup-actions">
+        <button @click="transfer('export')">{{ tr("导出数据") }}</button>
+        <button :disabled="matchActive" @click="transfer('import')">{{ tr("从备份迁入") }}</button>
+      </div>
+      <p class="hint">{{ tr("备份包含玩家档案、备注、比赛记录、战报和设置。回放文件、缓存和诊断日志留在原处。") }}</p>
+      <p class="hint">{{ tr("迁入时会重启 BAX，先备份本机数据，再用所选备份整库替换。") }}</p>
+      <p v-if="matchActive" class="hint">{{ tr("比赛或回放结束后可迁入数据或更改路径。") }}</p>
+      <p v-if="transferring" role="status">{{ tr("正在处理数据…") }}</p>
+    </fieldset>
   </section>
 
   <section id="experimental" class="card">
@@ -551,15 +585,8 @@ async function exportDiag() {
         @change="changeExperiment('showExperimentalFeatures', $event)" />
       {{ tr("展示实验性功能") }}
     </label>
-    <div v-if="appearance.showExperimentalFeatures" class="experiment">
-      <label class="check">
-        <input id="overlay-air-prediction" type="checkbox" :disabled="savingExperiment" :checked="appearance.airPredictionEnabled"
-          aria-describedby="forecast-description" @change="changeExperiment('airPredictionEnabled', $event)" />
-        {{ tr("空军预测") }}
-      </label>
-      <p id="forecast-description" class="hint">{{ tr("在玩家名单下显示敌方首波、后续挂载与整局核弹预估。对局中保留展开。") }}</p>
-      <p v-if="appearance.airPredictionEnabled" class="hint">{{ tr("隐藏实验性功能时，空军预测也会关闭。") }}</p>
-    </div>
+    <button v-if="appearance.showExperimentalFeatures" @click="goToForecast">{{ tr("前往空军预测") }}</button>
+    <p v-if="appearance.airPredictionEnabled" class="hint">{{ tr("隐藏实验性功能时，空军预测也会关闭。") }}</p>
   </section>
 
   <div v-if="message" class="toast">
@@ -569,9 +596,11 @@ async function exportDiag() {
 </template>
 
 <style scoped>
-#experimental { scroll-margin-block: 12px; }
-.experiment { border-top: 1px solid var(--bax-border); margin-top: 12px; padding: 12px 0 0 22px; }
-.experiment .hint { margin: 6px 0 0 24px; }
+#experimental, #data-storage { scroll-margin-block: 12px; }
+#data-storage fieldset { border:0; margin:0; padding:0; min-width:0; }
+#data-storage .row { flex-wrap:wrap; }
+#data-storage .hint, #experimental .hint { margin:8px 0 0; }
+.backup-actions { margin-top:14px; padding-top:14px; border-top:1px solid var(--bax-border); }
 .source-results { margin-top: 1rem; }
 .source-result { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr); gap: .35rem 1rem; padding: .75rem 0; border-bottom: 1px solid var(--bax-border); overflow-wrap: anywhere; }
 .source-result > :last-child { grid-column: 2; }

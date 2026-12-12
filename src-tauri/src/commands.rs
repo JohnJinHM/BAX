@@ -346,7 +346,7 @@ pub fn get_game_autostart() -> Result<bool, String> {
 
 #[cfg(windows)]
 fn game_registration() -> Result<crate::game_watch::Registration, String> {
-    let dir = bax_engine::default_data_dir().ok_or("找不到 BAX 数据目录")?;
+    let dir = bax_engine::data_root().ok_or("找不到 BAX 数据目录")?;
     crate::game_watch::Registration::new(&dir).map_err(|err| err.to_string())
 }
 

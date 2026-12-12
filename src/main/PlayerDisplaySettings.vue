@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { tr } from "../i18n/vue";
+import { locale, tr } from "../i18n/vue";
 import { computed, ref, shallowRef, watch } from "vue";
-import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
+import { commands, errorText, useAppStatus, useSnapshot, type BanReminder } from "../shared/engine";
+import { useSetting } from "../shared/settings";
+import { openPlayer } from "./navigation";
 import { badgeGroups, badgeSymbol, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
   pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
 import PlayerDisplayOverrides from "./PlayerDisplayOverrides.vue";
@@ -9,12 +11,27 @@ import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
 
 const snapshot = useSnapshot();
+const appearance = useSetting(snapshot, "ui.overlay");
+defineProps<{ savingExperiment: boolean }>();
+defineEmits<{ forecast: [event: Event] }>();
+const showHistory = ref(false);
+const history = shallowRef<BanReminder[]>([]);
+const loadingHistory = ref(false);
+async function loadHistory() {
+  if (!showHistory.value) return;
+  loadingHistory.value = true;
+  failure.value = "";
+  try { history.value = await commands.banHistory(); }
+  catch (error) { failure.value = errorText(error); }
+  finally { loadingHistory.value = false; }
+}
 async function openBanList() {
   failure.value = "";
   try { await commands.openBatraceBans(); }
   catch (error) { failure.value = errorText(error); }
 }
 const appStatus = useAppStatus();
+watch(() => appStatus.value?.notice?.id, loadHistory);
 async function toggleBanMonitor(event: Event) {
   const input = event.target as HTMLInputElement;
   saving.value = true;
@@ -125,6 +142,11 @@ const exampleCard = computed(() => {
           <p class="mode-hint" v-if="form.overlay === 'compact'">{{ tr("昵称旁保留评级和已开启的「挂、疑、标」，其余已开启的信息可悬停查看。") }}</p>
           <p class="mode-hint" v-else-if="form.overlay === 'custom'">{{ tr("可单独指定评级，以及每个标签出现的位置。") }}</p>
           <p class="mode-hint" v-else>{{ tr("昵称旁使用全局选择的评级和标签。") }}</p>
+          <div v-if="appearance.showExperimentalFeatures" class="group forecast-setting">
+            <label class="group-toggle"><input id="overlay-air-prediction" type="checkbox" :disabled="savingExperiment"
+              :checked="appearance.airPredictionEnabled" aria-describedby="forecast-description" @change="$emit('forecast', $event)" />{{ tr("空军预测") }}</label>
+            <small id="forecast-description">{{ tr("在玩家名单下显示敌方首波、后续挂载与整局核弹预估。对局中保留展开。") }}</small>
+          </div>
           <div class="preview" :aria-label="tr('悬浮窗昵称示例')">
             <small>{{ tr("昵称预览") }}</small>
             <div class="sample-row">
@@ -151,14 +173,32 @@ const exampleCard = computed(() => {
         <div class="ban-controls">
           <label class="group-toggle"><input type="checkbox" :checked="appStatus?.banMonitorEnabled ?? false" :disabled="!appStatus"
             aria-describedby="ban-monitor-description" @change="toggleBanMonitor" />{{ tr("封禁监测") }}</label>
+          <button type="button" :aria-expanded="showHistory" aria-controls="ban-history" @click="showHistory = !showHistory; loadHistory()">
+            {{ tr("本机封禁记录") }}
+          </button>
           <button type="button" @click="openBanList" :title="tr('在浏览器中打开 BATrace 公开封禁榜')">
-            {{ tr("查看封禁列表") }}
+            {{ tr("BATrace 公开榜") }}
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
               <path d="M7 3H2v11h11V9M9 2h5v5M14 2l-8 8" />
             </svg>
           </button>
         </div>
         <p id="ban-monitor-description" class="mode-hint">{{ tr("每 6 小时与 BATrace 公开封禁榜对照。首次同步只建立基线；已收录玩家新上榜时，在对局外提醒一次。") }}</p>
+        <div v-if="showHistory" id="ban-history" :aria-busy="loadingHistory">
+          <p v-if="loadingHistory" class="hint" role="status">{{ tr("正在读取封禁记录…") }}</p>
+          <template v-else-if="history.length">
+            <p class="hint">{{ tr("本机曾提醒的玩家 · {0} 人", history.length) }}</p>
+            <ul>
+              <li v-for="player in history" :key="player.id">
+                <a :href="`?tab=players&player=${player.id}`" @click.exact.prevent="openPlayer(player.id)">
+                  <bdi v-if="player.name">{{ player.name }}</bdi> <span class="num">#{{ player.id }}</span>
+                </a>
+                <small>{{ player.checkedAt == null ? tr("旧版记录") : tr("本机检查时间：{0}", new Date(player.checkedAt * 1000).toLocaleString(locale)) }}</small>
+              </li>
+            </ul>
+          </template>
+          <p v-else-if="!failure" class="hint" role="status">{{ tr("本机还没有封禁提醒记录。") }}</p>
+        </div>
       </div>
     </fieldset>
     <p v-if="failure" class="error" role="alert">{{ failure }}</p>
@@ -180,6 +220,12 @@ h4 { margin:0; }
 .segments input:focus-visible + span { outline:2px solid var(--bax-accent); outline-offset:2px; }
 .ban-controls { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .ban-controls button { display:inline-flex; align-items:center; gap:6px; font-size:.9em; }
+.ban-controls button[aria-expanded=true] { border-color:var(--bax-selected-edge); background:var(--bax-selected-bg); }
+#ban-history ul { list-style:none; max-height:16rem; overflow:auto; padding:0; margin:0; }
+#ban-history li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; padding:8px 0; border-top:1px solid var(--bax-border); }
+#ban-history a { overflow-wrap:anywhere; }
+#ban-history small { color:var(--bax-muted); }
+.forecast-setting { margin:10px 0; }
 .groups { margin-top:10px; }
 .group { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:8px; border-top:1px solid var(--bax-border); padding:7px 0; }
 .group-toggle, .members label { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
