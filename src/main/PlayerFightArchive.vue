@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { syncText } from "../i18n/feedback";
 import { locale, specializationName, tr } from "../i18n/vue";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { playerArchiveRevision } from "../shared/player-archive";
@@ -7,7 +8,7 @@ import type { EncounterRow } from "../shared/bindings/EncounterRow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import { active, stopping, messages, syncFights, DEFAULT_FIGHT_LIMIT } from "./player-fight-sync";
 import { commands, errorText, useSnapshot } from "../shared/engine";
-import { mmss, phaseNames } from "../shared/format";
+import { mapLabel, mmss, phaseNames } from "../shared/format";
 import { matchModeNames } from "../shared/match-presentation";
 import FightRoster from "./FightRoster.vue";
 import SpecIcon from "../shared/SpecIcon.vue";
@@ -89,7 +90,7 @@ const filtered = computed(() => {
     if (scope.value === "together" && !r.together || scope.value === "local" && !r.local) return false;
     if ((scope.value === "teammate" || scope.value === "opponent") && r.relation !== scope.value) return false;
     if (resultFilter.value !== "all" && r.result !== resultFilter.value) return false;
-    return !q || [r.matchId, r.map, r.encounter?.map, r.encounter?.logName, ...(r.report?.roster.map(p => p.name) ?? []), ...(r.report?.specs.flatMap(s => [s.name, specializationName(s.name)]) ?? [])]
+    return !q || [r.matchId, r.map, mapLabel(r.map ?? ""), r.encounter?.map, r.encounter?.logName, ...(r.report?.roster.map(p => p.name) ?? []), ...(r.report?.specs.flatMap(s => [s.name, specializationName(s.name)]) ?? [])]
       .join(" ").toLowerCase().includes(q);
   });
 });
@@ -156,6 +157,11 @@ watch(() => active.has(props.id), (running, wasRunning) => {
 });
 onBeforeUnmount(() => { mounted = false; clearTimers(); });
 
+const syncMessage = computed(() => {
+  const result = messages.get(props.id);
+  return typeof result === "string" ? result : result ? syncText(result) : tr("正在查询 STB 并收录战报…");
+});
+
 async function search() {
   const id = props.id;
   if (!validLimit.value || active.has(id)) return;
@@ -178,12 +184,12 @@ async function stop() {
         <small v-if="lastQueriedAt != null || (!loading && !failure)" class="last-query">{{ tr("上次查询：{0}", lastQueriedAt == null ? tr("暂无记录") : time.format(lastQueriedAt)) }}</small>
       </div>
       <form @submit.prevent="search">
-        <label>{{ tr("最近") }} <input v-model.number="limit" type="number" min="1" max="100" step="1" required :disabled="active.has(id)" :aria-label="tr('查询场数（1 至 100）')" /> {{ tr("场") }}</label>
+        <label>{{ tr("最近") }} <input v-model.number="limit" type="number" min="1" max="100" step="1" required :disabled="active.has(id)" :aria-label="tr('查询场数（1 至 100）')" /> {{ limit === 1 ? tr("场比赛") : tr("场") }}</label>
         <button v-if="active.has(id)" type="button" :disabled="stopping.has(id)" @click="stop">{{ stopping.has(id) ? tr("正在停止…") : tr("停止查询") }}</button>
         <button v-else class="primary" :disabled="!validLimit">{{ tr("刷新过往对局") }}</button>
       </form>
     </header>
-    <p v-if="active.has(id) || messages.has(id)" class="hint" role="status">{{ messages.get(id) ?? tr("正在查询 STB 并收录战报…") }}</p>
+    <p v-if="active.has(id) || messages.has(id)" class="hint" role="status">{{ syncMessage }}</p>
     <p v-if="failure" class="error">{{ failure }}</p>
     <div v-if="records.length" class="archive-controls">
       <input v-model="query" class="filter" type="search" :placeholder="tr('搜索地图、专精、对局 ID 或当时昵称')" :aria-label="tr('搜索对局')" />
@@ -202,7 +208,7 @@ async function stop() {
           <MatchTag :kind="f.result" />
           <span class="map">
             <span class="map-title">
-              <strong>{{ f.map ?? tr("地图待识别") }}</strong>
+              <strong>{{ f.map ? mapLabel(f.map) : tr("地图待识别") }}</strong>
               <MatchTag v-if="f.local" kind="local" />
               <MatchTag v-if="f.together" kind="together" />
               <small v-if="f.relation === 'teammate'">{{ tr("队友") }}</small><small v-else-if="f.relation === 'opponent'">{{ tr("对手") }}</small>

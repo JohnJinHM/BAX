@@ -6,6 +6,7 @@ import { computed, reactive, ref, watch } from "vue";
 
 import { commands, errorText, useSnapshot } from "../shared/engine";
 import {
+  mapLabel,
   minutes,
   mmss,
   percent,
@@ -33,6 +34,10 @@ const { report, failure: reportFailure } = useCurrentReport(snapshot);
 const specsFor = (p: RosterRow) => matchSpecs(p, current.value, report.value);
 const message = ref<string | null>(null);
 const refreshing = ref(false);
+const columns = [
+  ["等级", "Lv", "等级"], ["胜率", "WR", "胜率"],
+  ["以前同场", "Met", "同场"], ["排位统计", "Stats", "统计"],
+] as const;
 const expandedPlayers = reactive(new Set<string>());
 watch(() => current.value?.matchId, () => expandedPlayers.clear());
 
@@ -88,7 +93,7 @@ async function refresh() {
       <span v-if="current.connection !== 'connected'" class="tag warn">
         {{ current.connection === "reconnecting" ? tr("重连中") : tr("已断开") }}
       </span>
-      <span v-if="current.map" class="hint">{{ current.map }}</span>
+      <span v-if="current.map" class="hint">{{ mapLabel(current.map) }}</span>
       <span class="hint">{{ rosterSummary(current, report) || waitingSummary(current) }}</span>
       <span class="hint">{{ clockLine }}</span>
       <button class="refresh" :disabled="refreshing" @click="refresh">{{ tr("刷新资料") }}</button>
@@ -104,7 +109,7 @@ async function refresh() {
     <PendingNames :match="current" />
     <div v-for="table in tables" :key="table.key" class="group">
       <h3 v-if="table.title">{{ table.title }}</h3>
-      <div class="roster-table"><table>
+      <div class="roster-table"><table :class="{ 'has-specs': table.specHeading }">
         <colgroup>
           <col />
           <col class="c-specs" />
@@ -119,10 +124,10 @@ async function refresh() {
             <th class="left" :colspan="table.specHeading ? 1 : 2">{{ tr("玩家") }}</th>
             <th v-if="table.specHeading" class="spec-heading">{{ table.specHeading }}</th>
             <th>ELO</th>
-            <th>{{ tr("等级") }}</th>
-            <th>{{ tr("胜率") }}</th>
-            <th>{{ tr("以前同场") }}</th>
-            <th>{{ tr("排位统计") }}</th>
+            <th v-for="[full, en, zh] in columns" :key="full" :title="tr(full)" :aria-label="tr(full)">
+              <span class="long">{{ tr(full) }}</span>
+              <span class="short">{{ locale === "en" ? en : zh }}</span>
+            </th>
           </tr>
         </thead>
         <tbody v-for="group in table.groups" :key="group.key">
@@ -150,7 +155,10 @@ async function refresh() {
               <td>
                 <button class="stats-toggle" :aria-label="tr('{0} {1} 的排位统计', expandedPlayers.has(p.key) ? tr('收起') : tr('展开'), p.name)"
                   :aria-expanded="expandedPlayers.has(p.key)" :aria-controls="expandedPlayers.has(p.key) ? `stats-${p.key}` : undefined"
-                  @click="toggleStats(p.key)">{{ expandedPlayers.has(p.key) ? tr("收起") : tr("展开") }}</button>
+                  @click="toggleStats(p.key)">
+                  <span class="long">{{ expandedPlayers.has(p.key) ? tr("收起") : tr("展开") }}</span>
+                  <span class="short" aria-hidden="true">{{ expandedPlayers.has(p.key) ? "−" : "+" }}</span>
+                </button>
               </td>
             </tr>
             <tr v-if="expandedPlayers.has(p.key)" :id="`stats-${p.key}`">
@@ -186,7 +194,7 @@ async function refresh() {
 .head h2 {
   margin: 0;
 }
-.roster-table { overflow-x: auto; scrollbar-color: var(--bax-faint) var(--bax-surface); }
+.roster-table { container-type: inline-size; font-size: calc(13px * var(--bax-font-scale)); overflow-x: auto; scrollbar-color: var(--bax-faint) var(--bax-surface); }
 .c-elo, .c-rate { width: 4.8em; }
 .c-level { width: 3.8em; }
 .c-specs { width: 16%; }
@@ -291,4 +299,18 @@ tr.self > td:first-child {
 .c-rate:lang(en) { width: 5.75em; }
 thead:lang(en) th, .stats-toggle:lang(en) { overflow-wrap: normal; }
 .stats-toggle { white-space: nowrap; }
+.short { display: none; }
+@container (max-width: 38em) {
+  table { min-width: 27em; }
+  table.has-specs { min-width: 28em; }
+  .long { display: none; }
+  .short { display: inline; }
+  .c-specs { width: 12%; }
+  .c-elo, .c-rate:lang(en), .c-rate { width: 3.55em; }
+  .c-level { width: 3em; }
+  .c-met { width: 5.6em; }
+  .c-action, .c-action:lang(en) { width: 3.8em; }
+  th, td { padding-inline: 3px; }
+  .stats-toggle { min-width: 2em; min-height: 1.9em; }
+}
 </style>

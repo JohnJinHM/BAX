@@ -358,7 +358,7 @@ watch(mode, async next => {
             <button type="button" class="player-toggle" :aria-expanded="row.expanded" :aria-controls="`${laneId}-${row.player.id}`" @click="togglePlayer(row.player.id)">
               <span class="chevron" aria-hidden="true"></span>
               <span class="player-name" :style="{ borderInlineStartColor: playerColor(row.player.id) }">{{ playerName(row.player.id) }}</span>
-              <small>{{ count(row.count) }} {{ mode === 'life' ? tr("条记录") : tr("次出兵") }}</small>
+              <small>{{ mode === 'life' ? tr("{0} 条记录", row.count) : tr("{0} 次出兵", row.count) }}</small>
             </button>
             <button v-if="row.expanded" class="only-player text-button" @click="selectedPlayers = [row.player.id]">{{ tr("只看此玩家") }}</button>
           </div>
@@ -398,7 +398,7 @@ watch(mode, async next => {
       <section class="interval" :aria-label="tr('区间投入统计')">
         <h4>{{ tr("区间投入") }} <span class="muted">{{ time(scopeStart) }}–{{ time(scopeEnd) }}</span></h4>
         <p class="muted">{{ tr("按当前筛选和出兵时间统计，回收计次数、净价值记 0。") }}</p>
-        <div class="comparison"><div v-for="s in summaries" :key="s.team"><strong :style="{ color: teamColor(s.team) }">{{ teamLabel(s.team) }}</strong><p><b>{{ count(s.entries.length) }}</b> {{ tr("次") }} <span class="muted">/</span> <b>{{ tr("{0} 分", count(s.value)) }}</b> {{ tr("净投入价值") }}</p><div v-for="c in s.classes" :key="c.label" class="stat-line"><span>{{ c.label }}</span><span>{{ tr("{0} 次 · {1}%", c.count, s.value ? Math.round(c.value / s.value * 100) : 0) }}</span></div></div></div>
+        <div class="comparison"><div v-for="s in summaries" :key="s.team"><strong :style="{ color: teamColor(s.team) }">{{ teamLabel(s.team) }}</strong><p><b>{{ tr("{0} 次出兵", s.entries.length) }}</b> <span class="muted">/</span> <b>{{ tr("{0} 分", count(s.value)) }}</b> {{ tr("净投入价值") }}</p><div v-for="c in s.classes" :key="c.label" class="stat-line"><span>{{ c.label }}</span><span>{{ tr("{0} 次 · {1}%", c.count, s.value ? Math.round(c.value / s.value * 100) : 0) }}</span></div></div></div>
         <details><summary>{{ tr("各玩家投入") }}</summary><div v-for="p in visiblePlayers" :key="p.id" class="stat-line"><button class="text-button" @click="selectedPlayers = [p.id]">{{ playerName(p.id) }}</button><span>{{ tr("{0} 次 · {1} 分", scoped.filter((s) => s.player === p.id).length, count(netValue(scoped.filter((s) => s.player === p.id)))) }}</span></div></details>
       </section>
       <section class="detail" :aria-label="tr('选中单位详情')" aria-live="polite">

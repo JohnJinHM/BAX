@@ -53,8 +53,7 @@ function displayStores(row: AirCandidate, heli: boolean, rows: AirCandidate[]) {
 }
 const evidence = computed(() => props.forecast && tr("历史覆盖 {0}/{1} 名对手，合计 {2} 个玩家场次。", props.forecast.covered, props.forecast.opponents, props.forecast.playerGames));
 function detail(r: AirCandidate) {
-  return [r.name,
-    r.weapons.join(" + "),
+  return [r.weapons.join(" + "),
     tr("此阶段敌队至少出动一架该挂载的估计概率：约 {0}%。", r.percent),
     tr("{0} 名对手在 {1} 个历史玩家场次用过。", r.players, r.games),
     evidence.value].filter(Boolean).join("\n");
@@ -126,7 +125,9 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
 :global([data-skin="orbital"]) .weapon.arm { color: #994800; }
 .weapon i { width: 28px; height: 12px; flex: none; }
 .silhouette { background: currentColor; mask: url("/ui-icons/air/forecast-loadouts.png") no-repeat; mask-size: 28px auto; }
-.weapon-name,.aircraft-name b,.cost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aircraft-name b, .weapon-name { overflow-wrap: anywhere; text-wrap: pretty; }
+.aircraft-name b { line-height: 1.15; }
+.cost { white-space: nowrap; }
 .silhouette.flip { transform: scaleX(-1); }
 .plane-row { position:relative; }
 .loadout.overflow { padding-right:32px; }
@@ -135,15 +136,15 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
   color:var(--bax-accent); font-size:10px; background:var(--bax-surface-2); border-radius:var(--bax-radius-xs); }
 .forecast .extra:hover { background:var(--bax-row-hover); }
 
-.columns,.plane { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.3fr) 45px; align-items: center; gap: 4px; }
+.columns,.plane { display: grid; grid-template-columns: minmax(0, .94fr) minmax(0, 1.3fr) 45px; align-items: center; gap: 4px; }
 .columns { font-size: 10px; color: var(--bax-muted); }
 .columns,.forecast .plane { padding: 2px; border-bottom: 1px solid var(--bax-divider); }
 .columns span:last-child,.prob { text-align: right; }
 .forecast .plane { min-height: 25px; width: 100%; text-align: left; border-radius: var(--bax-radius-xs); }
 .forecast .plane:hover,.forecast .nuke:hover,.forecast [aria-expanded="true"].plane { background: var(--bax-row-hover); }
 .ident { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.aircraft-name { min-width: 0; display: grid; }
-.ident img { width: 32px; height: 20px; object-fit: contain; flex: none; }
+.aircraft-name { min-width: 0; display: grid; gap: 1px; }
+.ident img { width: 28px; height: 18px; object-fit: contain; flex: none; }
 .nuke strong { font-size: 11px; }.cost { color: var(--bax-soft); font-size: 10px; }
 .forecast .sub,.forecast .more,.prob small,.nuke small,.empty { color: var(--bax-muted); font-size: 10px; }
 .forecast .sub { background: var(--bax-surface-2); border-radius: var(--bax-radius-xs); padding: 2px 4px; }

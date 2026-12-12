@@ -63,7 +63,8 @@ pub use config::{
     store_path,
 };
 pub use engine::{
-    BadgeProfile, CommandError, Engine, EngineError, ImportSummary, PlayerFight, PlayerFightArchive,
+    BadgeProfile, CommandError, Engine, EngineError, FightSyncSummary, ImportSummary, PlayerFight,
+    PlayerFightArchive,
 };
 pub use match_files::MatchFile;
 pub use player::PlayerDetail;

@@ -2002,12 +2002,9 @@ async fn stb_player_history_archives_once_and_keeps_partial_results_after_restar
     });
     let id = PlayerId(101);
     let engine = fx.start_with(config.clone());
-    assert!(
-        engine
-            .sync_player_fights(id, 20)
-            .await
-            .expect("sync")
-            .contains("本次收录 1 场")
+    assert_eq!(
+        engine.sync_player_fights(id, 20).await.expect("sync").saved,
+        1
     );
     let snapshot = wait_for(&engine, "归档玩家已标记", |s| {
         s.archive.player_revisions.contains_key(&id)
@@ -2069,12 +2066,13 @@ async fn stb_player_history_archives_once_and_keeps_partial_results_after_restar
             .expect("analysis")
             .is_some()
     );
-    assert!(
+    assert_eq!(
         engine
             .sync_player_fights(id, 20)
             .await
             .expect("repeat")
-            .contains("已有 1 场")
+            .reused,
+        1
     );
     assert!(
         fx.server
@@ -2259,7 +2257,7 @@ async fn archive_search_can_stop_an_inflight_report_and_restart_with_a_limit() {
     })
     .await
     .expect("stop cancels the in-flight HTTP wait");
-    assert!(status.expect("stopped").contains("已停止"));
+    assert!(status.expect("stopped").stopped);
     let partial = engine.player_fights(id).await.expect("partial archive");
     assert_eq!(partial.fights.len(), 1);
     assert!(partial.last_queried_at.is_some());
@@ -2268,12 +2266,13 @@ async fn archive_search_can_stop_an_inflight_report_and_restart_with_a_limit() {
         partial.sync.completed_at, None,
         "cancellation preserves progress without marking the recent 20 complete"
     );
-    assert!(
+    assert_eq!(
         engine
             .sync_player_fights(id, 1)
             .await
             .expect("restart")
-            .contains("已有 1 场")
+            .reused,
+        1
     );
     engine.shutdown().await;
 }

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { chooseLanguage } from "../i18n/desktop";
+import type { Message } from "../i18n";
+import { hotkeyText, nativeText } from "../i18n/feedback";
 import { displayLabel, locale, tr } from "../i18n/vue";
 import { computed, onMounted, ref, watch } from "vue";
 
@@ -31,13 +33,13 @@ import ApiRequestCounts from "./ApiRequestCounts.vue";
 
 const sourceChecks = ref<SourceCheck[] | null>(null);
 const sourcesBusy = ref(false);
-const sourcesError = ref("");
+const sourcesError = ref<unknown>(null);
 async function checkSources() {
   if (sourcesBusy.value) return;
   sourcesBusy.value = true;
-  sourcesError.value = "";
+  sourcesError.value = null;
   try { sourceChecks.value = await commands.checkDataSources(); }
-  catch (error) { sourcesError.value = errorText(error); }
+  catch (error) { sourcesError.value = error; }
   finally { sourcesBusy.value = false; }
 }
 const snapshot = useSnapshot();
@@ -47,28 +49,28 @@ const updateMessage = computed(() => {
   if (!info) return "";
   if (info.version && info.state === "available") return tr("发现新版本 {0}", info.version);
   if (info.version && info.state === "ready") return tr("BAX {0} 已下载并验证签名", info.version);
-  return displayLabel(info.message);
+  return nativeText(info.message);
 });
 const gameLifecycle = useSetting(snapshot, "ui.gameLifecycle");
 const gameAutostart = ref(false);
 const autostartBusy = ref(true);
-const lifecycleError = ref("");
+const lifecycleError = ref<unknown>(null);
 onMounted(async () => {
   try { gameAutostart.value = await commands.getGameAutostart(); }
-  catch (error) { lifecycleError.value = errorText(error); }
+  catch (error) { lifecycleError.value = error; }
   finally { autostartBusy.value = false; }
 });
 async function changeAutostart(event: Event) {
   const input = event.target as HTMLInputElement;
   const enabled = input.checked;
   autostartBusy.value = true;
-  lifecycleError.value = "";
+  lifecycleError.value = null;
   try {
     await commands.setGameAutostart(enabled);
     gameAutostart.value = enabled;
   } catch (error) {
     input.checked = gameAutostart.value;
-    lifecycleError.value = errorText(error);
+    lifecycleError.value = error;
   } finally { autostartBusy.value = false; }
 }
 const update = computed(() => status.value?.update);
@@ -82,15 +84,15 @@ const savingUpdateMode = ref(false);
 async function changeUpdateMode(event: Event) {
   const input = event.target as HTMLInputElement;
   savingUpdateMode.value = true;
-  updateError.value = "";
+  updateError.value = null;
   try { await commands.setAutomaticUpdates(input.checked); }
-  catch (error) { input.checked = update.value?.automatic ?? false; updateError.value = errorText(error); }
+  catch (error) { input.checked = update.value?.automatic ?? false; updateError.value = error; }
   finally { savingUpdateMode.value = false; }
 }
-const updateError = ref("");
+const updateError = ref<unknown>(null);
 async function updateAction(action: () => Promise<void>) {
-  updateError.value = "";
-  try { await action(); } catch (error) { updateError.value = errorText(error); }
+  updateError.value = null;
+  try { await action(); } catch (error) { updateError.value = error; }
 }
 const appearance = useSetting(snapshot, "ui.overlay");
 const savingExperiment = ref(false);
@@ -104,7 +106,7 @@ async function changeExperiment(key: "showExperimentalFeatures" | "airPrediction
     await saveSetting(appearance.value, "ui.overlay", patch);
   } catch (error) {
     input.checked = appearance.value[key];
-    message.value = { ok: false, text: errorText(error) };
+    message.value = { ok: false, get text() { return errorText(error); } };
   } finally {
     savingExperiment.value = false;
   }
@@ -138,29 +140,29 @@ async function transfer(action: DataAction) {
   message.value = null;
   try {
     const result = await commands.dataTransfer(action);
-    if (result) message.value = { ok: true, text: action === "export" ? tr("备份已导出：{0}", result) : result };
+    if (result) message.value = { ok: true, get text() { return action === "export" ? tr("备份已导出：{0}", result) : result; } };
   } catch (error) {
-    message.value = { ok: false, text: errorText(error) };
+    message.value = { ok: false, get text() { return errorText(error); } };
   } finally {
     transferring.value = null;
   }
 }
 
-async function run(action: () => Promise<void>, done = tr("已保存")) {
+async function run(action: () => Promise<void>, done: Message = "已保存") {
   try {
     await action();
-    message.value = { ok: true, text: done };
+    message.value = { ok: true, get text() { return tr(done); } };
   } catch (error) {
-    message.value = { ok: false, text: errorText(error) };
+    message.value = { ok: false, get text() { return errorText(error); } };
   }
 }
 
 // ---------------------------------------------------------------- 皮肤与个人调整
 
-const saveAppearance = (patch: Partial<Appearance>, done = tr("已保存")) =>
+const saveAppearance = (patch: Partial<Appearance>, done: Message = "已保存") =>
   run(() => saveSetting(skinSettings.value, "ui.skin", patch), done);
 
-const chooseSkin = (id: SkinId) => saveAppearance({ id }, tr("已切换皮肤"));
+const chooseSkin = (id: SkinId) => saveAppearance({ id }, "已切换皮肤");
 
 const rootVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -188,7 +190,7 @@ function setColor(key: ColorKey, value: string | null) {
   else own[key] = value;
   const colors = { ...skinSettings.value.colors, [id]: own };
   if (Object.keys(own).length === 0) delete colors[id];
-  return saveAppearance({ colors }, value == null ? tr("已恢复皮肤颜色") : tr("已保存"));
+  return saveAppearance({ colors }, value == null ? "已恢复皮肤颜色" : "已保存");
 }
 
 const setFontScale = (value: string) => saveAppearance({ fontScale: clampFontScale(Number(value)) });
@@ -198,7 +200,7 @@ const setDensity = (density: Density) => saveAppearance({ density });
 function resetAppearance() {
   const colors = { ...skinSettings.value.colors };
   delete colors[skinSettings.value.id];
-  return saveAppearance({ colors, fontScale: 1, density: "standard" }, tr("已恢复默认外观"));
+  return saveAppearance({ colors, fontScale: 1, density: "standard" }, "已恢复默认外观");
 }
 
 // ---------------------------------------------------------------- 快捷键
@@ -226,7 +228,7 @@ const saveHotkeys = () =>
 
 const diag = useSetting(snapshot, "ui.diag");
 const diagLevels = [
-  { level: "off", get label() { return tr("关闭"); } },
+  { level: "off", get label() { return tr("停用"); } },
   { level: "standard", get label() { return tr("标准"); } },
   { level: "verbose", get label() { return tr("详细（复现问题时打开）"); } },
 ] as const;
@@ -236,9 +238,9 @@ const setDiagLevel = (level: DiagSettings["level"]) =>
 async function exportDiag() {
   try {
     const path = await commands.exportDiag();
-    message.value = { ok: true, text: tr("诊断包已导出：{0}", path) };
+    message.value = { ok: true, get text() { return tr("诊断包已导出：{0}", path); } };
   } catch (error) {
-    message.value = { ok: false, text: errorText(error) };
+    message.value = { ok: false, get text() { return errorText(error); } };
   }
 }
 </script>
@@ -277,7 +279,7 @@ async function exportDiag() {
       <button @click="updateAction(commands.openReleases)">{{ tr("打开发布页") }}</button>
     </div>
     <p v-if="update.version && matchActive && update.canInstall" class="hint">{{ tr("比赛或回放结束后可立即安装。") }}</p>
-    <p v-if="updateError" class="error" role="alert">{{ updateError }}</p>
+    <p v-if="updateError" class="error" role="alert">{{ errorText(updateError) }}</p>
     <details v-if="update.notes"><summary>{{ tr("版本说明") }}</summary><p class="release-notes">{{ update.notes }}</p></details>
   </section>
   <section class="card" aria-labelledby="sources-heading" :aria-busy="sourcesBusy">
@@ -288,11 +290,11 @@ async function exportDiag() {
     <button :disabled="sourcesBusy" @click="checkSources">{{ sourcesBusy ? tr("正在查询…") : tr("查询数据源状态") }}</button>
     <p v-if="!sourceChecks && !sourcesBusy" class="hint">{{ tr("尚未查询。手动检查会请求少量公开样本，结果保留 30 秒。") }}</p>
     <p v-if="sourcesBusy" role="status">{{ tr("正在分别检查各接口，通常需要几秒钟…") }}</p>
-    <p v-if="sourcesError" class="error" role="alert">{{ sourcesError }}</p>
+    <p v-if="sourcesError" class="error" role="alert">{{ errorText(sourcesError) }}</p>
     <div v-if="sourceChecks" class="source-results" aria-live="polite">
       <div v-for="source in sourceChecks" :key="source.name" class="source-result">
         <strong>{{ displayLabel(source.name) }}</strong>
-        <span :class="source.available ? 'hint' : 'error'">{{ source.available ? tr("可用") : tr("未通过") }} · {{ displayLabel(source.message) }} <template v-if="source.retryAfterSecs != null">· {{ tr("查询时还需等待 {0} 秒", source.retryAfterSecs) }}</template></span>
+        <span :class="source.available ? 'hint' : 'error'">{{ source.available ? tr("可用") : tr("未通过") }} · {{ nativeText(source.message) }} <template v-if="source.retryAfterSecs != null">· {{ tr("查询时还需等待 {0} 秒", source.retryAfterSecs) }}</template></span>
         <span class="hint num">{{ source.latencyMs }} ms · {{ new Date(source.checkedAt * 1000).toLocaleTimeString(locale) }}</span>
       </div>
       <p class="hint">{{ tr("结果仅代表本机此次样本请求。战报样本可能过期；一个接口可用不代表所有功能正常。") }}</p>
@@ -311,7 +313,7 @@ async function exportDiag() {
         @change="run(() => saveSetting(gameLifecycle, 'ui.gameLifecycle', { exitWithGame: ($event.target as HTMLInputElement).checked }))" />
       {{ tr("退出 Broken Arrow 时关闭 BAX") }}
     </label>
-    <p v-if="lifecycleError" role="alert" class="error">{{ lifecycleError }}</p>
+    <p v-if="lifecycleError" role="alert" class="error">{{ errorText(lifecycleError) }}</p>
   </section>
   <section class="card" aria-labelledby="skin-heading">
     <h2 id="skin-heading">{{ tr("外观") }}</h2>
@@ -421,7 +423,7 @@ async function exportDiag() {
     <div class="grid">
       <label>{{ tr("显示") }}</label>
       <div class="row">
-        <button @click="run(() => commands.setOverlayVisible(!status?.overlayVisible), tr('已切换'))">
+        <button @click="run(() => commands.setOverlayVisible(!status?.overlayVisible), '已切换')">
           {{ status?.overlayVisible ? tr("隐藏悬浮窗") : tr("显示悬浮窗") }}
         </button>
       </div>
@@ -430,7 +432,7 @@ async function exportDiag() {
         <span :class="status?.overlayLocked ? 'ok' : 'hint'">
           {{ status?.overlayLocked ? tr("已锁定：鼠标穿透到游戏，只有锁按钮可以点") : tr("未锁定：可以拖动、点击悬浮窗上的按钮") }}
         </span>
-        <button @click="run(() => commands.setOverlayLocked(!status?.overlayLocked), tr('已切换'))">
+        <button @click="run(() => commands.setOverlayLocked(!status?.overlayLocked), '已切换')">
           {{ status?.overlayLocked ? tr("解锁") : tr("锁定") }}
         </button>
       </div>
@@ -514,7 +516,7 @@ async function exportDiag() {
     <div class="row actions">
       <button class="primary" @click="saveHotkeys">{{ tr("保存快捷键") }}</button>
     </div>
-    <p v-for="error in status?.hotkeyErrors ?? []" :key="error" class="error">{{ error }}</p>
+    <p v-for="error in status?.hotkeyErrors ?? []" :key="error.action" class="error">{{ hotkeyText(error) }}</p>
   </section>
 
   <RadarBaselineSettings />
@@ -548,7 +550,7 @@ async function exportDiag() {
       </div>
     </div>
     <p v-if="status?.diagLockedBy" class="hint">{{ tr("当前档位由{0}决定。", status.diagLockedBy) }}</p>
-    <p v-if="status?.diagError" class="error">{{ status.diagError }}</p>
+    <p v-if="status?.diagError" class="error">{{ nativeText(status.diagError) }}</p>
     <div class="row actions">
       <button class="primary" :disabled="!status?.diagDir" @click="exportDiag">{{ tr("导出诊断包") }}</button>
     </div>

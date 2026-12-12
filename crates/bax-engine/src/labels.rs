@@ -295,18 +295,25 @@ fn with_games(
             .start
             .and_then(|secs| DateTime::from_timestamp(secs, 0))
             .map(|t| t.with_timezone(&Local).format("%m/%d %H:%M").to_string());
-        for (detail, date_fallback, map_fallback, match_label, score) in [
-            (&mut rule.zh, "日期未知", "地图未知", "对局 ID", value.zh),
+        let map = game.map.as_deref();
+        for (detail, date_fallback, map, match_label, score) in [
+            (
+                &mut rule.zh,
+                "日期未知",
+                map.unwrap_or("地图未知"),
+                "对局 ID",
+                value.zh,
+            ),
             (
                 &mut rule.en,
                 "Unknown date",
-                "Unknown map",
+                map.map(bax_store::english_map_name)
+                    .unwrap_or("Unknown map"),
                 "Match ID",
                 value.en,
             ),
         ] {
             let date = date.as_deref().unwrap_or(date_fallback);
-            let map = game.map.as_deref().unwrap_or(map_fallback);
             let _ = write!(detail, "\n{date}  {map}  ·  {match_label} {id}");
             if !score.is_empty() {
                 detail.push_str("  ·  ");
@@ -665,6 +672,18 @@ mod tests {
                 .en
                 .contains("Unknown date  Unknown map  ·  Match ID 810001")
         );
+    }
+
+    #[test]
+    fn evidence_uses_the_localized_map_in_each_language() {
+        let mut game = game();
+        game.map = Some("煤山".into());
+        let text = with_games(
+            Description::new("规则", "Rule"),
+            vec![(MatchId(42), &game, Description::new("", ""))],
+        );
+        assert!(text.zh.contains("煤山"));
+        assert!(text.en.contains("Coal Mountain"));
     }
 
     #[test]

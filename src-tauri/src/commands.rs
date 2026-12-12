@@ -164,7 +164,7 @@ pub async fn sync_player_fights(
     state: State<'_, AppState>,
     id: PlayerId,
     limit: u32,
-) -> Result<String, String> {
+) -> Result<bax_engine::FightSyncSummary, String> {
     state
         .engine
         .sync_player_fights(id, limit)

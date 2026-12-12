@@ -18,7 +18,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 
 import { commands, errorText, useAppStatus, useSnapshot, type HudCover } from "../shared/engine";
-import { fetchText, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
+import { fetchText, mapLabel, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
 import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
 import { useNow } from "../shared/useNow";
@@ -652,7 +652,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       <span class="phase" :class="[current?.phase, outcome && 'verdict', outcome?.tone]" :data-tauri-drag-region="locked ? undefined : ''">
         {{ replay ? tr("回放") : postMatch ? outcome?.label ?? tr("等待赛果") : current ? phaseNames[current.phase] : "BAX" }}
       </span>
-      <span class="map" :title="displayMap ?? undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap }}</span>
+      <span class="map" :title="displayMap ? mapLabel(displayMap) : undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap ? mapLabel(displayMap) : "" }}</span>
       <span v-if="current?.phase !== 'ended'" class="timer num" :class="{ countdown: countingDown, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
       <span class="tools">
         <template v-if="!locked">

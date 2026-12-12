@@ -262,7 +262,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       return { ...await response.json(), match: id };
     }
     const players = fixtureReport(id)?.analysis?.players ?? [];
-    return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? `玩家 #${p.id}`, team: p.team === "bravo" ? "bravo" : "alpha" })));
+    return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? "", team: p.team === "bravo" ? "bravo" : "alpha" })));
   }
   const reportMode = params.has("pve") ? "pve" : params.has("custom") ? "custom" : "ranked";
   function playerFights(id: number): PlayerFight[] {
@@ -494,10 +494,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return { stb: 128, batrace: 36, total: 164 };
       case "check_data_sources":
         return new Promise(resolve => setTimeout(() => resolve([
-          { name: "主源 · 玩家资料", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
-          { name: "主源 · 战报样本", available: true, message: "预览样本：查询成功", latencyMs: 240, checkedAt: Math.floor(Date.now() / 1000) },
-          { name: "主源 · 近期对局", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
-          ...["社区标记", "昵称搜索"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "预览样本：HTTP 404", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
+          { name: "主源 · 玩家资料", available: true, message: "样本查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
+          { name: "主源 · 战报样本", available: true, message: "样本查询成功", latencyMs: 240, checkedAt: Math.floor(Date.now() / 1000) },
+          { name: "主源 · 近期对局", available: true, message: "样本查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
+          ...["社区标记", "昵称搜索"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "接口返回 HTTP 404，未通过样本检查", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
         ]), 900));
       case "get_snapshot":
         return structuredClone(fixtureSnapshot);
@@ -634,7 +634,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "stop_player_fights": return null;
       case "sync_player_fights":
         localStorage.setItem(`bax.dev.fightQuery.${(args as { id: number }).id}`, String(Date.now()));
-        return "查询完成 · 预览战报已收录";
+        return { stopped: false, saved: 3, reused: 6, skipped: 0, failure: null };
       case "refresh_player": {
         const { id } = args as { id: number };
         knownPlayers.add(id);

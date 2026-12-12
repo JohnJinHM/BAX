@@ -30,7 +30,7 @@ const groups = computed<TreeGroup[]>(() => {
   if (!focus) return visible.map(s => {
     const totals = new Map<UnitClass,number>();
     for (const p of s.players) for (const m of p.models) totals.set(m.class,(totals.get(m.class) ?? 0)+m.points);
-    const tiles = [...totals].map(([key,value]) => ({key,label:unitClassNames[key],value,share:percentage(value,s.total)}));
+    const tiles = [...totals].map(([key,value]) => ({key,unitClass:key,label:unitClassNames[key],value,share:percentage(value,s.total)}));
     return {key:s.team,label:s.label,color:s.color,total:s.total,tiles};
   });
   const side = visible[0];

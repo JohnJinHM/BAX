@@ -117,7 +117,7 @@ async function persist(reset: boolean) {
         </div>
         <button type="button" class="refresh" :disabled="loading" @click="loadArchive">{{ loading ? tr("正在读取…") : tr("刷新本机分布") }}</button>
       </div>
-      <div class="axes" role="group" :aria-label="group.title+tr('指标')">
+      <div class="axes" role="group" :aria-label="tr('{0}指标', group.title)">
         <button v-for="axis in group.axes" :key="axis.key" type="button" :aria-pressed="selectedKey===axis.key"
           @click="selectedKey=axis.key">{{ axis.label }}</button>
       </div>

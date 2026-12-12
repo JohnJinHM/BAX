@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nativeText } from "../i18n/feedback";
 import { locale, tr } from "../i18n/vue";
 import { unitName } from "./unit-labels";
 // 一场比赛的战后分析。数据在 Rust 里统计好（bax-core::report），这里只负责画。
@@ -16,6 +17,7 @@ import { reportChanged } from "../shared/report-refresh";
 import { reportPalette } from "../shared/report-player-colors";
 import {
   count,
+  mapLabel,
   mmss,
   rating,
   ratio,
@@ -313,7 +315,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
     case "pending":
       return tr("正在等数据源收录战报：已经试了 {0} 次，{1} 再试。", r.attempts, date(r.nextAt));
     case "gaveUp":
-      return tr("试了 {0} 次都没有取到战报{1}，不再自动尝试。", r.attempts, r.lastError ? `（${r.lastError}）` : "");
+      return tr("试了 {0} 次都没有取到战报{1}，不再自动尝试。", r.attempts, r.lastError ? tr("（{0}）", nativeText(r.lastError)) : "");
     default:
       return tr("还没有这场比赛的战报。");
   }
@@ -323,7 +325,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
 <template>
   <section class="card report">
     <div class="row head">
-      <h2>{{ previewMap ?? view?.map ?? row?.map ?? (view?.analysis?.mapId != null ? tr("地图 #{0}", view.analysis.mapId) : tr("战报")) }}</h2>
+      <h2>{{ mapLabel(previewMap ?? view?.map ?? row?.map ?? "") || (view?.analysis?.mapId != null ? tr("地图 #{0}", view.analysis.mapId) : tr("战报")) }}</h2>
       <span class="hint num">{{ tr("对局 ID {0}", id) }}</span>
       <HistoryLogToolbar :match-id="id" :player-preview="perspectiveId != null" :cancelled="row?.report.state === 'cancelled'" />
     </div>
@@ -475,7 +477,7 @@ function pendingText(row: HistoryRow | null | undefined): string {
                   <a href="#" class="name" :title="tr('打开玩家档案')" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
                   <UnitPreferenceBadge :preference="preferences[p.id]" />
                   <PlayerRatingBadge :rating="playerRatings[p.id]" />
-                  <span v-if="p.deserter" class="flag" :title="tr('游戏记录的离场')">{{ tr("离场") }}</span>
+                  <span v-if="p.deserter" class="flag" :title="tr('游戏记录的离场')">{{ tr("提前离场") }}</span>
                 </div>
               </td>
               <td class="num">

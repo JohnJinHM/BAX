@@ -401,7 +401,7 @@ async function refresh(id: number, manual = true) {
 .overview {display:grid;grid-template-columns:minmax(185px,1fr) minmax(0,2fr);align-items:start;gap:16px;margin:20px 0 8px;}
 .radars {min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;}
 .sample-warning {grid-column:1/-1;text-align:center;margin:0;font-size:calc(12px * var(--bax-font-scale));line-height:1.45;color:var(--bax-caution);}
-@container (max-width:760px) {.overview {grid-template-columns:minmax(0,1fr);}.overview .stats {grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));}}
+@container (max-width:760px) {.overview {grid-template-columns:minmax(0,1fr);}.overview .stats {grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(calc(88px * var(--bax-font-scale)),1fr));}}
 @container (max-width:470px) {.radars {grid-template-columns:minmax(0,1fr);}.overview .radar {width:100%;}}
 .stats {
   display: grid;
@@ -411,9 +411,12 @@ async function refresh(id: number, manual = true) {
 }
 
 .stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .stats label {

@@ -2,7 +2,8 @@
 import { tr } from "../i18n/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { onAccent, parseCssColor, toHex } from "../shared/appearance";
-import { count } from "../shared/format";
+import { appearanceRevision } from "../shared/skin";
+import { count, unitClassCaption } from "../shared/format";
 import { teamColumns, treemap } from "./treemap-layout";
 import type { TreeGroup, TreeTile } from "./treemap-layout";
 import UnitIcon from "./UnitIcon.vue";
@@ -13,6 +14,10 @@ const surface = ref<HTMLElement>();
 const backButton = ref<HTMLButtonElement>();
 const width = ref(0);
 const height = ref(0);
+const fontScale = computed(() => {
+  void appearanceRevision.value;
+  return Number(document.documentElement.style.getPropertyValue("--bax-font-scale")) || 1;
+});
 let observer: ResizeObserver;
 onMounted(() => {
   observer = new ResizeObserver(([entry]) => {
@@ -113,7 +118,7 @@ function animate(el: Element, entering: boolean, done: () => void) {
 </script>
 <template>
   <div class="treemap" @keydown.esc="escape">
-    <nav :aria-label="label+tr('层级')">
+    <nav :aria-label="tr('{0}层级', label)">
       <button ref="backButton" type="button" class="back" :disabled="depth === 0" :aria-label="tr('返回上一级')" @click="back">
         <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M16 10H4m6-6-6 6 6 6"/></svg>{{ tr("返回") }}
       </button>
@@ -143,7 +148,9 @@ function animate(el: Element, entering: boolean, done: () => void) {
                   :style="{...style(rect), ...paint(item, g.item.color, index)}" :data-group="g.item.key" :data-key="item.key"
                   :title="description(g.item,item)" :aria-label="description(g.item,item)" @click="choose(g.item.key,item.key,$event)">
                   <UnitIcon v-if="item.icon && rect.width >= 44 && rect.height >= 58" v-bind="item.icon" />
-                  <span class="tile-name">{{ item.label }}</span><b>{{ count(item.value) }} {{ unit }}</b><small v-if="item.share">{{ item.share }}</small>
+                  <span class="tile-name">{{ item.unitClass ? unitClassCaption(item.unitClass, rect.width / fontScale) : item.label }}</span>
+                  <b>{{ count(item.value) }}{{ teamView && rect.width < 48 * fontScale ? "" : " " + unit }}</b>
+                  <small v-if="item.share">{{ item.share }}</small>
                 </button>
               </div>
             </div>

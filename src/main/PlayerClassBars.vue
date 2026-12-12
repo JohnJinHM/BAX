@@ -148,7 +148,7 @@ const panels = computed(() => {
       <button type="button" @click="visible.clear()">{{ tr("清空类型") }}</button>
     </div>
     <p v-if="$slots.hint"><slot name="hint" /></p>
-    <div class="legend" role="group" :aria-label="label + tr('兵种筛选')">
+    <div class="legend" role="group" :aria-label="tr('{0}兵种筛选', label)">
       <button v-for="group in compositionGroups" :key="group.key" type="button"
         :aria-pressed="visible.has(group.key)" @click="toggle(group.key)">
         <i :style="{ background:group.color }" aria-hidden="true" />{{ group.name }}

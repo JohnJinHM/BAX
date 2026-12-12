@@ -25,6 +25,7 @@ pub use error::StoreError;
 pub use reports::{
     FightMember, FightPerformance, HistoryRow, IndexedReport, MatchMode, QueuedReport, RadarGame,
     RecentPlayerUnits, ReportMeta, ReportState, ReportTiming, StoredPlayerFight, StoredRaw,
+    english_map_name,
 };
 pub use store::{
     EncounterSummary, MatchPlayerRow, MatchRecord, PlayerRecord, ProfileUpdate, RatingPoint, Store,

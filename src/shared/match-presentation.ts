@@ -1,3 +1,4 @@
+import { nativeText } from "../i18n/feedback";
 import { tr } from "../i18n/vue";
 import type { MatchView } from "./bindings/MatchView";
 import type { LogStatus } from "./bindings/LogStatus";
@@ -8,7 +9,7 @@ export const matchModeNames = { get unknown() { return tr("对局"); }, get rank
 
 export function logStatus(log?: LogStatus) {
   if (!log) return { text: tr("正在连接 BAX…"), needsDirectory: false };
-  if (log.error) return { text: tr("日志读取失败：{0}", log.error), needsDirectory: true };
+  if (log.error) return { text: tr("日志读取失败：{0}", nativeText(log.error)), needsDirectory: true };
   if (log.selectedFile) return { text: log.ready ? tr("正在监听选定的日志文件") : tr("正在读取选定的日志文件…"), needsDirectory: false };
   if (log.searching) return { text: tr("正在自动定位游戏日志…"), needsDirectory: false };
   if (!log.dir) return { text: tr("未找到 GameLogs 目录，BAX 会继续自动查找。"), needsDirectory: true };

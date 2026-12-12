@@ -12,6 +12,15 @@ use serde::Serialize;
 use crate::Result;
 use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db, team_to_db};
 
+const MAP_NAMES_EN: &str = include_str!("reports/maps-en.json");
+
+/// Shared with history search and the frontend. Keep custom scenario names intact.
+pub fn english_map_name(name: &str) -> &str {
+    static NAMES: std::sync::LazyLock<BTreeMap<String, String>> =
+        std::sync::LazyLock::new(|| serde_json::from_str(MAP_NAMES_EN).expect("bundled map names"));
+    NAMES.get(name).map(String::as_str).unwrap_or(name)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredRaw {
     pub raw: String,
@@ -984,6 +993,7 @@ impl Store {
              LEFT JOIN report_queue q ON q.match_id = m.id
              WHERE (?3 IS NULL OR m.id IN (SELECT match_id FROM match_players WHERE player_id = ?3))
                AND (?4 = '' OR m.id = ?5 OR m.map LIKE ?6 ESCAPE '\\'
+                    OR m.map IN (SELECT key FROM json_each(?7) WHERE value LIKE ?6 ESCAPE '\\')
                     OR EXISTS (SELECT 1 FROM match_players mp LEFT JOIN players p ON p.id = mp.player_id
                                WHERE mp.match_id = m.id AND (mp.player_id = ?5 OR mp.log_name LIKE ?6 ESCAPE '\\'
                                     OR p.name LIKE ?6 ESCAPE '\\')))
@@ -997,7 +1007,8 @@ impl Store {
                 player.map(|id| id_to_db(id.get())),
                 query,
                 exact_id,
-                pattern
+                pattern,
+                MAP_NAMES_EN
             ],
             |row| {
                 Ok(RawHistory {

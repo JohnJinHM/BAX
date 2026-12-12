@@ -450,6 +450,26 @@ fn unreported_matches_only_include_finished_battles() {
 }
 
 #[test]
+fn english_map_search_finds_localized_history_without_rewriting_it() {
+    let mut store = Store::open_in_memory().expect("open");
+    record(&mut store, 1, 1000, true, true);
+    store
+        .conn
+        .execute(
+            "UPDATE matches SET map = '伊格纳利纳核电站' WHERE id = 1",
+            [],
+        )
+        .expect("map");
+    for query in ["ignali", "Powerplant", "核电站"] {
+        let rows = store
+            .search_match_history(10, 0, query, None)
+            .expect("search");
+        assert_eq!(rows.len(), 1, "{query}");
+        assert_eq!(rows[0].map.as_deref(), Some("伊格纳利纳核电站"));
+    }
+}
+
+#[test]
 fn history_rows_carry_report_state_and_result() {
     let mut store = Store::open_in_memory().expect("打开长期库");
     record(&mut store, 1, 1000, true, true);

@@ -31,7 +31,24 @@ impl Default for Hotkeys {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct HotkeyError {
+    action: Action,
+    shortcut: String,
+    reason: HotkeyIssue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "detail")]
+enum HotkeyIssue {
+    Invalid(String),
+    Reserved,
+    Duplicate,
+    Unavailable(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 enum Action {
     ToggleOverlay,
     ToggleLock,
@@ -130,21 +147,27 @@ fn register(app: &AppHandle, hotkeys: Hotkeys) {
         if text.is_empty() {
             continue;
         }
+        let mut report = |reason| {
+            tracing::warn!(action = %name, shortcut = %text, ?reason, "快捷键不可用");
+            errors.push(HotkeyError {
+                action,
+                shortcut: text.to_owned(),
+                reason,
+            });
+        };
         let shortcut = match text.parse::<Shortcut>() {
             Ok(shortcut) => shortcut,
             Err(err) => {
-                errors.push(format!("{name}：无法识别“{text}”（{err}）"));
+                report(HotkeyIssue::Invalid(err.to_string()));
                 continue;
             }
         };
         if conflicts_with_typing(shortcut) {
-            errors.push(format!(
-                "{name}：“{text}”已为键盘输入或输入法保留，请换用其他组合"
-            ));
+            report(HotkeyIssue::Reserved);
             continue;
         }
         if bound.iter().any(|(s, _)| *s == shortcut) {
-            errors.push(format!("{name}：“{text}”与另一个快捷键重复"));
+            report(HotkeyIssue::Duplicate);
             continue;
         }
         match shortcuts.register(shortcut) {
@@ -153,15 +176,10 @@ fn register(app: &AppHandle, hotkeys: Hotkeys) {
                 bound.push((shortcut, action));
             }
             // 最常见的原因是被别的程序占用了
-            Err(err) => errors.push(format!(
-                "{name}：“{text}”注册失败，可能已被其他程序占用（{err}）"
-            )),
+            Err(err) => report(HotkeyIssue::Unavailable(err.to_string())),
         }
     }
 
-    for error in &errors {
-        tracing::warn!(reason = %error, "快捷键不可用");
-    }
     if let Ok(mut state) = app.state::<HotkeyState>().bound.lock() {
         *state = bound;
     }

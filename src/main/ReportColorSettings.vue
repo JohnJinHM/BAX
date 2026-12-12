@@ -48,7 +48,7 @@ function changeColor(slot: PlayerColorSlot, event: Event) {
         <fieldset v-for="group in groups" :key="group.name" :disabled="saving">
           <legend>{{ group.name }}</legend>
           <label v-for="slot in group.slots" :key="slot">{{ label(slot) }}
-            <input type="color" :aria-label="label(slot)+tr('颜色')" :value="palette[slot]" @change="changeColor(slot, $event)" />
+            <input type="color" :aria-label="tr('{0}颜色', label(slot))" :value="palette[slot]" @change="changeColor(slot, $event)" />
           </label>
         </fieldset>
       </div>

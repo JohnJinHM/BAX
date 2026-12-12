@@ -31,7 +31,7 @@ pub struct AppStatus {
     pub overlay_locked: bool,
     pub window_capture_available: bool,
     /// 注册失败的快捷键及原因。
-    pub hotkey_errors: Vec<String>,
+    pub hotkey_errors: Vec<hotkeys::HotkeyError>,
     pub data_dir: String,
     /// 诊断日志目录；不写诊断日志时为空。
     pub diag_dir: String,
@@ -188,8 +188,13 @@ pub fn run() {
         .setup(move |app| {
             let data_dir = data_dir.ok_or("无法确定数据目录")?;
             let transfer_message = match crate::data_transfer::apply_import(&data_dir) {
-                Ok(Some(backup)) => Some(format!("数据已迁入。原长期库备份：{}", backup.display())),
-                Err(error) => Some(format!("数据迁入失败：{error:#}")),
+                Ok(Some(backup)) => Some(format!(
+                    "数据已迁入。原长期库备份 / Data restored. Original database backup:\n{}",
+                    backup.display()
+                )),
+                Err(error) => Some(format!(
+                    "数据迁入失败 / Could not restore the backup:\n{error:#}"
+                )),
                 Ok(None) => None,
             };
             if let Some(message) = transfer_message {

@@ -43,6 +43,18 @@ pub enum CommandError {
     Rejected(String),
 }
 
+/// 保留原始计数，界面按当前语言显示同步结果。
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FightSyncSummary {
+    pub stopped: bool,
+    pub saved: usize,
+    pub reused: usize,
+    pub skipped: usize,
+    pub failure: Option<String>,
+}
+
 /// 一次历史日志导入的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -807,7 +819,7 @@ impl Engine {
         &self,
         id: PlayerId,
         limit: u32,
-    ) -> Result<String, CommandError> {
+    ) -> Result<FightSyncSummary, CommandError> {
         if !(1..=100).contains(&limit) {
             return Err(CommandError::Rejected("查询数量须为 1 至 100 场".into()));
         }
@@ -831,7 +843,7 @@ impl Engine {
         })
         .await?;
         let ids = tokio::select! {biased;
-            _=stop.changed()=>return Ok("查询已停止".into()),
+            _=stop.changed()=>return Ok(FightSyncSummary { stopped: true, ..Default::default() }),
             r=self.client.recent_fights(id)=>match r {
                 Ok(ids) => ids,
                 Err(err) => {
@@ -904,19 +916,13 @@ impl Engine {
         } else if failure.is_some() {
             self.record_fight_sync(id, Some(retry_ms)).await?;
         }
-        let finished = if *stop.borrow() {
-            "已停止"
-        } else {
-            "查询完成"
-        };
-        let mut status = format!("{finished} · 已有 {reused} 场 · 本次收录 {saved} 场");
-        if let Some(reason) = failure {
-            status.push_str(&format!(
-                " · 未处理或未收录 {} 场（{reason}）",
-                total - saved - reused
-            ));
-        }
-        Ok(status)
+        Ok(FightSyncSummary {
+            stopped: *stop.borrow(),
+            saved,
+            reused,
+            skipped: total - saved - reused,
+            failure,
+        })
     }
 
     /// 比赛记录，新的在前，带战报状态。

@@ -1,3 +1,4 @@
+import { nativeText, type HotkeyError } from "../i18n/feedback";
 import { getLocale } from "../i18n";
 // 与 Rust 一侧通信。业务状态只在 Rust 里维护，这里只订阅快照、转发命令（ADR-0004）。
 
@@ -54,7 +55,7 @@ export interface AppStatus {
   overlayLocked: boolean;
   windowCaptureAvailable: boolean;
   /** 注册失败的快捷键及原因 */
-  hotkeyErrors: string[];
+  hotkeyErrors: HotkeyError[];
   dataDir: string;
   /** 诊断日志目录；不写诊断日志时为空 */
   diagDir: string;
@@ -182,7 +183,7 @@ export const commands = {
   /** 取这名玩家的比赛摘要并重算评级；之后 strengthRatings 的结果也包含这些摘要。 */
   lookupStrength: (id: number) => invoke<StrengthRating | null>("lookup_strength", { id }),
   unitPreferences: (ids: number[]) => invoke<Partial<Record<number, import("./bindings/UnitPreference").UnitPreference>>>("unit_preferences", { ids }),
-  syncPlayerFights: (id: number, limit: number) => invoke<string>("sync_player_fights", { id, limit }),
+  syncPlayerFights: (id: number, limit: number) => invoke<import("./bindings/FightSyncSummary").FightSyncSummary>("sync_player_fights", { id, limit }),
   stopPlayerFights: (id: number) => invoke<void>("stop_player_fights", { id }),
   playerDetail: (id: number) => invoke<PlayerDetail | null>("player_detail", { id }),
   /** 默认本机优先，然后按同场次数排序；筛选在分页前执行。 */
@@ -224,5 +225,5 @@ export const commands = {
 
 /** 把命令的失败原因转成一句话。 */
 export function errorText(error: unknown): string {
-  return typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+  return nativeText(error instanceof Error ? error.message : String(error));
 }
