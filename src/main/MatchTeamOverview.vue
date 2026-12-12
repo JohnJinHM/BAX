@@ -1,5 +1,4 @@
 <script lang="ts">
-import { drawLine } from "./team-lines";
 import { shallowRef } from "vue";
 import type { TeamFactionChoices } from "../shared/bindings/TeamFactionChoices";
 
@@ -9,7 +8,6 @@ function freshMatch(id: number | null) {
     id,
     choices: { alpha: null, bravo: null } as TeamFactionChoices,
     relative: { alpha: null, bravo: null } as TeamFactionChoices,
-    lines: { alpha: drawLine(), bravo: drawLine() },
   };
 }
 
@@ -163,7 +161,7 @@ function chooseFaction(side: Side, faction: TeamFaction | null) {
         <p v-if="!card.stats && !failure" class="hint" role="status">{{ relativeMode ? tr("等待正式名单") : tr("正在读取本机战报…") }}</p>
         <template v-if="card.stats">
           <div v-if="card.faction && card.stats.nuclear" class="nuclear" aria-describedby="match-nuclear-estimate-note">
-            <span>{{ manual.lines[card.side](card.stats.nuclear.chance) }}</span>
+            <span>{{ tr("核挂载出动估算") }}</span>
             <strong>{{ nuclearLabel(card.stats.nuclear.chance) }}</strong>
             <small class="hint">
               {{ card.stats.nuclear.chance == null

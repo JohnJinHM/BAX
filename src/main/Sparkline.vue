@@ -19,18 +19,14 @@ const points = computed(() => {
   if (!daily.value) return matches.value;
   const start = recent.value ? matches.value[0]?.at : 0;
   if (start == null) return [];
-  const days = new Map<string, number>();
-  for (const snapshot of props.history) {
-    if (snapshot.at >= start && snapshot.rating != null) {
-      days.set(new Date(snapshot.at).toDateString(), snapshot.at);
-    }
-  }
   const result: MatchRating[] = [];
-  let before = null;
+  let day = "";
   for (const { at, rating } of props.history) {
-    if (rating == null || days.get(new Date(at).toDateString()) !== at) continue;
-    result.push({ matchId: 0, at, before, after: rating });
-    before = rating;
+    if (at < start || rating == null) continue;
+    const next = new Date(at).toDateString();
+    if (next === day) result.pop();
+    result.push({ matchId: 0, at, before: result.at(-1)?.after ?? null, after: rating });
+    day = next;
   }
   return result;
 });
@@ -62,17 +58,38 @@ const chart = computed(() => {
   const after = data[data.length - 1].after;
   const delta = change({ before, after });
   const step = Math.max(1, Math.ceil((high - low) / 4));
-  const top = Math.ceil((high + low) / 2) + 2 * step;
+  const top = Math.floor((high + low) / 2 + 2 * step);
   const y = (value: number) => 14 + (top - value) * 39 / step;
   const ticks = Array.from({ length: 5 }, (_, i) => top - i * step);
   const span = width.value - 76;
-  const x = (i: number) => 48 + span * (daily.value
-    ? (data.length === 1 ? 0.5 : i / (data.length - 1)) : (i + 1) / data.length);
+  const offset = !daily.value && before != null ? 1 : 0;
+  const intervals = data.length - 1 + offset;
+  const x = (i: number) => 48 + span * (intervals ? (i + offset) / intervals : 0.5);
   const nodes = data.map((p, i) => ({
-    ...p, x: x(i), y: p.after == null ? null : y(p.after),
-    from: p.before == null ? null : y(p.before), start: x(i - 1),
-    delta: change(p),
+    ...p, x: x(i), y: p.after == null ? null : y(p.after), delta: change(p),
   }));
+  // Plot one score per boundary. Keep actual match deltas in the inspector.
+  let path = "";
+  let gaps = "";
+  let previous = "";
+  let skipped = false;
+  if (offset && before != null) {
+    previous = "48," + y(before);
+    path = "M" + previous;
+  }
+  const dots = [];
+  for (const node of nodes) {
+    if (node.y == null) {
+      skipped = true;
+      continue;
+    }
+    const point = node.x + "," + node.y;
+    if (skipped && previous) gaps += "M" + previous + "L" + point;
+    path += (previous && !skipped ? "L" : "M") + point;
+    if (span / intervals >= 14 || skipped || !previous) dots.push({ x: node.x, y: node.y });
+    previous = point;
+    skipped = false;
+  }
   const count = Math.min(data.length, Math.max(2, Math.floor(span / 80)));
   const labels = Array.from({ length: count }, (_, i) => {
     const j = Math.round(i * (data.length - 1) / Math.max(1, count - 1));
@@ -80,13 +97,14 @@ const chart = computed(() => {
     return { x: x(j), text: daily.value && at != null
       ? new Date(at).toLocaleDateString(locale.value, { month: "numeric", day: "numeric" }) : "#" + (j + 1) };
   });
-  return { before, after, delta, high, low, nodes, ticks, y, labels };
+  return { before, after, delta, high, low, nodes, path, gaps, dots, offset, intervals, ticks, y, labels };
 });
 const active = computed(() => chart.value?.nodes[index.value]);
 function inspect(event: PointerEvent) {
   const rect = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
   const fraction = (event.clientX - rect.left - 48) / (width.value - 76);
-  const i = daily.value ? Math.round(fraction * last.value) : Math.round(fraction * points.value.length) - 1;
+  if (!chart.value) return;
+  const i = Math.round(fraction * chart.value.intervals) - chart.value.offset;
   preview.value = Math.max(0, Math.min(last.value, i));
 }
 </script>
@@ -122,12 +140,10 @@ function inspect(event: PointerEvent) {
           <text x="42" :y="chart.y(tick) + 4" text-anchor="end">{{ tick }}</text>
         </g>
         <text v-for="label in chart.labels" :key="label.x" :x="label.x" y="192" text-anchor="middle">{{ label.text }}</text>
-        <g v-for="(node, i) in chart.nodes" :key="i" :class="tone(node.delta)">
-          <line v-if="node.from != null && node.y != null" :x1="node.start" :x2="node.x"
-            :y1="node.from" :y2="node.y" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-          <circle v-if="node.y != null && (points.length < 65 || node.from == null)" :cx="node.x" :cy="node.y" r="2.8" fill="currentColor" />
-        </g>
-        <line :x1="active.x" :x2="active.x" y1="10" y2="174" stroke="var(--bax-muted)" stroke-dasharray="3 3" />
+        <path :d="chart.gaps" fill="none" stroke="var(--bax-muted)" stroke-dasharray="3 4" />
+        <path :d="chart.path" fill="none" stroke="var(--bax-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+        <circle v-for="dot in chart.dots" :key="dot.x" :cx="dot.x" :cy="dot.y" r="2.4" fill="var(--bax-accent)" />
+        <line v-if="preview != null" :x1="active.x" :x2="active.x" y1="10" y2="174" stroke="var(--bax-muted)" stroke-dasharray="3 3" />
         <circle v-if="active.y != null" :cx="active.x" :cy="active.y" r="5" fill="var(--bax-accent)" stroke="var(--bax-surface)" stroke-width="2" />
       </svg>
       <div class="detail">
