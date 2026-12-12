@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { tr } from "../i18n/vue";
 import type { AirCandidate, EnemyAirStatus } from "../shared/air";
 import HoverTip from "../shared/HoverTip.vue";
+import { mergeLoadouts, splitQuantity } from "../shared/loadouts";
 import loadoutIndex from "./forecast-loadouts.json";
 
 const props = defineProps<{ forecast: EnemyAirStatus | null; post: boolean }>();
@@ -21,11 +22,16 @@ const groups = computed(() => {
   if (opening.value && props.forecast?.covered)
     list.push({ heli: true, rows: props.forecast.openingHelicopters ?? [], limit: 3, expanded: moreHelis.value });
   return list.map(g => {
-    const visible = g.expanded ? g.rows : g.rows.slice(0, g.limit);
+    const candidates = g.rows.map(row => {
+      const items = row.weapons.map(label => ({ ...splitQuantity(label), sources: [label] }));
+      const weapons = mergeLoadouts(items).map(({ count, name }) => count == null ? name : count + "× " + name);
+      return { ...row, weapons };
+    });
+    const visible = g.expanded ? candidates : candidates.slice(0, g.limit);
     return { ...g, visible: visible.map(r => ({
       ...r,
       key: JSON.stringify([r.unitId, r.role, r.weapons]),
-      stores: displayStores(r, g.heli, g.rows),
+      stores: displayStores(r, g.heli, candidates),
     })) };
   });
 });

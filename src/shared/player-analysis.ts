@@ -261,6 +261,7 @@ type PreferenceRanking = Omit<ModelRanking, "top"> & {
     variantKey?: string;
     cost?: number | null;
     configuration?: string[] | null;
+    airOptionIds?: (number | null)[];
     thumbnail?: string | null;
   })[];
 };

@@ -92,8 +92,11 @@ watch(
 const selectedRow = computed(() => rows.value.find((r) => r.matchId === selectedMatch.value) ?? null);
 const pending = computed(() => snapshot.value?.archive.pending ?? 0);
 
+const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
+  hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+}));
 function date(at: number): string {
-  return new Date(at).toLocaleString(locale.value, { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return dateFormat.value.format(at);
 }
 
 // 列表中使用简短状态；完整说明放进 title。

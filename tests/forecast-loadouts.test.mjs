@@ -67,6 +67,15 @@ test('forecast rows show two named stores, orange only on ARM, and overflow by d
     const render = weapons => renderToString(h(Forecast, { post: true,
       forecast: { ...archive, later: [{ ...su, weapons }] } }));
     const row = await render(su.weapons);
+    const merged = await render(['2× Kh-58UShK', '2× R-73', '2× Kh-58UShK']);
+    assert.match(merged, /4× Kh-58UShK/);
+    assert.doesNotMatch(merged, /2× Kh-58UShK|class="extra air-action"/);
+    const { default: Kit } = await server.ssrLoadModule('/src/main/PreferenceLoadouts.vue');
+    const kit = await renderToString(h(Kit, { ground: false, options: [
+      '中间挂架 · 2x Kh-58UShK反辐射导弹', '内侧挂架 · 2x Kh-58UShK反辐射导弹',
+    ] }));
+    assert.match(kit, /4×</);
+    assert.doesNotMatch(kit, /class="[^"]*\barm\b/);
     const variants = await renderToString(h(Forecast, { post: true, forecast: { ...archive, later: [
       { ...su, percent: 40, weapons: ['2× Kh-31P', '2× R-73', '1× GSh-30-1'] },
       { ...su, percent: 15, weapons: ['2× Kh-31P', '2× R-77-1', '1× GSh-30-1'] },

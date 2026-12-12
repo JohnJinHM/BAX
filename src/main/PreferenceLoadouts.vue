@@ -4,8 +4,8 @@ import { tr } from "../i18n/vue";
 import { loadoutCaption } from "./unit-labels";
 import { preferenceLoadouts } from "./preference-loadouts";
 
-const props = defineProps<{ options: string[]; ground: boolean }>();
-const rows = computed(() => preferenceLoadouts(props.options, props.ground));
+const props = defineProps<{ options: string[]; ground: boolean; model?: number; airOptionIds?: (number | null)[] }>();
+const rows = computed(() => preferenceLoadouts(props.options, props.ground, props.model, props.airOptionIds));
 const expanded = ref(false);
 </script>
 
@@ -13,17 +13,17 @@ const expanded = ref(false);
   <div class="kit">
     <div class="items">
       <div v-for="(item, i) in expanded ? rows : rows.slice(0, 2)" :key="i" class="item"
-        :class="{ arm: item.arm }" :title="loadoutCaption(item.source)">
-        <template v-if="item.slot != null">
-          <i aria-hidden="true" :class="{ flip: item.flip }" :style="{ maskPosition: '0 ' + (-12 * Number(item.slot)) + 'px' }" />
+        :title="item.sources.map(source => loadoutCaption(source)).join('\n')">
+        <template v-if="item.count != null">
+          <i v-if="item.slot != null" aria-hidden="true" :class="{ flip: item.flip }" :style="{ maskPosition: '0 ' + (-12 * Number(item.slot)) + 'px' }" />
           <span class="count">{{ item.count }}×</span>
           <span class="name">{{ item.name }}</span>
         </template>
-        <span v-else>{{ loadoutCaption(item.source, !ground) }}</span>
+        <span v-else>{{ item.name }}</span>
       </div>
     </div>
     <button v-if="rows.length > 2" type="button" :aria-expanded="expanded"
-      :title="rows.map(item => loadoutCaption(item.source)).join('\n')" @click="expanded = !expanded">
+      :title="options.map(source => loadoutCaption(source)).join('\n')" @click="expanded = !expanded">
       {{ expanded ? tr("收起") : "+" + (rows.length - 2) }}
     </button>
   </div>
@@ -38,6 +38,5 @@ const expanded = ref(false);
 .flip { transform:scaleX(-1); }
 .count { min-width:3ch; text-align:right; color:var(--bax-muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .name { min-width:0; }
-.arm { color:var(--bax-warn); }
 button { padding:2px 5px; min-width:26px; font-size:calc(11px * var(--bax-font-scale)); color:var(--bax-accent-text); white-space:nowrap; }
 </style>

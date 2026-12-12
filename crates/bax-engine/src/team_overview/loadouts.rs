@@ -1,6 +1,6 @@
 use super::TeamFaction;
 use crate::engine::OpeningUnit;
-use bax_core::{Timestamp, unit_catalog};
+use bax_core::{Timestamp, report::UnitClass, unit_catalog};
 use bax_store::ReportDeployment;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +12,10 @@ const TEAM_RANKING_LIMIT: usize = 10;
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(super) struct RankedLoadout {
     variant_key: String,
+    // 与 configuration 逐项对齐，旧版含义不同的选项留空。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    air_option_ids: Option<Vec<Option<i64>>>,
     unit: OpeningUnit,
     configuration: Option<Vec<String>>,
     thumbnail: Option<String>,
@@ -60,6 +64,7 @@ pub(super) struct LoadoutTotals {
 }
 
 struct Variant {
+    air_option_ids: Option<Vec<Option<i64>>>,
     costs: BTreeMap<i64, u32>,
     unit: OpeningUnit,
     configuration: Option<Vec<String>>,
@@ -67,24 +72,49 @@ struct Variant {
 }
 
 impl Variant {
-    fn from_deployment(deployment: &ReportDeployment, version: Option<&str>) -> (String, Self) {
+    fn from_deployment(
+        deployment: &ReportDeployment,
+        version: Option<&str>,
+        catalogs: &unit_catalog::LoadoutCatalogs,
+    ) -> (String, Self) {
         let model = deployment.model;
         let options = deployment.options.as_deref();
-        let appearance = unit_catalog::configured_appearance(version, model, options);
+        let appearance = catalogs.appearance(model, options);
         let key = appearance.as_ref().map_or_else(
             || format!("{model}:unknown"),
             |_| format!("{model}:{:?}", options.unwrap_or_default()),
         );
         let mut unit = OpeningUnit::from_catalog(model, unit_catalog::kinds(version).get(&model));
-        let mut thumbnail = unit_catalog::appearance(version, model, &[]).and_then(|a| a.thumbnail);
-        let configuration = appearance.map(|appearance| {
+        let (configuration, thumbnail) = if let Some(appearance) = appearance {
             unit.name = appearance.name;
-            thumbnail = appearance.thumbnail;
-            appearance.configuration
-        });
+            (Some(appearance.configuration), appearance.thumbnail)
+        } else {
+            (
+                None,
+                unit_catalog::appearance(version, model, &[]).and_then(|a| a.thumbnail),
+            )
+        };
+        // The forecast mount table is versioned independently. Only forward recorded
+        // choices whose model and original caption agree with that exact table.
+        let air_option_ids =
+            match unit.class {
+                UnitClass::Jet | UnitClass::Helicopter => configuration.as_ref().map(|captions| {
+                    let catalog = unit_catalog::exact(Some("1.3.0")).expect("air forecast catalog");
+                    captions
+                        .iter()
+                        .map(|caption| {
+                            options.unwrap_or_default().iter().copied().find(|&id| {
+                                catalog.option_caption(model, id) == Some(caption.as_str())
+                            })
+                        })
+                        .collect()
+                }),
+                _ => None,
+            };
         (
             key,
             Self {
+                air_option_ids,
                 costs: BTreeMap::new(),
                 unit,
                 configuration,
@@ -96,6 +126,7 @@ impl Variant {
     fn ranked(&self, variant_key: String, games: u32, score: i64) -> RankedLoadout {
         RankedLoadout {
             variant_key,
+            air_option_ids: self.air_option_ids.clone(),
             unit: self.unit.clone(),
             // Use the most frequent single deployment price, not the sum for the game.
             cost: self
@@ -162,6 +193,7 @@ impl LoadoutTotals {
         &mut self,
         faction: TeamFaction,
         version: Option<&str>,
+        catalogs: &unit_catalog::LoadoutCatalogs,
         start: Option<Timestamp>,
         deployments: &[ReportDeployment],
     ) -> Option<bool> {
@@ -201,7 +233,7 @@ impl LoadoutTotals {
             if score.is_none() && !opened {
                 continue;
             }
-            let (key, variant) = Variant::from_deployment(unit, version);
+            let (key, variant) = Variant::from_deployment(unit, version, catalogs);
             let variant = self.variants.entry(key.clone()).or_insert(variant);
             if let Some(cost) = unit.value {
                 *variant.costs.entry(cost).or_default() += 1;
@@ -234,5 +266,27 @@ impl LoadoutTotals {
             self.deployed.ranking(&self.variants, false),
             self.opening.ranking(&self.variants, true),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_caption_does_not_get_the_reused_forecast_option() {
+        let deployment = ReportDeployment {
+            model: 307,
+            options: Some(vec![1217]),
+            spawned_at: None,
+            value: None,
+        };
+        for (version, expected) in [("1.2.2.1", None), ("1.3.0", Some(1217))] {
+            let catalogs =
+                unit_catalog::LoadoutCatalogs::for_report(Some(version), std::iter::empty());
+            let (_, variant) = Variant::from_deployment(&deployment, Some(version), &catalogs);
+            assert_eq!(variant.air_option_ids, Some(vec![expected]));
+            assert!(variant.configuration.is_some());
+        }
     }
 }

@@ -83,11 +83,11 @@ const tips = computed(() => [
 ]);
 </script>
 <template>
-  <section class="radar" :class="{compact, passive}" :aria-label="title">
+  <section class="radar" :class="{compact, passive, preference: !!axes[0]?.symbol}" :aria-label="title">
     <header v-if="!compact"><h4>{{ title }}</h4><small>{{ team ? tr("有效样本 · {0} 人场", games) : tr("多人对战 · {0} 场", games) }}</small></header>
     <HoverTip v-slot="{ trigger }" :items="tips" @visibility="tipOpen = $event">
-    <svg :viewBox="locale === 'en' ? '-12 0 324 218' : compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + chartDescription">
-      <g v-if="!passive" class="dial" aria-hidden="true">
+    <svg :viewBox="locale === 'en' ? '-12 0 324 218' : compact ? '14 0 272 218' : '0 0 300 218'" role="group" :aria-label="title + chartDescription">
+      <g class="dial" aria-hidden="true">
         <defs>
           <radialGradient :id="hatchId + '-heat'" gradientUnits="userSpaceOnUse" cx="150" cy="106" r="68">
             <stop stop-color="#480976" />
@@ -111,17 +111,17 @@ const tips = computed(() => [
       </g>
       <polygon v-for="fraction in [0.5,1]" :key="fraction" :points="grid(68*fraction)" class="grid" />
       <line v-for="(axis,i) in axes" :key="axis.label" x1="150" y1="106" :x2="position(i,68).x" :y2="position(i,68).y" class="grid" />
-      <polygon v-if="!passive && games && complete" class="heat" :points="shape" :fill="`url(#${hatchId}-heat)`" />
+      <polygon v-if="games && complete" class="heat" :points="shape" :fill="`url(#${hatchId}-heat)`" />
       <polygon :points="benchmark" class="benchmark" />
       <polygon v-if="games && complete" :points="shape" class="data" />
       <polyline v-else-if="games" :points="shape" class="data partial" />
-      <g v-if="!passive" class="dial" aria-hidden="true">
+      <g class="dial" aria-hidden="true">
         <polygon v-if="games && complete" :points="shape" :fill="`url(#${hatchId})`" />
         <path d="M146 106h8M150 102v8" stroke="var(--bax-fg)" stroke-width=".85" />
       </g>
       <g v-for="(axis,i) in axes" :key="axis.label" class="axis-tip" role="img" :aria-label="tips[i].title+tr('，')+tips[i].detail" v-bind="passive ? {} : trigger(axis.key)">
         <circle v-if="points[i]" :cx="points[i]!.x" :cy="points[i]!.y" r="2.5" />
-        <rect v-if="!passive && points[i]" class="dial" :x="points[i]!.x-2" :y="points[i]!.y-2" width="4" height="4" />
+        <rect v-if="points[i]" class="dial" :x="points[i]!.x-2" :y="points[i]!.y-2" width="4" height="4" />
         <text :class="{ 'efficiency-label': axis.key === 'efficiency', north: i === 0, south: i === axes.length / 2 }" :x="position(i,84).x" :y="position(i,85).y-2" :text-anchor="Math.abs(position(i,1).x-150)<0.1 ? 'middle' : position(i,1).x>150 ? 'start' : 'end'">
           {{ axis.label }}<tspan :x="position(i,84).x" dy="14">{{ displayValue(i, true) }}</tspan>
         </text>
@@ -156,29 +156,29 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
 @container style(--bax-radar-layout: framed) {
   .radar:not(.passive) header { justify-content: center; flex-wrap: wrap; text-align: center; }
   .radar:not(.passive) svg { margin-block: 6px; max-height: 244px; }
-  .radar:not(.passive) .grid { stroke: var(--bax-divider); }
-  .radar:not(.passive) .benchmark { stroke-width: 1.2; }
-  .radar:not(.passive) .axis-tip circle { fill: transparent; }
-  .radar:not(.passive) rect.dial { display: inline; fill: var(--bax-data); }
-  .radar:not(.passive) text { fill: var(--bax-muted); }
-  .radar:not(.passive) .north { transform: translateY(-5px); }
-  .radar:not(.passive) .south { transform: translateY(5px); }
-  .radar:not(.passive) tspan { fill: var(--bax-fg); font: 700 12px var(--bax-mono); }
-  .radar:not(.passive) .efficiency-label tspan { font-size: 10.5px; }
-  .radar:not(.passive) .legend { flex-wrap: wrap; }
+  .radar .grid { stroke: var(--bax-divider); }
+  .radar .benchmark { stroke-width: 1.2; }
+  .radar .axis-tip circle { fill: transparent; }
+  .radar rect.dial { display: inline; fill: var(--bax-data); }
+  .radar text { fill: var(--bax-muted); }
+  .radar .north { transform: translateY(-5px); }
+  .radar .south { transform: translateY(5px); }
+  .radar tspan { fill: var(--bax-fg); font: 700 12px var(--bax-mono); }
+  .radar .efficiency-label tspan { font-size: 10.5px; }
+  .radar .legend { flex-wrap: wrap; }
 }
 @container style(--bax-radar-layout: instrument) {
-  .radar:not(.passive) {
+  .radar {
     --signal: var(--bax-radar-combat);
     --beam: var(--bax-accent);
     --bax-data: var(--signal);
-    padding-bottom: calc(11px * var(--bax-density));
     background: radial-gradient(ellipse at center, color-mix(in srgb, var(--beam) 10%, transparent), transparent 68%);
   }
-  .radar.preference:not(.passive) { --signal: var(--bax-radar-preference); --beam: var(--bax-info); }
+  .radar:not(.passive) { padding-bottom: calc(11px * var(--bax-density)); }
+  .radar.preference { --signal: var(--bax-radar-preference); --beam: var(--bax-info); }
   .radar:not(.passive) header { justify-content: space-between; padding: 10px 4% 1px; gap: 3px; }
-  .radar:not(.passive) h4 { display: flex; gap: 7px; align-items: center; color: var(--bax-nav-fg); }
-  .radar:not(.passive) h4::before {
+  .radar h4 { display: flex; gap: 7px; align-items: center; color: var(--bax-nav-fg); }
+  .radar h4::before {
     content: "";
     width: 5px;
     height: 5px;
@@ -188,27 +188,27 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
   .radar:not(.passive) svg { height: clamp(216px, 42cqi, 264px); max-height: none; }
   .dial { display: inline; pointer-events: none; }
   .ticks circle { stroke: var(--bax-muted); fill: none; opacity: .55; }
-  .radar:not(.passive) .grid { stroke: var(--bax-muted); stroke-opacity: .35; stroke-width: .65; }
-  .radar:not(.passive) .benchmark { stroke: var(--bax-fg); stroke-width: 1.2; stroke-opacity: .85; }
-  .radar:not(.passive) .data { stroke-width: 1.5; filter: drop-shadow(0 0 3px var(--beam)); }
-  .radar:not(.passive) .data:not(.partial) { fill: color-mix(in srgb, var(--beam) 22%, transparent); }
-  .radar:not(.passive) .axis-tip circle { fill: transparent; }
-  .radar:not(.passive) .north { transform: translateY(-6px); }
-  .radar:not(.passive) .south { transform: translateY(6px); }
+  .radar .grid { stroke: var(--bax-muted); stroke-opacity: .35; stroke-width: .65; }
+  .radar .benchmark { stroke: var(--bax-fg); stroke-width: 1.2; stroke-opacity: .85; }
+  .radar .data { stroke-width: 1.5; filter: drop-shadow(0 0 3px var(--beam)); }
+  .radar .data:not(.partial) { fill: color-mix(in srgb, var(--beam) 22%, transparent); }
+  .radar .axis-tip circle { fill: transparent; }
+  .radar .north { transform: translateY(-6px); }
+  .radar .south { transform: translateY(6px); }
   rect.dial { fill: var(--bax-value); filter: drop-shadow(0 0 3px var(--beam)); }
-  .radar:not(.passive) text { font-size: min(13px, calc(12px * var(--bax-font-scale))); }
-  .radar:not(.passive) tspan {
+  .radar text { font-size: min(13px, calc(12px * var(--bax-font-scale))); }
+  .radar tspan {
     font: 600 min(13px, calc(12.5px * var(--bax-font-scale))) var(--bax-mono);
     fill: var(--signal);
   }
-  .radar:not(.passive) .efficiency-label tspan { font-size: 11px; }
-  .radar:not(.passive) :is(small, .legend) { font-size: calc(11px * var(--bax-font-scale)); }
-  .radar:not(.passive) .legend { gap: 10px; }
-  .radar:not(.passive) .legend .base { border-width: 1px; }
+  .radar .efficiency-label tspan { font-size: 11px; }
+  .radar :is(small, .legend) { font-size: calc(11px * var(--bax-font-scale)); }
+  .radar .legend { gap: 10px; }
+  .radar .legend .base { border-width: 1px; }
 }
 @container style(--bax-panel-finish: ironbow) {
-  .radar:not(.passive) { background: none; }
-  .radar:not(.passive) h4::before {
+  .radar { background: none; }
+  .radar h4::before {
     width: 3px;
     height: 13px;
     transform: skew(-22deg);
@@ -216,11 +216,11 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
     box-shadow: 5px 0 var(--bax-accent);
     margin-right: 5px;
   }
-  .radar:not(.passive) .data { stroke: #fff5b9; filter: drop-shadow(0 0 4px #ff5324); }
+  .radar .data { stroke: #fff5b9; filter: drop-shadow(0 0 4px #ff5324); }
   .heat { display: inline; fill-opacity: .92; pointer-events: none; }
-  .radar:not(.passive) .data:not(.partial) { fill: none; }
+  .radar .data:not(.partial) { fill: none; }
   .dial polygon[fill] { display: none; }
-  .radar:not(.passive) .axis-tip circle { fill: white; filter: drop-shadow(0 0 3px #ff732a); }
+  .radar .axis-tip circle { fill: white; filter: drop-shadow(0 0 3px #ff732a); }
   rect.dial { display: none; }
 }
 </style>

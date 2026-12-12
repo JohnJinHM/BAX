@@ -209,7 +209,9 @@ pub struct Engine {
     fight_searches: FightSearches,
     archive_events: mpsc::UnboundedSender<crate::reports::ReportEvent>,
     report_notify: Arc<Notify>,
-    /// 按需读取比赛记录与战报用的连接，不经过对局会话。
+    /// 首屏查询单独使用只读连接，避免排在批量评级、队伍画像或校准之后。
+    foreground: Arc<Mutex<Store>>,
+    /// 后台统计与按需写入，不经过对局会话。
     reader: Arc<Mutex<Store>>,
     /// 实力评级的单场结果缓存。
     strength: Arc<crate::strength::Cache>,
@@ -362,6 +364,7 @@ impl Engine {
             events: report_tx.clone(),
         };
         let reader = Arc::new(Mutex::new(Store::open(&config.store_path)?));
+        let foreground = Arc::new(Mutex::new(Store::open_read_only(&config.store_path)?));
 
         let session = Session::new(Parts {
             config,
@@ -416,6 +419,7 @@ impl Engine {
             archive_events: report_tx,
             report_notify,
             reader,
+            foreground,
             strength,
             clock,
         })
@@ -685,7 +689,7 @@ impl Engine {
 
     pub async fn player_fights(&self, id: PlayerId) -> Result<PlayerFightArchive, CommandError> {
         let self_id = self.snapshot().self_id;
-        self.read(move |store| {
+        Self::read_on(&self.foreground, move |store| {
             let last_queried_at = store.last_fight_query(id).map_err(|err| err.to_string())?;
             let rows = store
                 .player_fights(id, self_id)
@@ -981,7 +985,7 @@ impl Engine {
         query: String,
         player: Option<PlayerId>,
     ) -> Result<Vec<HistoryRow>, CommandError> {
-        self.read(move |store| {
+        Self::read_on(&self.foreground, move |store| {
             store
                 .search_match_history(limit.min(500), offset, &query, player)
                 .map_err(|e| e.to_string())
@@ -997,8 +1001,10 @@ impl Engine {
         })
         .await
         .map_err(|err| CommandError::Rejected(err.to_string()))?;
-        self.read(move |store| postmatch::load_view(store, id, &replay))
-            .await
+        Self::read_on(&self.foreground, move |store| {
+            postmatch::load_view(store, id, &replay)
+        })
+        .await
     }
 
     pub async fn match_destructions(
@@ -1188,7 +1194,15 @@ impl Engine {
         T: Send + 'static,
         F: FnOnce(&mut Store) -> Result<T, String> + Send + 'static,
     {
-        let reader = Arc::clone(&self.reader);
+        Self::read_on(&self.reader, f).await
+    }
+
+    async fn read_on<T, F>(connection: &Arc<Mutex<Store>>, f: F) -> Result<T, CommandError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Store) -> Result<T, String> + Send + 'static,
+    {
+        let reader = Arc::clone(connection);
         tokio::task::spawn_blocking(move || {
             let mut store = reader.lock().map_err(|_| "读取连接不可用".to_owned())?;
             f(&mut store)
@@ -1274,4 +1288,46 @@ fn saved_ui_settings(store: &Store) -> BTreeMap<String, serde_json::Value> {
     rows.into_iter()
         .filter_map(|(key, raw)| Some((key, serde_json::from_str(&raw).ok()?)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn history_and_player_archive_do_not_wait_for_background_statistics() {
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = EngineConfig::new(dir.path());
+        config.log_dir = Some(dir.path().into());
+        let engine = Engine::start(config, Arc::new(crate::SystemClock)).unwrap();
+        let (started, ready) = oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let background = engine.read(move |_| {
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            Ok(())
+        });
+        let foreground = async {
+            ready.await.unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(2), async {
+                assert!(engine.match_history(1, 0).await.unwrap().is_empty());
+                assert!(
+                    engine
+                        .player_fights(PlayerId(42))
+                        .await
+                        .unwrap()
+                        .fights
+                        .is_empty()
+                );
+            })
+            .await;
+            release.send(()).unwrap();
+            result
+        };
+        let (background, foreground) = tokio::join!(background, foreground);
+        engine.shutdown().await;
+        background.unwrap();
+        foreground.expect("首屏查询被后台统计阻塞");
+    }
 }

@@ -155,30 +155,60 @@ pub fn configured_appearance(
     model: i64,
     options: Option<&[i64]>,
 ) -> Option<UnitAppearance> {
-    let selected = options.unwrap_or_default();
-    let resolve = |catalog: &Catalog| {
-        let group_count = catalog.appearances.get(&model)?.1;
-        if selected.is_empty() && group_count != 0 {
-            return None;
+    LoadoutCatalogs::for_report(version, std::iter::empty()).appearance(model, options)
+}
+
+/// 仅缩小展示用目录范围。定价、统计和其他版本相关逻辑仍使用原始版本。
+#[derive(Debug)]
+pub struct LoadoutCatalogs(Vec<&'static Catalog>);
+
+impl LoadoutCatalogs {
+    pub fn for_report<'a>(
+        version: Option<&str>,
+        units: impl Iterator<Item = (i64, &'a [i64])>,
+    ) -> Self {
+        if let Some(catalog) = exact(version) {
+            return Self(vec![catalog]);
         }
-        let mut groups = BTreeSet::new();
-        for id in selected {
-            let option = catalog.options.get(id)?;
-            if option.owner != model || !groups.insert(option.group) {
-                return None;
+        let mut candidates: Vec<_> = all().iter().rev().collect();
+        for (model, options) in units {
+            candidates.retain(|c| {
+                c.units.contains_key(&model)
+                    && options
+                        .iter()
+                        .all(|id| c.options.get(id).is_some_and(|o| o.owner == model))
+            });
+            if candidates.is_empty() {
+                // 未收录的新单位不应影响其他单位原有的逐条识别。
+                return Self(all().iter().rev().collect());
             }
         }
-        catalog.appearance(model, selected)
-    };
-    if let Some(catalog) = exact(version) {
-        return resolve(catalog);
+        Self(candidates)
     }
-    let mut appearances = all().iter().rev().filter_map(resolve);
-    let first = appearances.next()?;
-    // Older catalogs can lack a variant thumbnail even when the loadout is identical.
-    appearances
-        .all(|value| value.name == first.name && value.configuration == first.configuration)
-        .then_some(first)
+
+    pub fn appearance(&self, model: i64, options: Option<&[i64]>) -> Option<UnitAppearance> {
+        let selected = options.unwrap_or_default();
+        let resolve = |catalog: &Catalog| {
+            let group_count = catalog.appearances.get(&model)?.1;
+            if selected.is_empty() && group_count != 0 {
+                return None;
+            }
+            let mut groups = BTreeSet::new();
+            for id in selected {
+                let option = catalog.options.get(id)?;
+                if option.owner != model || !groups.insert(option.group) {
+                    return None;
+                }
+            }
+            catalog.appearance(model, selected)
+        };
+        let mut appearances = self.0.iter().filter_map(|c| resolve(c));
+        let first = appearances.next()?;
+        // 目录有时只修正名称、后缀或图标。选项说明一致时沿用较新的显示名称。
+        appearances
+            .all(|value| value.configuration == first.configuration)
+            .then_some(first)
+    }
 }
 
 /// Whether a tracked aircraft actually deployed with its nuclear armament.
@@ -218,6 +248,11 @@ pub fn nuclear_aircraft_loadout(
 }
 
 impl Catalog {
+    pub fn option_caption(&self, model: i64, id: i64) -> Option<&str> {
+        let option = self.options.get(&id)?;
+        (option.owner == model).then_some(option.caption.as_str())
+    }
+
     /// 只有选项列表覆盖所有改装组时才能算出实例的目录价格。
     pub fn price(&self, id: i64, options: &[i64]) -> Option<i64> {
         let mut cost = self.units.get(&id)?.base_cost?;
@@ -279,6 +314,21 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configuration_survives_name_changes_but_not_conflicting_choices() {
+        let kit = configured_appearance(None, 615, Some(&[3033, 3035])).unwrap();
+        assert_eq!(kit.configuration.len(), 2);
+        assert!(configured_appearance(None, 233, Some(&[548])).is_none());
+        assert!(configured_appearance(None, 233, None).is_none());
+        assert!(configured_appearance(None, 233, Some(&[3035])).is_none());
+        assert_eq!(
+            configured_appearance(Some("1.1.0.2"), 233, Some(&[548]))
+                .unwrap()
+                .name,
+            "96K6 Pantsir-S1"
+        );
+    }
 
     #[test]
     fn tracked_nuclear_aircraft_require_the_actual_weapon_slot() {

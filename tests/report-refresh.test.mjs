@@ -18,6 +18,7 @@ const renderer = createRenderer({
 });
 const flush = async () => { await nextTick(); await Promise.resolve(); await nextTick(); };
 function component(file, engine, extra = {}) {
+  if (file === 'HistoryPanel') engine = { archivedReplay: shallowRef(null), ...engine };
   const source = readFileSync(new URL(`../src/main/${file}.vue`, import.meta.url), 'utf8');
   const script = compileScript(parse(source).descriptor, { id: file }).content;
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -32,12 +33,12 @@ function component(file, engine, extra = {}) {
     modules[`./${composable}`] = replay;
   }
   vm.runInNewContext(compiled, { exports, require: id => id === 'vue' ? vue : id.endsWith('/engine') ? engine : id.endsWith('/format') ? format : (modules[id] ?? {}),
-    getComputedStyle: () => ({ getPropertyValue: () => '#ffffff' }), document: { documentElement: {} },
+    location: { hash: "" }, getComputedStyle: () => ({ getPropertyValue: () => '#ffffff' }), document: { documentElement: {} },
     setTimeout, clearTimeout, window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }) },
   });
   return { ...exports.default, render: () => null };
 }
-const snapshotData = () => ({ archive: { seq: 1, pending: 0 }, current: { matchId: 456, phase: 'inGame' }, ui: {} });
+const snapshotData = () => ({ archive: { seq: 1, pending: 0, reportSeq: 0, recentReports: [], contextSeq: 0 }, current: { matchId: 456, phase: 'inGame' }, ui: {} });
 
 test('the history toolbar opens the selected match file and ignores resolutions after switching matches', async () => {
   const selected = ref(1001);
@@ -307,12 +308,17 @@ test('same-match row refresh keeps the report mounted and its selection; a new m
   } }, { './report-chart': { useReportPalette: () => ({ palette: ref({}), customEnabled: ref(false) }) },
     '../shared/usePlayerValues': { usePlayerValues: () => ref({}) },
     '../shared/usePlayerRatings': { usePlayerRatings: () => ref({}) } });
-  const app = renderer.createApp({ render: () => h(report, { id: row.value.matchId, row: row.value }) });
+  const app = renderer.createApp({ render: () => h(report, { id: row.value?.matchId ?? 123, row: row.value }) });
   app.mount({});
   try {
     await flush();
     const state = app._instance.subTree.component.setupState;
     const initialView = state.view;
+    row.value = null;
+    await flush();
+    row.value = { matchId: 123, report: { state: 'ready' } };
+    await flush();
+    assert.equal(loads, 1, 'temporarily absent list metadata must not restart the same report');
     assert.equal(state.destructions.deathCount, 2);
     assert.equal(localReads, 0);
     assert.equal(state.replay, null);
@@ -557,4 +563,80 @@ test('history refresh keeps all requested pages when it overtakes an outstanding
     assert.equal(state.rows.length, 651);
     assert.equal(state.exhausted, true);
   } finally { app.unmount(); }
+});
+
+test('auto calibration shows progress, pending save, repeated results and failures at the action', async () => {
+  let done;
+  const panel = component('RadarBaselineSettings', {
+    useSnapshot: () => shallowRef(snapshotData()), errorText: String,
+    commands: { radarDistributions: () => new Promise((resolve, reject) => { done = { resolve, reject }; }) },
+  }, { '../shared/player-analysis': loadTs('../src/shared/player-analysis.ts'),
+    '../shared/settings': { useRadarBaselines: () => ref({}) } });
+  const app = renderer.createApp(panel);
+  app.mount({});
+  try {
+    const state = app._instance.setupState;
+    const data = { recon: { values: [1, 5, 9] } };
+    const first = state.autoCalibrate();
+    assert.match(state.message, /正在.*校准/);
+    done.resolve(data); await first;
+    assert.match(state.message, /1.*12.*保存基准/);
+    assert.equal(state.changed, true);
+    const again = state.autoCalibrate();
+    done.resolve(data); await again;
+    assert.match(state.message, /未变化.*保存基准/);
+    const failed = state.autoCalibrate();
+    done.reject('busy'); await failed;
+    assert.match(state.message, /busy/);
+    assert.equal(state.failed, true);
+    const empty = state.autoCalibrate();
+    done.resolve({}); await empty;
+    assert.match(state.message, /样本/);
+    assert.equal(state.failed, false);
+  } finally { app.unmount(); }
+});
+
+test('player batches read only newly visible or invalidated IDs, including missing stats', async () => {
+  const snapshot = shallowRef({ archive: { seq: 1, resetSeq: 0, playerRevisions: {} } });
+  const ids = ref([2,1,1]), career = ref(0), calls = [];
+  let hold;
+  const exports = {};
+  const source = readFileSync(new URL('../src/shared/usePlayerValues.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+    { exports, require: id => id === 'vue' ? vue : id === './engine' ? { useSnapshot: () => snapshot } : loadTs('../src/shared/player-archive.ts') });
+  const scope = vue.effectScope();
+  const values = scope.run(() => exports.usePlayerValues(() => ids.value, async batch => {
+    calls.push([...batch]);
+    const n = calls.length;
+    if (hold) await hold;
+    return Object.fromEntries(batch.filter(id => id !== 2).map(id => [id, n]));
+  }, () => career.value));
+  try {
+    await flush();
+    snapshot.value = { archive: { seq: 2, resetSeq: 0, playerRevisions: { 3: 2 } } };
+    await flush();
+    assert.deepEqual(calls, [[1,2]]);
+    ids.value = [1,2,3]; await flush();
+    snapshot.value = { archive: { seq: 3, resetSeq: 0, playerRevisions: { 1: 3, 3: 2 } } };
+    await flush();
+    assert.deepEqual(calls, [[1,2],[3],[1]]);
+    assert.deepEqual({ ...values.value }, { 1: 3, 3: 2 });
+    ids.value = [1,2]; await flush();
+    assert.deepEqual({ ...values.value }, { 1: 3 });
+    career.value++; await flush();
+    snapshot.value = { archive: { seq: 4, resetSeq: 4, playerRevisions: {} } };
+    await flush();
+    assert.deepEqual(calls.slice(3), [[1,2],[1,2]]);
+
+    let release;
+    hold = new Promise(resolve => { release = resolve; });
+    ids.value = [1, 3, 4, 5]; await flush();
+    hold = null;
+    ids.value = [1, 3, 4]; await flush();
+    snapshot.value = { archive: { seq: 5, resetSeq: 4, playerRevisions: { 3: 5 } } };
+    await flush();
+    release(); await flush();
+    assert.deepEqual(calls.slice(5), [[3,4,5],[3]]);
+    assert.deepEqual({ ...values.value }, { 1: 5, 3: 7, 4: 6 }, 'late batch only fills the still-current player');
+  } finally { scope.stop(); }
 });

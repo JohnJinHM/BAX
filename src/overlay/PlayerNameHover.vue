@@ -116,9 +116,11 @@ dl > div:first-child dd { color:var(--bax-accent); }
 .radar { margin-top:10px; padding-top:8px; border-top:1px solid var(--bax-border); }
 .radar :deep(header) { justify-content:space-between; }
 .radar :deep(svg) { height:175px; }
-.radar :deep(text) { font-size:calc(14px * var(--bax-font-scale)); }
-.radar :deep(tspan) { font-size:calc(13px * var(--bax-font-scale)); fill:var(--bax-soft); }
-.radar:nth-child(2) { --bax-data:var(--bax-unit-preference); }
+@container style(--bax-radar-layout: standard) {
+  .radar :deep(text) { font-size:calc(14px * var(--bax-font-scale)); }
+  .radar :deep(tspan) { font-size:calc(13px * var(--bax-font-scale)); fill:var(--bax-soft); }
+  .radar.preference { --bax-data:var(--bax-unit-preference); }
+}
 p { margin:8px 0 0; grid-column:1/-1; }
 .player-note { white-space:pre-line; overflow-wrap:anywhere; }
 .player-note { color:var(--bax-warn); }

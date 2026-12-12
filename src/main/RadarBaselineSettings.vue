@@ -18,6 +18,7 @@ const selectedKey = ref("recon");
 const selected = computed(() => defaults.find(a => a.key === selectedKey.value)!);
 const group = computed(() => selected.value.symbol ? groups[1] : groups[0]);
 const busy = ref(false);
+const calibrating = ref(false);
 const message = ref("");
 const failed = ref(false);
 const expanded = ref(false);
@@ -28,6 +29,7 @@ const sample = computed(() => distributions.value?.[selectedKey.value]);
 async function loadArchive() {
   if (loading.value) return;
   loading.value = true;
+  if (!calibrating.value) { message.value = ""; failed.value = false; }
   loadError.value = "";
   try {
     const next = await commands.radarDistributions();
@@ -39,9 +41,17 @@ async function loadArchive() {
 }
 async function autoCalibrate() {
   if (busy.value || loading.value) return;
-  message.value = "";
+  calibrating.value = true;
+  failed.value = false;
+  message.value = tr("正在读取本机战报并校准…");
   const next = await loadArchive();
-  if (!next) return;
+  calibrating.value = false;
+  if (!next) {
+    failed.value = true;
+    message.value = tr("读取本机分布失败：{0}", loadError.value);
+    return;
+  }
+  let modified = 0;
   const skipped: string[] = [];
   const updated = { ...edits.value };
   for (const axis of defaults) {
@@ -50,15 +60,20 @@ async function autoCalibrate() {
       skipped.push(axis.label);
       continue;
     }
+    if (columns.some(({ field }) => draft[field] !== drafts.value[axis.key][field])) modified++;
     for (const { field } of columns) updated[radarFieldKey(axis, field)] = draft[field];
   }
+  const count = defaults.length - skipped.length;
+  if (!count) {
+    message.value = tr("暂无足够的本机样本用于自动校准。");
+    return;
+  }
   edits.value = updated;
-  failed.value = false;
-  message.value = skipped.length === defaults.length
-    ? tr("暂无足够的本机样本用于自动校准。")
-    : skipped.length
-      ? tr("已填入校准草稿。样本不足或分位点重合，已跳过 {0}。", skipped.join(tr("、")))
-      : tr("已填入 P10、P50、P90 校准草稿。");
+  const summary = modified
+    ? tr("已校准 {0}/{1} 项，更新了 {2} 项。", count, defaults.length, modified)
+    : tr("已校准 {0}/{1} 项，数值未变化。", count, defaults.length);
+  message.value = summary + (changed.value ? tr("点击「保存基准」生效。") : tr("与已保存基准一致。"))
+    + (skipped.length ? tr("样本不足或分位点重合，已跳过：{0}。", skipped.join(tr("、"))) : "");
 }
 function toggleExpanded() {
   expanded.value = !expanded.value;
@@ -97,7 +112,9 @@ const drafts = computed(() => Object.fromEntries(defaults.map(axis => {
   return [axis.key, { ...axis, low, median, base }];
 })));
 const draft = computed(() => drafts.value[selectedKey.value]);
-const changed = computed(() => defaults.some(a => columns.some(({field}) => drafts.value[a.key][field] !== current.value[a.key][field])));
+const changedAxes = computed(() => defaults.filter(a => columns.some(({ field }) =>
+  drafts.value[a.key][field] !== current.value[a.key][field])));
+const changed = computed(() => changedAxes.value.length > 0);
 const invalidAxes = computed(() => defaults.filter(a => !validRadarAxis(drafts.value[a.key])));
 const canReset = computed(() => changed.value || defaults.some(a => columns.some(({field}) =>
   radarFieldKey(a,field) in saved.value)));
@@ -143,21 +160,21 @@ async function persist(reset: boolean) {
           <button v-for="g in groups" :key="g.title" type="button" :aria-pressed="group === g"
             @click="group !== g && (selectedKey = g.axes[0].key)">{{ g.title }}</button>
         </div>
-        <button type="button" class="refresh" :disabled="loading" @click="loadArchive">{{ loading ? tr("正在读取…") : tr("刷新本机分布") }}</button>
+        <button type="button" class="refresh" :disabled="busy || loading" @click="loadArchive">{{ loading ? tr("正在读取…") : tr("刷新本机分布") }}</button>
       </div>
       <div class="axes" role="group" :aria-label="tr('{0}指标', group.title)">
         <button v-for="axis in group.axes" :key="axis.key" type="button" :aria-pressed="selectedKey===axis.key"
-          @click="selectedKey=axis.key">{{ axis.label }}</button>
+          :class="{ modified: changedAxes.includes(axis) }" @click="selectedKey=axis.key">{{ axis.label }}</button>
       </div>
       <form @submit.prevent="persist(false)">
         <div class="workspace">
           <div class="plot">
-            <p v-if="loadError" class="error" role="status">{{ tr("读取本机分布失败：{0}", loadError) }}</p>
+            <p v-if="loadError && !failed" class="error" role="status">{{ tr("读取本机分布失败：{0}", loadError) }}</p>
             <RadarDistributionCurve v-if="sample?.values.length" :key="selectedKey" :axis="selected" :draft="draft"
-              :sample="sample" :disabled="busy" @adjust="(field, value) => edit(field,String(value))" />
+              :sample="sample" :disabled="busy || calibrating" @adjust="(field, value) => edit(field,String(value))" />
             <p v-else-if="!loadError" class="hint empty" role="status">{{ loading ? tr("正在统计本机排位战报…") : tr("本机暂无该指标的有效排位战报。") }}</p>
           </div>
-          <fieldset :disabled="busy">
+          <fieldset :disabled="busy || calibrating">
             <legend>{{ tr("{0}基准", selected.label) }} <small>{{ selected.unit }}</small></legend>
             <p v-if="selected.lowerIsBetter" class="hint">{{ tr("损失越少越靠外：低值在外圈，高值在中心。") }}</p>
             <label v-for="col in columns" :key="col.field">
@@ -175,10 +192,15 @@ async function persist(reset: boolean) {
         <p class="hint note">{{ tr("每名玩家按有效排位取场均。拖动三条线上的圆点可预览{0}。", selected.symbol ? tr("，保存后的高值门槛也用于单位偏好标签") : '') }}</p>
         <div class="actions">
           <button class="primary" type="submit" :disabled="busy || loading || !changed || !!invalidAxes.length">{{ tr("保存基准") }}</button>
-          <button type="button" :disabled="busy || loading" @click="autoCalibrate">{{ tr("自动校准") }}</button>
+          <button type="button" :disabled="busy || loading" @click="autoCalibrate" :aria-busy="calibrating">
+            {{ calibrating ? tr("校准中…") : tr("自动校准") }}
+          </button>
           <button type="button" :disabled="busy || loading || !canReset" @click="persist(true)">{{ tr("全部恢复默认") }}</button>
-          <span v-if="invalidAxes.length" role="status" class="error">{{ tr("请检查{0}。", invalidAxes.map(a=>a.label).join(tr("、"))) }}</span>
-          <span v-else role="status" :class="failed ? 'error' : 'hint'">{{ message || (changed ? tr("有未保存的更改") : '') }}</span>
+        </div>
+        <div class="feedback" role="status" aria-live="polite">
+          <p v-if="message" :class="failed ? 'error' : 'result'">{{ message }}</p>
+          <p v-if="invalidAxes.length" class="error">{{ tr("请检查{0}。", invalidAxes.map(a=>a.label).join(tr("、"))) }}</p>
+          <p v-else-if="changed && !message" class="hint">{{ tr("有未保存的更改") }}</p>
         </div>
       </form>
     </div>
@@ -216,6 +238,11 @@ input::-webkit-inner-spin-button { appearance:none; }
 .default-values b { font-weight:500; color:var(--bax-fg); }
 .reset-axis,.refresh { font-size:calc(12px * var(--bax-font-scale)); }
 .note { margin:14px 0 10px; }
+.axes .modified::after { content:""; display:inline-block; vertical-align:middle; margin-left:5px;
+  width:6px; height:6px; border-radius:50%; background:var(--bax-accent); }
+.feedback { min-height:2.5em; }
+.feedback p { margin:8px 0 0; line-height:1.6; }
+.feedback .result { padding:6px 10px; background:var(--bax-selected-bg); border-left:3px solid var(--bax-accent); }
 .actions { padding-top:10px; border-top:1px solid var(--bax-border); }
 @container(max-width:42em) {
   .workspace { grid-template-columns:minmax(0,1fr); gap:14px; }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { locale, specializationName, tr } from "../i18n/vue";
-import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, watch } from "vue";
+import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, shallowRef, watch } from "vue";
 
 import type { PlayerDetail } from "../shared/bindings/PlayerDetail";
 import type { PlayerSearchHit } from "../shared/bindings/PlayerSearchHit";
@@ -33,7 +33,7 @@ const emit = defineEmits<{ profileSaved: [] }>();
 
 const archiveReady = ref(false);
 const hasSyncedFights = ref(false);
-const fights = ref<PlayerFight[]>([]);
+const fights = shallowRef<PlayerFight[]>([]);
 const averages = computed(() => playerAverages(fights.value));
 const preferenceSections = computed(() => unitPreferenceSections(fights.value));
 const now = useNow(60_000);
@@ -285,7 +285,7 @@ async function refresh(id: number, manual = true) {
     </div>
     <div class="radars">
       <PlayerRadar :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :destruction-games="averages.destructionGames" :loss-games="averages.lossGames" :efficiency-games="averages.efficiencyGames" />
-      <PlayerRadar class="preference" :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
+      <PlayerRadar :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
       <p v-if="archiveReady && Math.min(averages.destructionGames, averages.lossGames, averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">{{ tr("部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。") }}</p>
     </div>
     </div>

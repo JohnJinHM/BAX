@@ -23,3 +23,31 @@ test('two charts share a pending read, cache by archive revision and retry faile
   const [a,b]=await Promise.all([cache('1'),cache('1')]); assert.equal(a,b); assert.equal(calls,1);
   await assert.rejects(cache('2')); assert.deepEqual(await cache('2'),{n:3});
 });
+
+test('read-only and compact radars keep their theme layers without nested interactions', async () => {
+  const { createServer } = await import('vite');
+  const { default: vue } = await import('@vitejs/plugin-vue');
+  const { h } = await import('vue');
+  const { renderToString } = await import('vue/server-renderer');
+  const server = await createServer({ configFile: false, plugins: [vue(), {
+    name: 'offline-snapshot',
+    transform(_, id) {
+      if (id.endsWith('/src/shared/engine.ts'))
+        return 'export const useSnapshot = () => ({value: null}), commands = {};';
+    },
+  }], appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] }, logLevel: 'error' });
+  try {
+    const { default: Radar } = await server.ssrLoadModule('/src/shared/PlayerRadar.vue');
+    const { combatAxes, preferenceAxes } = loadTs('../src/shared/player-analysis.ts');
+    for (const [axes, mode] of [[combatAxes, 'readOnly'], [preferenceAxes, 'readOnly'], [preferenceAxes, 'compact']]) {
+      const markup = await renderToString(h(Radar, { [mode]: true, axes, title: 'test', games: 3,
+        values: axes.map(a => a.median) }));
+      assert.match(markup, /class="ticks"/);
+      assert.match(markup, /class="heat"/);
+      assert.equal((markup.match(/<rect[^>]*class="dial"/g) ?? []).length, axes.length);
+      assert.equal(/class="radar [^"]*preference/.test(markup), axes === preferenceAxes);
+      assert.doesNotMatch(markup, /tabindex=/);
+    }
+  } finally { await server.close(); }
+});

@@ -14,7 +14,7 @@ defineProps<{ sections: ReturnType<typeof unitPreferenceSections>; compact?: boo
       s.scope, s.samples, s.opening ? tr("按出场率排序") : tr("按累计出兵价值排序"),
     ) }}</p>
     <ol v-if="s.top.length">
-      <li v-for="{unit,games,score,cost,variantKey,configuration,thumbnail} in s.top" :key="variantKey ?? unit.id">
+      <li v-for="{unit,games,score,cost,variantKey,configuration,airOptionIds,thumbnail} in s.top" :key="variantKey ?? unit.id">
         <UnitIcon :id="unit.id" :name="unitName(unit.name)" :kind="unit.class" :thumbnail="thumbnail" />
         <span class="model">
           {{ unitName(unit.name) }}
@@ -27,6 +27,7 @@ defineProps<{ sections: ReturnType<typeof unitPreferenceSections>; compact?: boo
         <div v-if="team && variantKey" class="config">
           <small v-if="variantKey && configuration == null" class="configuration">{{ tr("挂载未知") }}</small>
           <PreferenceLoadouts v-else-if="configuration?.length" :options="configuration"
+            :model="unit.id" :air-option-ids="airOptionIds"
             :ground="unit.class !== 'jet' && unit.class !== 'helicopter'" />
           <small v-else>{{ tr("标准配置") }}</small>
         </div>

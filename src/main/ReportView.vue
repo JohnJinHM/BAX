@@ -95,12 +95,14 @@ watch(
     () => snapshot.value?.archive.contextSeq ?? 0,
   ],
   ([id, state, , context], [oldId, oldState, oldSeq, oldContext]) => {
-    if (oldId !== id || oldState !== state) {
+    // 重返比赛记录时，左侧列表晚于选中 ID 到达；补齐列表元数据无需重新解码回放。
+    if (oldId !== id || (state === "cancelled") !== (oldState === "cancelled")) {
       view.value = null;
       expanded.value = null;
       selectedRange.value = null;
       void load();
-    } else if (reportChanged(snapshot.value?.archive, oldSeq ?? 0, id)) {
+    } else if (reportChanged(snapshot.value?.archive, oldSeq ?? 0, id)
+        || (state === "ready" && oldState !== state && !view.value && !loading.value)) {
       void load();
     } else if (context !== oldContext) {
       void load(false);

@@ -5,7 +5,7 @@ use crate::{UnitPreference, radar_distribution::PlayerTotals};
 use bax_core::{
     MatchId, PlayerId, Team,
     report::UnitClass,
-    unit_catalog::{self, UnitCountry},
+    unit_catalog::{self, LoadoutCatalogs, UnitCountry},
 };
 use bax_store::{ReportDeployments, Store};
 use loadouts::{LoadoutRanking, LoadoutTotals, NuclearEstimate};
@@ -162,7 +162,7 @@ fn summarize_team(
     roster: &[PlayerId],
     faction: Option<TeamFaction>,
     faction_confirmed: bool,
-    reports: &mut HashMap<MatchId, ReportDeployments>,
+    reports: &mut HashMap<MatchId, (ReportDeployments, LoadoutCatalogs)>,
 ) -> bax_store::Result<TeamOverview> {
     let mut combat_sums = [0.; 4];
     let mut combat_players = [0; 4];
@@ -209,14 +209,21 @@ fn summarize_team(
             let mut samples = 0;
             for (id_of_game, version, start) in recent {
                 let version = version.as_deref();
-                let report = match reports.entry(id_of_game) {
+                let (report, catalogs) = match reports.entry(id_of_game) {
                     Entry::Occupied(entry) => entry.into_mut(),
                     Entry::Vacant(entry) => {
-                        entry.insert(store.report_deployments(id_of_game, version)?)
+                        let report = store.report_deployments(id_of_game, version)?;
+                        let catalogs = LoadoutCatalogs::for_report(
+                            version,
+                            report.values().flatten().map(|unit| {
+                                (unit.model, unit.options.as_deref().unwrap_or_default())
+                            }),
+                        );
+                        entry.insert((report, catalogs))
                     }
                 };
                 if let Some(units) = report.get(&id)
-                    && let Some(used) = loadouts.add_game(faction, version, start, units)
+                    && let Some(used) = loadouts.add_game(faction, version, catalogs, start, units)
                 {
                     hits += u32::from(used);
                     samples += 1;
@@ -290,6 +297,78 @@ mod tests {
             },
             start,
         )
+    }
+
+    #[test]
+    fn unversioned_loadouts_use_other_players_catalog_evidence() -> bax_store::Result<()> {
+        let mut store = Store::open_in_memory()?;
+        archive(
+            &mut store,
+            1,
+            json!({
+                "1": {"UnitData": {"a":{"Id":233,"OptionIds":[548],"Cost":250}}},
+                "2": {"UnitData": {"b":{"Id":615,"OptionIds":[3033,3035],"Cost":140}}}
+            }),
+            false,
+        )?;
+        let teams = from_archive(
+            &store,
+            MatchId(2),
+            &[PlayerId(1), PlayerId(2)],
+            &[],
+            TeamFactionChoices {
+                alpha: Some(TeamFaction::Ru),
+                bravo: None,
+            },
+        )?;
+        let team = serde_json::to_value(&teams[0]).unwrap();
+        let rows = &team["deployed"]["top"];
+        assert_eq!(rows[0]["configuration"][0], "武器系统 · Pantsir-SV");
+        assert_eq!(rows[1]["configuration"][1], "装甲组件 · 接触1(K-1)反应装甲");
+        Ok(())
+    }
+
+    #[test]
+    fn air_choices_follow_caption_order_and_keep_same_price_variants_separate()
+    -> bax_store::Result<()> {
+        let mut store = Store::open_in_memory()?;
+        archive(
+            &mut store,
+            1,
+            json!({
+                "1": {"UnitData": {
+                    "a":{"Id":169,"OptionIds":[1118,1129,2000],"Cost":335,"SpawnTime":1010},
+                    "b":{"Id":169,"OptionIds":[1117,1129,1999],"Cost":335,"SpawnTime":1015}
+                }}
+            }),
+            false,
+        )?;
+        let teams = from_archive(
+            &store,
+            MatchId(2),
+            &[PlayerId(1)],
+            &[],
+            TeamFactionChoices {
+                alpha: Some(TeamFaction::Ru),
+                bravo: None,
+            },
+        )?;
+        let team = serde_json::to_value(&teams[0]).unwrap();
+        for board in ["deployed", "opening"] {
+            let rows = team[board]["top"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            for row in rows {
+                assert_eq!(row["cost"], 335);
+                assert_eq!(row["configuration"][1], "内侧挂架 · 2x R-37, 2x R-77");
+                let ids = if row["variantKey"] == "169:[1118, 1129, 2000]" {
+                    json!([2000, 1129, 1118])
+                } else {
+                    json!([1999, 1129, 1117])
+                };
+                assert_eq!(row["airOptionIds"], ids);
+            }
+        }
+        Ok(())
     }
 
     #[test]
