@@ -4,12 +4,21 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
 import { badgeGroups, badgeSymbol, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
   includesMaggot, includesStrength, pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
+import { saveSetting, useSetting } from "../shared/settings";
 import PlayerDisplayOverrides from "./PlayerDisplayOverrides.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
 import type { PlayerRating } from "../shared/usePlayerRatings";
 
 const snapshot = useSnapshot();
+const appearance = useSetting(snapshot, "ui.overlay");
+async function changeForecast(event: Event) {
+  saving.value = true;
+  failure.value = "";
+  try { await saveSetting(appearance.value, "ui.overlay", { airPredictionEnabled: (event.target as HTMLInputElement).checked }); }
+  catch (error) { failure.value = errorText(error); }
+  finally { saving.value = false; }
+}
 const appStatus = useAppStatus();
 async function toggleBanMonitor(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -124,6 +133,10 @@ const exampleCard = computed(() => {
           <p class="mode-hint" v-if="form.overlay === 'compact'">{{ tr("昵称旁保留评级和已开启的「挂、疑、标」，其余已开启的信息可悬停查看。") }}</p>
           <p class="mode-hint" v-else-if="form.overlay === 'custom'">{{ tr("可单独指定评级，以及每个标签出现的位置。") }}</p>
           <p class="mode-hint" v-else>{{ tr("昵称旁使用全局选择的评级和标签。") }}</p>
+          <div class="group forecast-setting">
+            <label class="group-toggle"><input id="overlay-air-prediction" type="checkbox" :checked="appearance.airPredictionEnabled" @change="changeForecast" />{{ tr("空军预测") }}</label>
+            <small>{{ tr("在玩家名单下显示敌方首波、后续挂载与整局核弹预估。对局中保留展开。") }}</small>
+          </div>
           <div class="preview" :aria-label="tr('悬浮窗昵称示例')">
             <small>{{ tr("昵称预览") }}</small>
             <div class="sample-row">
@@ -169,6 +182,7 @@ h4 { margin:0; }
 .segments span { display:block; padding:4px 10px; border-radius:var(--bax-radius-xs); color:var(--bax-muted); }
 .segments input:checked + span, .page-picker [aria-pressed="true"] { color:var(--bax-fg); background:var(--bax-selected-bg); box-shadow:inset 0 -2px 0 var(--bax-selected-edge); }
 .segments input:focus-visible + span { outline:2px solid var(--bax-accent); outline-offset:2px; }
+.forecast-setting { margin: 10px 0; }
 .groups { margin-top:10px; }
 .group { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:8px; border-top:1px solid var(--bax-border); padding:7px 0; }
 .group-toggle, .members label { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }

@@ -1,10 +1,11 @@
-// 空军计时：己方卡组里的战机卡与冷却，状态全部由外壳维护（ADR-0004）。
+// 空军计时：己方卡组里的战机卡 + 敌方分阶段历史预测，状态全部由外壳维护（ADR-0004）。
 // 对应 src-tauri/src/air.rs 的 AirStatus。
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { shallowRef, watch, type Ref, type ShallowRef } from "vue";
+import { shallowRef, type ShallowRef } from "vue";
 
+import type { RosterLineup } from "./roster-lineup";
 import type { AirDelays, AirReason } from "./air-timers";
 
 const AIR_EVENT = "bax://air";
@@ -32,31 +33,37 @@ export interface AirCard extends AirDelays {
   timers: AirTimerView[];
 }
 
+export interface AirCandidate {
+  unitId: number; name: string; image: string; role: number; cost: number | null;
+  percent: number; games: number; players: number; weapons: string[];
+}
+export interface EnemyAirStatus {
+  lineup: RosterLineup; revision: number;
+  matchKey: string; opening: AirCandidate[]; later: AirCandidate[]; openingHelicopters: AirCandidate[];
+  openingCount: [number, number] | null; openingHelicopterCount: [number, number] | null; nukes: [number, number] | null;
+  covered: number; opponents: number; playerGames: number; backgroundGames: number;
+}
+
 export interface AirStatus {
   gameVersion: string;
   deck: string | null;
   own: AirCard[];
   namesKnown: boolean;
+  enemy: EnemyAirStatus;
 }
 
-/** 标准构建和未启用己方冷却时均不读取卡组状态，也不订阅事件。 */
-export function useAir(enabled: Readonly<Ref<boolean>>): ShallowRef<AirStatus | null> {
-  const air = shallowRef<AirStatus | null>(null);
-  watch(enabled, (on, _, onCleanup) => {
-    if (!on) { air.value = null; return; }
-    let active = true;
-    const subscription = listen<AirStatus>(AIR_EVENT, event => {
-      if (active) air.value = event.payload;
+const air = shallowRef<AirStatus | null>(null);
+let subscribed = false;
+
+export function useAir(): ShallowRef<AirStatus | null> {
+  if (!subscribed) {
+    subscribed = true;
+    void listen<AirStatus>(AIR_EVENT, (event) => {
+      air.value = event.payload;
     });
-    void subscription.then(async () => {
-      if (!active) return;
-      const status = await invoke<AirStatus | null>("get_air_status");
-      if (active) air.value ??= status;
+    invoke<AirStatus | null>("get_air_status").then((status) => {
+      air.value ??= status;
     }).catch(() => {});
-    onCleanup(() => {
-      active = false;
-      void subscription.then(stop => stop()).catch(() => {});
-    });
-  }, { immediate: true });
+  }
   return air;
 }

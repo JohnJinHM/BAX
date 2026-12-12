@@ -412,8 +412,6 @@ async function exportDiag() {
         <input id="overlay-capture" type="checkbox" :checked="battle.enabled" @change="run(() => saveSetting(battle, 'ui.battle', { enabled: ($event.target as HTMLInputElement).checked }))" />
         {{ tr("仅读取前台游戏窗口，Windows 可能显示采集边框。关闭后仍显示玩家名单和对局计时。") }}
       </label>
-      <label for="overlay-friendly-air">{{ tr("己方战机冷却") }}</label>
-      <label class="check"><input id="overlay-friendly-air" type="checkbox" :disabled="!battle.enabled" :checked="appearance.friendlyAirTimers" @change="run(() => saveSetting(appearance, 'ui.overlay', { friendlyAirTimers: ($event.target as HTMLInputElement).checked }))" />{{ tr("识别己方战机离场，显示冷却和就绪提醒。") }}</label>
       </template>
     </div>
     <h3>{{ tr("尺寸与外观") }}</h3>
@@ -444,7 +442,7 @@ async function exportDiag() {
       <label>{{ tr("自动展开") }}</label>
       <label class="check"><input type="checkbox" :checked="appearance.autoExpand" @change="run(() => saveSetting(appearance, 'ui.overlay', { autoExpand: ($event.target as HTMLInputElement).checked }))" />{{ tr("随比赛阶段展开与收起") }}</label>
       <label for="collapse-before">{{ tr("准备剩余秒数") }}</label>
-      <div class="row"><input id="collapse-before" type="number" min="0" max="180" :disabled="!appearance.autoExpand" :value="appearance.collapseBeforeBattleSecs" @change="run(() => saveSetting(appearance, 'ui.overlay', { collapseBeforeBattleSecs: Math.max(0, Math.min(180, Number(($event.target as HTMLInputElement).value))) }))" /><span class="hint">{{ tr("默认 60 秒时收起") }}</span></div>
+      <div class="row"><input id="collapse-before" type="number" min="0" max="180" :disabled="!appearance.autoExpand || appearance.airPredictionEnabled" :value="appearance.collapseBeforeBattleSecs" @change="run(() => saveSetting(appearance, 'ui.overlay', { collapseBeforeBattleSecs: Math.max(0, Math.min(180, Number(($event.target as HTMLInputElement).value))) }))" /><span class="hint">{{ appearance.airPredictionEnabled ? tr("空军预测期间保留展开") : tr("默认 60 秒时收起") }}</span></div>
       <label for="overlay-postmatch">{{ tr("赛后展示") }}</label>
       <label class="check"><input id="overlay-postmatch" type="checkbox" :checked="appearance.showPostMatch" @change="run(() => saveSetting(appearance, 'ui.overlay', { showPostMatch: ($event.target as HTMLInputElement).checked }))" />{{ tr("在悬浮窗显示赛后加分，启用自动展开时也展开名单。") }}</label>
       <label>{{ tr("动效") }}</label>

@@ -299,8 +299,13 @@ impl Store {
         })? {
             return Ok(None);
         }
+        Store::open_read_only(path)?.setting(key)
+    }
+
+    /// Independent reader for historical reports. Never creates, migrates or writes the archive.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Store::from_connection(conn).setting(key)
+        Ok(Self::from_connection(conn))
     }
 
     /// 打开长期库，必要时建库或迁移结构。迁移已有数据之前会在旁边留一份备份。

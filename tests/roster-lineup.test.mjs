@@ -60,7 +60,9 @@ test("late identities are remembered once, only inside their originating match, 
   } finally {scope.stop();}
 });
 
-test("another apply before the local account arrives preserves earlier moves; explicit reset cancels them", async () => {
+test("another apply before the local account arrives preserves earlier moves; explicit reset cancels them", async (t) => {
+  t.mock.method(loadTs("../src/shared/air.ts"), "useAir", () => ref(null));
+  t.mock.method(loadTs("../src/shared/engine.ts"), "useSnapshot", () => ref(null));
   for (const reset of [false,true]) {
     const scope = effectScope(), owner = ref(null), stored = new Set();
     const adapter = scope.run(() => useRosterLineupAdapter(ref("55:10"), ref(early), owner, assert.fail, async (_owner, changes) => {

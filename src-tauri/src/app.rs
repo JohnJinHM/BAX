@@ -164,6 +164,7 @@ pub fn run() {
             commands::reveal_file_location,
             commands::fetch_report,
             commands::get_air_status,
+            crate::air::lineup::set_air_lineup,
             commands::get_overlay_cover,
         ])
         .setup(move |app| {
@@ -236,8 +237,8 @@ pub fn run() {
             // Capture pause: no WGC session or scoreboard poller in ordinary builds.
             if crate::battle::WINDOW_CAPTURE_AVAILABLE {
                 crate::battle::start(handle.clone());
-                crate::air::start(handle.clone());
             }
+            crate::air::start(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!());

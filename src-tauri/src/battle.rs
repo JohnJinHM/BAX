@@ -40,7 +40,7 @@ fn capture_backoff(elapsed: Duration) -> Duration {
     }
 }
 
-/// 截一次游戏画面，读计分 HUD。启用己方战机冷却且比赛进行中时截整个客户区，交给空军计时识别战机；
+/// 截一次游戏画面，读计分 HUD。启用空军预测且比赛进行中时截整个客户区，交给空军计时识别战机；
 /// 其余时候只截顶部一条。
 #[cfg(windows)]
 fn read_once(
@@ -200,13 +200,13 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
                 let live = matches!(mode, Capture::Live(_));
-                let track_friendly_air = live && crate::overlay::friendly_air_timers(&snapshot.ui);
+                let predict_air = live && crate::overlay::air_prediction_enabled(&snapshot.ui);
                 let reading = if Instant::now() >= next_capture {
                     read_once(
                         &app,
                         #[cfg(windows)]
                         &mut capture,
-                        track_friendly_air && shown.is_some(),
+                        predict_air && shown.is_some(),
                         &mut next_capture,
                     )
                 } else {
@@ -265,7 +265,7 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
                 doubted = None;
-                if track_friendly_air && let Some((previous, _)) = &shown {
+                if predict_air && let Some((previous, _)) = &shown {
                     crate::air::observe(&app, previous, &reading);
                 }
                 crate::overlay::sync_top_hud_cover(&app, true);

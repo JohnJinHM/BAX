@@ -1,0 +1,1078 @@
+{
+  "opening": [
+    {
+      "unitId": 319,
+      "name": "Su-30SM",
+      "image": "RU_SU30SM-Label",
+      "role": 2,
+      "percent": 70,
+      "games": 4,
+      "players": 1,
+      "weapons": [
+        "2× R-37",
+        "2× R-77-1",
+        "1× GSh-30-1"
+      ],
+      "cost": 265
+    },
+    {
+      "unitId": 297,
+      "name": "F-22 Raptor",
+      "image": "US_F22-Label",
+      "role": 16,
+      "percent": 25,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "2× AIM-260",
+        "2× AIM-9",
+        "4× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 370
+    },
+    {
+      "unitId": 291,
+      "name": "F/A-18C Hornet",
+      "image": "US_FA18C-Label",
+      "role": 4,
+      "percent": 25,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "4× AIM-174",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 295
+    },
+    {
+      "unitId": 169,
+      "name": "Su-35S",
+      "image": "RU_SU35S-Label",
+      "role": 2,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× R-37",
+        "2× R-77-1",
+        "1× GSh-30-1"
+      ],
+      "cost": 335
+    },
+    {
+      "unitId": 316,
+      "name": "An-26",
+      "image": "DLC3_AN26-Label",
+      "role": 0,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [],
+      "cost": 70
+    },
+    {
+      "unitId": 284,
+      "name": "F-16V Viper",
+      "image": "US_F16_BLOCK70-Label",
+      "role": 16,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "1× AIM-9",
+        "5× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 260
+    },
+    {
+      "unitId": 288,
+      "name": "AV-8B Harrier II Plus",
+      "image": "US_AV8B_PLUS-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-122 Sidearm",
+        "4× AMRAAM",
+        "1× GAU-12 Equalizer"
+      ],
+      "cost": 190
+    },
+    {
+      "unitId": 291,
+      "name": "F/A-18C Hornet",
+      "image": "US_FA18C-Label",
+      "role": 4,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AIM-174",
+        "2× AIM-7M",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 295
+    },
+    {
+      "unitId": 284,
+      "name": "F-16V Viper",
+      "image": "US_F16_BLOCK70-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "8× GBU-53 Stormbreaker",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 250
+    },
+    {
+      "unitId": 285,
+      "name": "F-16C Fighting Falcon",
+      "image": "US_F16_BLOCK52-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-65H",
+        "6× Mk82 Snakeye",
+        "1× AIM-9",
+        "3× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 265
+    },
+    {
+      "unitId": 288,
+      "name": "AV-8B Harrier II Plus",
+      "image": "US_AV8B_PLUS-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-122 Sidearm",
+        "2× AGM-65H",
+        "2× AMRAAM",
+        "1× GAU-12 Equalizer"
+      ],
+      "cost": 225
+    }
+  ],
+  "later": [
+    {
+      "unitId": 377,
+      "name": "EA-6B Prowler",
+      "image": "US_EA6B-Label",
+      "role": 1,
+      "percent": 60,
+      "games": 7,
+      "players": 2,
+      "weapons": [
+        "4× AGM-88 HARM"
+      ],
+      "cost": 260
+    },
+    {
+      "unitId": 311,
+      "name": "MiG-29K",
+      "image": "RU_MIG29-Label",
+      "role": 1,
+      "percent": 50,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "4× Kh-31P",
+        "2× R-73",
+        "1× GSh-30-1"
+      ],
+      "cost": 315
+    },
+    {
+      "unitId": 377,
+      "name": "EA-6B Prowler",
+      "image": "US_EA6B-Label",
+      "role": 1,
+      "percent": 40,
+      "games": 4,
+      "players": 2,
+      "weapons": [
+        "2× AGM-88 HARM"
+      ],
+      "cost": 195
+    },
+    {
+      "unitId": 286,
+      "name": "F-16CJ",
+      "image": "US_F16CJ-Label",
+      "role": 1,
+      "percent": 35,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "4× AGM-88 HARM",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 310
+    },
+    {
+      "unitId": 288,
+      "name": "AV-8B Harrier II Plus",
+      "image": "US_AV8B_PLUS-Label",
+      "role": 1,
+      "percent": 20,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "2× AGM-122 Sidearm",
+        "2× AGM-65H",
+        "2× AMRAAM",
+        "1× GAU-12 Equalizer"
+      ],
+      "cost": 225
+    },
+    {
+      "unitId": 286,
+      "name": "F-16CJ",
+      "image": "US_F16CJ-Label",
+      "role": 1,
+      "percent": 20,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "2× AGM-88 HARM",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 250
+    },
+    {
+      "unitId": 294,
+      "name": "F-35A",
+      "image": "US_F35-Label",
+      "role": 1,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "1× AGM-88 HARM",
+        "1× GBU-56 2000lb",
+        "2× AMRAAM",
+        "1× GAU-22"
+      ],
+      "cost": 360
+    },
+    {
+      "unitId": 168,
+      "name": "Su-34",
+      "image": "RU_SU34-Label",
+      "role": 1,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× Kh-31P",
+        "6× ODAB-500",
+        "1× GSh-30-1"
+      ],
+      "cost": 365
+    },
+    {
+      "unitId": 286,
+      "name": "F-16CJ",
+      "image": "US_F16CJ-Label",
+      "role": 1,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× AGM-88 HARM",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 320
+    },
+    {
+      "unitId": 309,
+      "name": "MiG-35",
+      "image": "RU_MIG29-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× Kh-58UShK",
+        "2× R-73",
+        "1× GSh-30-1"
+      ],
+      "cost": 350
+    },
+    {
+      "unitId": 308,
+      "name": "Su-24MP",
+      "image": "RU_SU24-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "3× Kh-31P",
+        "1× GSh-6-23M"
+      ],
+      "cost": 255
+    },
+    {
+      "unitId": 288,
+      "name": "AV-8B Harrier II Plus",
+      "image": "US_AV8B_PLUS-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-122 Sidearm",
+        "4× AMRAAM",
+        "1× GAU-12 Equalizer"
+      ],
+      "cost": 190
+    },
+    {
+      "unitId": 289,
+      "name": "F-15EX Eagle II",
+      "image": "US_F15E-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-88 HARM",
+        "2× AIM-9",
+        "6× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 375
+    },
+    {
+      "unitId": 377,
+      "name": "EA-6B Prowler",
+      "image": "US_EA6B-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "3× AGM-88 HARM"
+      ],
+      "cost": 235
+    },
+    {
+      "unitId": 294,
+      "name": "F-35A",
+      "image": "US_F35-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-88 HARM",
+        "2× AMRAAM",
+        "1× GAU-22"
+      ],
+      "cost": 330
+    },
+    {
+      "unitId": 44,
+      "name": "Su-57",
+      "image": "RU_SU57-Label",
+      "role": 1,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× Kh-58UShK",
+        "2× Kh-38M",
+        "2× R-73",
+        "1× GSh-30-1"
+      ],
+      "cost": 355
+    },
+    {
+      "unitId": 318,
+      "name": "MiG-31K",
+      "image": "DLC3_MIG31_K-Label",
+      "role": 8,
+      "percent": 50,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "1× Kh-47M2 Kinzhal",
+        "1× GSh-6-23M"
+      ],
+      "cost": 400
+    },
+    {
+      "unitId": 280,
+      "name": "Tu-22M3",
+      "image": "RU_TU22M3-Label",
+      "role": 8,
+      "percent": 50,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "3× Kh-32",
+        "1× GSh-23L"
+      ],
+      "cost": 400
+    },
+    {
+      "unitId": 298,
+      "name": "F-117 Nighthawk",
+      "image": "US_F117-Label",
+      "role": 8,
+      "percent": 40,
+      "games": 4,
+      "players": 2,
+      "weapons": [
+        "2× JASSM"
+      ],
+      "cost": 270
+    },
+    {
+      "unitId": 293,
+      "name": "B-1B Lancer",
+      "image": "US_B1B-Label",
+      "role": 8,
+      "percent": 40,
+      "games": 5,
+      "players": 2,
+      "weapons": [
+        "8× AGM-86D"
+      ],
+      "cost": 700
+    },
+    {
+      "unitId": 295,
+      "name": "F-35B",
+      "image": "US_F35-Label",
+      "role": 8,
+      "percent": 40,
+      "games": 4,
+      "players": 2,
+      "weapons": [
+        "2× JSOW 1000lb",
+        "2× AMRAAM"
+      ],
+      "cost": 340
+    },
+    {
+      "unitId": 287,
+      "name": "F-15E Strike Eagle",
+      "image": "US_F15E-Label",
+      "role": 8,
+      "percent": 25,
+      "games": 3,
+      "players": 1,
+      "weapons": [
+        "8× Mk82 Snakeye",
+        "1× Mk84 2000lb",
+        "1× AIM-9",
+        "1× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 300
+    },
+    {
+      "unitId": 160,
+      "name": "AV-8B Night attack",
+      "image": "US_AV8B_NA-Label",
+      "role": 8,
+      "percent": 20,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "4× Mk77 750lb"
+      ],
+      "cost": 140
+    },
+    {
+      "unitId": 331,
+      "name": "Tu-95",
+      "image": "DLC3_TU95-Label",
+      "role": 8,
+      "percent": 20,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "1× FAB-9000 9000kg",
+        "1× GSh-23L"
+      ],
+      "cost": 250
+    },
+    {
+      "unitId": 169,
+      "name": "Su-35S",
+      "image": "RU_SU35S-Label",
+      "role": 2,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× R-37",
+        "2× R-77-1",
+        "1× GSh-30-1"
+      ],
+      "cost": 335
+    },
+    {
+      "unitId": 292,
+      "name": "F/A-18D Hornet ",
+      "image": "US_FA18D-Label",
+      "role": 8,
+      "percent": 15,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "8× Mk82 Snakeye",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 265
+    },
+    {
+      "unitId": 291,
+      "name": "F/A-18C Hornet",
+      "image": "US_FA18C-Label",
+      "role": 4,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× AIM-174",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 295
+    },
+    {
+      "unitId": 285,
+      "name": "F-16C Fighting Falcon",
+      "image": "US_F16_BLOCK52-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "6× AGM-65H",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 295
+    },
+    {
+      "unitId": 282,
+      "name": "A-10C Thunderbolt II",
+      "image": "US_A10-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "42× 70mm Hydra",
+        "2× AGM-65H",
+        "1× GAU-8 Avenger"
+      ],
+      "cost": 205
+    },
+    {
+      "unitId": 282,
+      "name": "A-10C Thunderbolt II",
+      "image": "US_A10-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "42× 70mm Hydra",
+        "4× AGM-65H",
+        "1× GAU-8 Avenger"
+      ],
+      "cost": 230
+    },
+    {
+      "unitId": 300,
+      "name": "B-52H Stratofortress",
+      "image": "US_B52-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "8× AGM-86D",
+        "18× Mk84 2000lb"
+      ],
+      "cost": 500
+    },
+    {
+      "unitId": 300,
+      "name": "B-52H Stratofortress",
+      "image": "US_B52-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "12× AGM-86D"
+      ],
+      "cost": 700
+    },
+    {
+      "unitId": 291,
+      "name": "F/A-18C Hornet",
+      "image": "US_FA18C-Label",
+      "role": 4,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AIM-174",
+        "2× AIM-7M",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 295
+    },
+    {
+      "unitId": 512,
+      "name": "L-39 Albatros",
+      "image": "DLC2_L39_ALBATROS-label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "38× 70mm Hydra",
+        "2× AIM-9",
+        "1× GSh-23L"
+      ],
+      "cost": 130
+    },
+    {
+      "unitId": 512,
+      "name": "L-39 Albatros",
+      "image": "DLC2_L39_ALBATROS-label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "38× 70mm Hydra",
+        "2× Mk82 Snakeye",
+        "1× GSh-23L"
+      ],
+      "cost": 120
+    },
+    {
+      "unitId": 160,
+      "name": "AV-8B Night attack",
+      "image": "US_AV8B_NA-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "24× 127mm Zuni",
+        "28× 70mm Hydra",
+        "2× AIM-9",
+        "1× GAU-12 Equalizer"
+      ],
+      "cost": 190
+    },
+    {
+      "unitId": 160,
+      "name": "AV-8B Night attack",
+      "image": "US_AV8B_NA-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "24× 127mm Zuni",
+        "2× AGM-65H",
+        "2× AIM-9",
+        "1× GAU-12 Equalizer"
+      ],
+      "cost": 220
+    },
+    {
+      "unitId": 282,
+      "name": "A-10C Thunderbolt II",
+      "image": "US_A10-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "42× 70mm Hydra",
+        "2× AGM-65H",
+        "2× AIM-9",
+        "1× GAU-8 Avenger"
+      ],
+      "cost": 225
+    },
+    {
+      "unitId": 285,
+      "name": "F-16C Fighting Falcon",
+      "image": "US_F16_BLOCK52-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-65H",
+        "6× Mk82 Snakeye",
+        "1× AIM-9",
+        "3× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 265
+    },
+    {
+      "unitId": 292,
+      "name": "F/A-18D Hornet ",
+      "image": "US_FA18D-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-65H",
+        "4× Mk82 Snakeye",
+        "2× AIM-7M",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 290
+    },
+    {
+      "unitId": 292,
+      "name": "F/A-18D Hornet ",
+      "image": "US_FA18D-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× AGM-84",
+        "4× CBU-78 500lb",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 350
+    },
+    {
+      "unitId": 292,
+      "name": "F/A-18D Hornet ",
+      "image": "US_FA18D-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× GBU-54 500lb",
+        "2× GBU-55 1000lb",
+        "2× AIM-7M",
+        "2× AIM-9",
+        "1× M61 20mm"
+      ],
+      "cost": 350
+    },
+    {
+      "unitId": 299,
+      "name": "B-2 Spirit",
+      "image": "US_B2-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "16× JASSM"
+      ],
+      "cost": 900
+    },
+    {
+      "unitId": 317,
+      "name": "Tu-160",
+      "image": "RU_TU160-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "12× Kh-101"
+      ],
+      "cost": 700
+    },
+    {
+      "unitId": 306,
+      "name": "Su-24M2",
+      "image": "RU_SU24M2-Label",
+      "role": 8,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "6× FAB-250 250kg",
+        "26× OFAB-100 100kg",
+        "1× GSh-6-23M"
+      ],
+      "cost": 275
+    },
+    {
+      "unitId": 297,
+      "name": "F-22 Raptor",
+      "image": "US_F22-Label",
+      "role": 16,
+      "percent": 30,
+      "games": 3,
+      "players": 2,
+      "weapons": [
+        "2× AIM-260",
+        "2× AIM-9",
+        "4× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 370
+    },
+    {
+      "unitId": 297,
+      "name": "F-22 Raptor",
+      "image": "US_F22-Label",
+      "role": 16,
+      "percent": 20,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× AIM-260",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 395
+    },
+    {
+      "unitId": 316,
+      "name": "An-26",
+      "image": "DLC3_AN26-Label",
+      "role": 0,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [],
+      "cost": 70
+    },
+    {
+      "unitId": 536,
+      "name": "C-27J Spartan",
+      "image": "DLC2_C27J_SPARTAN-label",
+      "role": 0,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [],
+      "cost": 80
+    },
+    {
+      "unitId": 284,
+      "name": "F-16V Viper",
+      "image": "US_F16_BLOCK70-Label",
+      "role": 16,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "1× AIM-9",
+        "5× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 260
+    },
+    {
+      "unitId": 283,
+      "name": "F-15C Eagle",
+      "image": "US_F15C-Label",
+      "role": 16,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× AIM-7M",
+        "2× AIM-9",
+        "2× AMRAAM",
+        "1× M61 20mm"
+      ],
+      "cost": 240
+    }
+  ],
+  "openingCount": [
+    2,
+    5
+  ],
+  "nukes": [
+    0,
+    0
+  ],
+  "covered": 5,
+  "opponents": 5,
+  "playerGames": 34,
+  "backgroundGames": 95,
+  "openingHelicopters": [
+    {
+      "unitId": 80,
+      "name": "MV-22B Osprey",
+      "image": "US_MV22-Label",
+      "role": 32,
+      "percent": 55,
+      "games": 6,
+      "players": 1,
+      "weapons": [
+        "1× GAU-21"
+      ],
+      "cost": 100
+    },
+    {
+      "unitId": 105,
+      "name": "Ka-50 Akula",
+      "image": "DLC3_KA50-Label",
+      "role": 16,
+      "percent": 25,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "2× R-73",
+        "1× 2А42-30mm"
+      ],
+      "cost": 115
+    },
+    {
+      "unitId": 79,
+      "name": "MH-6 Little Bird",
+      "image": "US_MH6-Label",
+      "role": 64,
+      "percent": 15,
+      "games": 1,
+      "players": 1,
+      "weapons": [],
+      "cost": 35
+    },
+    {
+      "unitId": 274,
+      "name": "MH-47G SOAR",
+      "image": "US_MH47_SOAR-Label",
+      "role": 64,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× M240"
+      ],
+      "cost": 145
+    },
+    {
+      "unitId": 81,
+      "name": "UH-60M Blackhawk",
+      "image": "US_UH60M-Label",
+      "role": 64,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× GAU-17"
+      ],
+      "cost": 85
+    },
+    {
+      "unitId": 81,
+      "name": "UH-60M Blackhawk",
+      "image": "US_UH60M-Label",
+      "role": 64,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× M240"
+      ],
+      "cost": 80
+    },
+    {
+      "unitId": 106,
+      "name": "AH-6 Killer Egg",
+      "image": "US_AH6-Label",
+      "role": 0,
+      "percent": 25,
+      "games": 2,
+      "players": 1,
+      "weapons": [
+        "2× GAU-17",
+        "2× GAU-19B"
+      ],
+      "cost": 35
+    },
+    {
+      "unitId": 267,
+      "name": "OH-58D Kiowa Warrior",
+      "image": "US_OH58_KIOWA-Label",
+      "role": 0,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× FIM-92K Stinger",
+        "1× GAU-21"
+      ],
+      "cost": 110
+    },
+    {
+      "unitId": 267,
+      "name": "OH-58D Kiowa Warrior",
+      "image": "US_OH58_KIOWA-Label",
+      "role": 0,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "2× GAU-21"
+      ],
+      "cost": 80
+    },
+    {
+      "unitId": 267,
+      "name": "OH-58D Kiowa Warrior",
+      "image": "US_OH58_KIOWA-Label",
+      "role": 0,
+      "percent": 10,
+      "games": 1,
+      "players": 1,
+      "weapons": [
+        "4× FIM-92K Stinger"
+      ],
+      "cost": 115
+    }
+  ],
+  "openingHelicopterCount": [
+    1,
+    5
+  ]
+}

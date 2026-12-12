@@ -178,7 +178,7 @@ pub struct Entry {
 }
 
 #[cfg(test)]
-/// 测试用目录：枚举各挂载的冷却范围，按国家、名称排序。
+/// 全部战机，按国家、名称排序。对手的挂载在对局中看不到，界面用默认值并给出范围。
 pub fn entries() -> Vec<Entry> {
     let mut out: Vec<Entry> = catalog()
         .planes

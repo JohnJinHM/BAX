@@ -78,7 +78,7 @@ impl Default for AlertSettings {
 struct Appearance {
     snap_edges: bool,
     cover_top_hud: bool,
-    friendly_air_timers: bool,
+    air_prediction_enabled: bool,
 }
 
 impl Default for Appearance {
@@ -86,7 +86,7 @@ impl Default for Appearance {
         Appearance {
             snap_edges: true,
             cover_top_hud: true,
-            friendly_air_timers: false,
+            air_prediction_enabled: false,
         }
     }
 }
@@ -582,7 +582,7 @@ pub fn on_air_ready(app: &AppHandle) {
     {
         let snapshot = app.state::<AppState>().engine.snapshot();
         if crate::battle::enabled(&snapshot.ui)
-            && friendly_air_timers(&snapshot.ui)
+            && air_prediction_enabled(&snapshot.ui)
             && read::<AlertSettings>(&snapshot.ui, ALERTS_KEY).sound
         {
             std::thread::spawn(|| {
@@ -606,8 +606,8 @@ fn cover_enabled(app: &AppHandle) -> bool {
     read::<Appearance>(&snapshot.ui, APPEARANCE_KEY).cover_top_hud
 }
 
-pub fn friendly_air_timers(ui: &BTreeMap<String, serde_json::Value>) -> bool {
-    read::<Appearance>(ui, APPEARANCE_KEY).friendly_air_timers
+pub fn air_prediction_enabled(ui: &BTreeMap<String, serde_json::Value>) -> bool {
+    read::<Appearance>(ui, APPEARANCE_KEY).air_prediction_enabled
 }
 
 pub fn get_cover(app: &AppHandle) -> HudCover {
@@ -856,28 +856,23 @@ mod appearance_tests {
     }
 
     #[test]
-    fn friendly_air_timers_require_separate_opt_in() {
+    fn air_prediction_requires_explicit_opt_in() {
         let mut ui = BTreeMap::new();
-        assert!(!friendly_air_timers(&ui));
+        assert!(!air_prediction_enabled(&ui));
         ui.insert(
             APPEARANCE_KEY.into(),
             serde_json::json!({ "airMinimized": false }),
         );
-        assert!(!friendly_air_timers(&ui));
+        assert!(!air_prediction_enabled(&ui));
         ui.insert(
             APPEARANCE_KEY.into(),
             serde_json::json!({ "airPredictionEnabled": true }),
         );
-        assert!(!friendly_air_timers(&ui));
-        ui.insert(
-            APPEARANCE_KEY.into(),
-            serde_json::json!({ "friendlyAirTimers": true }),
-        );
-        assert!(friendly_air_timers(&ui));
+        assert!(air_prediction_enabled(&ui));
         ui.insert(
             crate::battle::SETTINGS_KEY.into(),
             serde_json::json!({ "enabled": false }),
         );
-        assert!(friendly_air_timers(&ui));
+        assert!(air_prediction_enabled(&ui));
     }
 }
