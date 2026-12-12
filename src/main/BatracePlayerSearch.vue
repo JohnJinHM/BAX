@@ -109,6 +109,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .result.teammate { background: color-mix(in srgb, var(--bax-good) 7%, transparent); }
 .result:hover { background: var(--bax-surface-2); }
 .result.selected { background: var(--bax-selected-bg); }
+@container style(--bax-panel-finish: glass) {
+  .result.selected { box-shadow: inset 0 0 0 2px var(--bax-selected-edge); }
+}
 .result { cursor: pointer; }
 .nickname { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
 </style>

@@ -606,7 +606,7 @@ async function exportDiag() {
 }
 
 .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 8px; }
-.skin-option { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--bax-border); border-radius: var(--bax-radius); background: var(--bax-app-bg); color: var(--bax-fg); font-family: var(--bax-font); cursor: pointer; }
+.skin-option { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--bax-border); border-radius: var(--bax-radius); background: var(--bax-option-bg); color: var(--bax-fg); font-family: var(--bax-font); cursor: pointer; }
 .skin-option:hover { border-color: color-mix(in srgb, var(--bax-accent) 50%, var(--bax-border)); }
 .skin-option:has(input:checked) { border-color: var(--bax-accent); box-shadow: inset 0 0 0 1px var(--bax-accent); }
 .skin-option:has(input:focus-visible) { outline: 2px solid var(--bax-accent); outline-offset: 2px; }
@@ -629,6 +629,14 @@ async function exportDiag() {
 .sp-foe { background: var(--bax-foe); }
 .sp-line { flex: 1; height: 4px; background: var(--bax-faint); }
 .sp-button { align-self: flex-end; padding: 1px 8px; border-radius: var(--bax-radius-xs); background: var(--bax-accent); color: var(--bax-on-accent); font-size: 10px; font-weight: 600; /* 固定尺寸框，字号不缩放 */ }
+@container style(--bax-panel-finish: glass) {
+  .skin-preview { background: var(--bax-mast-art) center / cover; }
+  .sp-button {
+    background: linear-gradient(to top, color-mix(in srgb, var(--bax-interact) 40%, transparent), transparent), var(--bax-surface);
+    border-bottom: 1px solid var(--bax-interact);
+    color: var(--bax-fg);
+  }
+}
 .swatch { width: 40px; height: 26px; padding: 0; border: 1px solid var(--bax-border); border-radius: var(--bax-radius-xs); background: var(--bax-surface-2); cursor: pointer; }
 .swatch::-webkit-color-swatch-wrapper { padding: 3px; }
 .swatch::-webkit-color-swatch { border: 0; border-radius: min(2px, var(--bax-radius-xs)); }

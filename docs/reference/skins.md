@@ -29,6 +29,10 @@
 | 变量 | 用途 | 默认 |
 |---|---|---|
 | `--bax-app-bg` | 主窗口背景，可以是渐变 | 底色 |
+| `--bax-option-bg` | 设置中皮肤选项的底色，方便实景主题把图限制在缩略图内 | 主窗口背景 |
+| `--bax-panel-finish` | `glass` 启用半透明磨砂、竖线刊头、玩家选择框和主操作渐亮底边 | solid |
+| `--bax-title-font`、`--bax-interact` | 磨砂模式下的标题字体和主操作底边色 | 正文字体、强调色 |
+| `--bax-mast-height` | 刊头、侧栏标识与吸顶玩家名单共用的基准高度，乘字号倍数 | 84px |
 | `--bax-surface-solid` | 吸顶区域的不透明面板色 | 同 `--bax-surface` |
 | `--bax-row-hover` | 行悬停 | 强调色 8% |
 | `--bax-selected-bg`、`--bax-selected-edge` | 列表里选中的一项与它左侧的窄边 | 强调色 12%；不显示 |
@@ -49,7 +53,7 @@
 | `--bax-mast-rule-glow`、`--bax-mast-text-glow` | 标尺的 `box-shadow` 和刊头文字的 `text-shadow` | none |
 | `--bax-player-layout` | `console` 启用玩家页的通栏搜索标签、名单高光、分栏读数和双色专精栏 | standard |
 | `--bax-player-bg`、`--bax-player-field`、`--bax-player-glow` | 玩家详情底图、本地搜索框和备注底色、选中玩家 ELO 光晕 | 面板；面板 2；none |
-| `--bax-radar-layout` | `instrument` 启用大雷达的刻度、方形锚点、斜纹填充和透视底图 | standard |
+| `--bax-radar-layout` | `instrument` 启用大雷达的刻度、方形锚点、斜纹填充和透视底图；`framed` 使用细分隔线、方形锚点与等宽读数 | standard |
 | `--bax-radar-combat`、`--bax-radar-preference` | 仪表模式下作战效能和单位偏好的折线、数值与图例色 | 同 `--bax-data` |
 | `--bax-radar-bg`、`--bax-radar-grid` | 仪表区背景和向远处淡出的透视网格 | none |
 | `--bax-overlay-layout` | 侧栏标尺、发光计时和队伍分区（instrument 启用） | standard |
@@ -166,6 +170,8 @@
 - 侧栏悬浮窗复用地球弧线，计时下方为标尺与暖色光点，名单用双色分区，收起后显示分段计量条。向左淡出取设置深度的 32%。
 - 玩家昵称用 Barlow Semi Condensed，读数用 IBM Plex Mono，中文沿用微软雅黑。名单保留本局关系、标签和备注标记；选中行亮边与侧栏共用光晕。读数按详情面板的宽度换列。
 - 两张大雷达共用原有数据、基准虚线和悬停解释。暖色标作战效能，冷色标单位偏好；标签浮层里的紧凑图和悬浮窗里的只读图沿用标准样式。
+
+“信号框”采用 BrokenArrow-v2 玩家页方案。主窗口显示湖区实景，默认 64px 单行刊头的页名左侧有 3px 信号黄竖线。玩家页沿用分栏读数，黄色细框标出当前档案，薄荷绿底边标出可用的刷新与保存操作。悬浮窗和回放沿用石墨底色与蓝橙队色，实景只在主窗口加载。
 
 ## 新增皮肤
 

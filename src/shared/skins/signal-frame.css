@@ -1,0 +1,60 @@
+/* 信号框 · 湖区实景只铺在主窗口，悬浮窗继续由用户控制透明度。 */
+[data-skin="signal-frame"] {
+  --bax-title-font: "Bahnschrift", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  --bax-mono: "Consolas", "IBM Plex Mono", "Microsoft YaHei UI", monospace;
+  --bax-bg-rgb: 16 18 20;
+  --bax-mast-art: url("./signal-lake.jpg");
+  --bax-app-bg:
+    linear-gradient(90deg, #101214de, #1012149c 25%, #10121426 62%, #1012144d),
+    var(--bax-mast-art) 52% 98% / auto max(175%, 82vw) no-repeat,
+    #101214;
+  --bax-option-bg: var(--bax-surface-solid);
+  --bax-panel-finish: glass;
+  --bax-surface: rgb(16 18 20 / .84);
+  --bax-surface-solid: #181b1d;
+  --bax-surface-2: #272a2e;
+  --bax-fg: #e7f8e5;
+  --bax-soft: #cfdad3;
+  --bax-muted: #b5bebc;
+  --bax-faint: #909998;
+  --bax-border: #555c61;
+  --bax-divider: rgb(231 248 229 / .16);
+  --bax-radius: 0px;
+  --bax-radius-sm: 0px;
+  --bax-radius-xs: 0px;
+
+  --bax-accent: #f4d42a;
+  --bax-on-accent: #101214;
+  --bax-interact: #78e6a6;
+  --bax-value: var(--bax-accent-text);
+  --bax-selected-bg: linear-gradient(90deg, var(--bax-divider), transparent);
+  --bax-selected-edge: var(--bax-accent);
+  --bax-self-edge: var(--bax-accent);
+  --bax-row-hover: rgb(231 248 229 / .08);
+  --bax-friend: #73c6e9;
+  --bax-foe: #d98c4c;
+  --bax-alpha: var(--bax-friend);
+  --bax-bravo: var(--bax-foe);
+  --bax-good: #a0d7aa;
+  --bax-warn: #f4c483;
+  --bax-bad: #ff9386;
+  --bax-unit-preference: var(--bax-soft);
+
+  --bax-brand: var(--bax-fg);
+  --bax-brand-size: 30px;
+  --bax-brand-spacing: -.025em;
+  --bax-nav-layout: rail;
+  --bax-nav-width: 144px;
+  --bax-nav-bg: rgb(16 18 20 / .94);
+  --bax-nav-border: var(--bax-divider);
+  --bax-nav-active-bg: var(--bax-selected-bg);
+  --bax-nav-active-edge: var(--bax-accent);
+  --bax-masthead: flex;
+  --bax-mast-height: 64px;
+  --bax-player-layout: console;
+  --bax-radar-layout: framed;
+  --bax-replay-hud-bg: var(--bax-surface-solid);
+  --bax-overlay-head-bleed: 1;
+  --bax-overlay-head-bg: rgb(16 18 20 / .75);
+  --bax-overlay-unlocked-border: 1px solid var(--bax-accent);
+}

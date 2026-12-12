@@ -8,6 +8,8 @@
 
 `public/unit-icons/` 与回放剪影图集 `src/replay/caption-icons.webp` 的单位缩略图来自用户本地 BA-DeckEditor 项目已提取的游戏资源；`src/main/unit-icons.json` 的名称与 ID 映射由 BA-Units 的 Units 表生成。导入脚本为 `scripts/import-unit-icons.mjs`，未复制这两个项目的实现代码。
 
+信号框主题的湖区背景 `src/shared/skins/signal-lake.jpg` 来自 Steel Balalaika / Slitherine 的 [Broken Arrow: Baltic Battalion 商店截图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4151720/6980c7e9dd8627fad82df7ef449037563a19c85a/ss_6980c7e9dd8627fad82df7ef449037563a19c85a.1920x1080.jpg?t=1776680429)。
+
 这些游戏美术资源的权利归原权利人所有，不属于 BAX 的 MIT 许可范围。图标按目录 ID 和名称核对，缺失或无法确认的名称使用兵种类别标记。
 
 `public/ui-icons/back-to-base.png` 原样复制自本地 BATV 的游戏解包资源 `Assets/Prefabs/GUI/HUD/Images/ActionPanel/Order_BackToBase.png`，按透明度遮罩显示，用于已回收状态的右下角标记，同样不属于 MIT 许可范围。

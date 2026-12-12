@@ -105,7 +105,7 @@ const apiLine = computed(() => {
 .dismiss { justify-self: end; padding: 0; width: 28px; height: 28px; background: transparent; border: none; color: var(--bax-muted); font-size: calc(20px * var(--bax-font-scale)); }
 .shell {
   /* 双行刊头、左栏分界和吸顶玩家名单共用同一高度。 */
-  --mast-height: calc(84px * var(--bax-font-scale));
+  --mast-height: calc(var(--bax-mast-height) * var(--bax-font-scale));
   --mast-line: calc(var(--mast-height) * .815);
   display: grid;
   grid-template-columns: calc(var(--bax-nav-width) * var(--bax-font-scale)) minmax(0, 1fr);
@@ -411,6 +411,41 @@ main {
   }
 }
 
+/* 透景单行刊头：让画面连续穿过页名与两侧面板之间的空隙。 */
+@container style(--bax-panel-finish: glass) {
+  .panel-content {
+    --panel-inset: calc(18px * var(--bax-density));
+    padding: 0 var(--panel-inset) var(--panel-inset);
+  }
+  .masthead {
+    height: var(--mast-height);
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    gap: .9em;
+  }
+  .brand { font: 800 1em/1 var(--bax-title-font); }
+  @media (min-width: 651px) {
+    .brand-row { min-height: var(--mast-height); gap: 10px; margin: 0; border: 0; }
+    nav > button.active { border-color: transparent; }
+    nav > button.active::after { inset-block: 0; }
+    .status::before { height: 0; border-color: var(--bax-divider); }
+  }
+}
+
+/* 从无刊头的皮肤切入时，查询始终可见的工作区，避免依赖原先 display:none 的 header。 */
+@container workspace style(--bax-panel-finish: glass) {
+  .mast-number { display: none; }
+  .mast-title {
+    padding-inline-start: .42em;
+    border-inline-start: 3px solid var(--bax-accent);
+    font: 800 calc(28px * var(--bax-font-scale))/1.05 var(--bax-title-font);
+    letter-spacing: -.025em;
+  }
+  .mast-code { margin: .45em 0 0; font-size: .92em; color: var(--bax-fg); letter-spacing: .09em; }
+}
+
 @media (max-width: 650px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   nav { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bax-border); box-shadow: none; }
@@ -421,6 +456,9 @@ main {
   nav button.active { box-shadow: inset 0 -2px 0 var(--bax-nav-active-edge); }
   .status { display: none; }
   .panel-content { padding: calc(12px * var(--bax-density)); }
+  @container style(--bax-panel-finish: glass) {
+    .panel-content { padding-top: 0; --mast-height: calc(46px * var(--bax-font-scale)); }
+  }
   @container style(--bax-masthead: grid) {
     .panel-content { --panel-inset: calc(12px * var(--bax-density)); padding-top: 0; }
     .mast-title { grid-row: 1 / 3; }

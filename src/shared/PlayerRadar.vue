@@ -145,6 +145,20 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
 .radar:lang(en) .legend { flex-wrap: wrap; }
 
 .dial { display: none; }
+@container style(--bax-radar-layout: framed) {
+  .radar:not(.passive) header { justify-content: center; flex-wrap: wrap; text-align: center; }
+  .radar:not(.passive) svg { margin-block: 6px; max-height: 244px; }
+  .radar:not(.passive) .grid { stroke: var(--bax-divider); }
+  .radar:not(.passive) .benchmark { stroke-width: 1.2; }
+  .radar:not(.passive) .axis-tip circle { fill: transparent; }
+  .radar:not(.passive) rect.dial { display: inline; fill: var(--bax-data); }
+  .radar:not(.passive) text { fill: var(--bax-muted); }
+  .radar:not(.passive) .north { transform: translateY(-5px); }
+  .radar:not(.passive) .south { transform: translateY(5px); }
+  .radar:not(.passive) tspan { fill: var(--bax-fg); font: 700 12px var(--bax-mono); }
+  .radar:not(.passive) .efficiency-label tspan { font-size: 10.5px; }
+  .radar:not(.passive) .legend { flex-wrap: wrap; }
+}
 @container style(--bax-radar-layout: instrument) {
   .radar:not(.passive) {
     --signal: var(--bax-radar-combat);

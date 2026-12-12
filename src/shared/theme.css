@@ -58,6 +58,10 @@
 [data-skin] {
   /* 主窗口背景；吸顶区域需要不透明的面板色 */
   --bax-app-bg: rgb(var(--bax-bg-rgb));
+  --bax-option-bg: var(--bax-app-bg);
+  --bax-panel-finish: solid;
+  --bax-title-font: var(--bax-font);
+  --bax-interact: var(--bax-accent);
   --bax-surface-solid: var(--bax-surface);
   --bax-row-hover: color-mix(in srgb, var(--bax-accent) 8%, transparent);
   /* 列表里选中的一项 */
@@ -101,6 +105,7 @@
   --bax-brand-glow: none;
   /* 每页顶部的刊头。none 隐藏，flex 单行，grid 两行叠在全宽背景和标尺上 */
   --bax-masthead: none;
+  --bax-mast-height: 84px;
   --bax-mast-art: none;
   --bax-mast-rule: none;
   --bax-mast-rule-glow: none;

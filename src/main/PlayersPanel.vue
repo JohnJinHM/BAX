@@ -361,6 +361,24 @@ li.active {
   li.active .row-sub { color: color-mix(in srgb, var(--bax-soft), var(--bax-accent-text) 38%); }
 }
 
+@container style(--bax-panel-finish: glass) {
+  .layout > .card {
+    border-image: none;
+    box-shadow: none;
+  }
+  .sources button[aria-pressed="true"] {
+    background: var(--bax-surface-2);
+    border-bottom: 2px solid var(--bax-accent);
+  }
+  .search { text-align: start; }
+  ul { margin-inline: calc(5px - var(--inset)); }
+  li { padding: calc(9px * var(--bax-density)) 9px; }
+  li.active { border-color: transparent; box-shadow: inset 0 0 0 2px var(--bax-selected-edge); }
+  li.active::before { content: none; }
+  li.active .row-sub { color: var(--bax-muted); }
+  .name { font-family: var(--bax-title-font); font-weight: 700; }
+}
+
 /* Available panel width, including the user’s font scale, governs split view. */
 @container workspace (max-width: 49em) {
   .layout { grid-template-columns: minmax(0, 1fr); row-gap: calc(16px * var(--bax-density)); }

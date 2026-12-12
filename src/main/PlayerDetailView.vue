@@ -262,7 +262,7 @@ async function refresh(id: number, manual = true) {
         <small v-if="detail?.firstSeenAt != null && archiveReady && !hasSyncedFights && !refreshing" class="hint first-sync">
           {{ tr("尚未查询近期战局，当前统计仅基于本地战报。") }}
         </small>
-        <button :title="tr('刷新玩家资料和最近 20 场对局')" :disabled="refreshing" @click="refresh(id)">{{ refreshing ? tr("正在刷新…") : tr("刷新资料") }}</button>
+        <button class="feature-action" :title="tr('刷新玩家资料和最近 20 场对局')" :disabled="refreshing" @click="refresh(id)">{{ refreshing ? tr("正在刷新…") : tr("刷新资料") }}</button>
       </div>
     </div>
     <p v-if="failure" class="error">{{ failure }}</p>
@@ -535,6 +535,26 @@ textarea:focus {
   .spec-track { height: 6px; mask-image: repeating-linear-gradient(90deg, currentColor 0 calc(5% - 1px), transparent calc(5% - 1px) 5%); }
 }
 
+@container style(--bax-panel-finish: glass) {
+  .detail { padding-top: calc(16px * var(--bax-density)); }
+  .head { padding-bottom: calc(14px * var(--bax-density)); }
+  .identity h2 { font: 800 clamp(1.35em, 4.4cqi, 1.93em)/1.1 var(--bax-title-font); letter-spacing: -.025em; }
+  .metadata .hint { font-size: calc(12px * var(--bax-font-scale)); }
+  .refresh button { padding: 8px 16px; font-size: calc(13px * var(--bax-font-scale)); }
+  .stats .num { font-weight: 700; }
+  .detail > h3::after { border: 0; }
+  textarea + .row button.primary:disabled {
+    color: var(--bax-muted);
+    background: transparent;
+    border-color: transparent;
+    border-bottom-color: var(--bax-border);
+  }
+  .faction-specs section {
+    border: 0;
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--bax-surface-2) 84%, transparent);
+  }
+}
 @container (max-width: 760px) and style(--bax-player-layout: console) {
   .overview { gap: 0; }
   .overview .stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -547,6 +567,21 @@ textarea:focus {
   .stats .num:not(.big) { font-size: calc(16px * var(--bax-font-scale)); }
 }
 
+@container style(--bax-radar-layout: framed) {
+  .radars {
+    gap: 0;
+    padding-block: calc(12px * var(--bax-density));
+    border-left: 1px solid var(--bax-divider);
+  }
+  .radar + .radar { border-left: 1px solid var(--bax-divider); }
+  .sample-warning { margin-top: 8px; }
+}
+@container (max-width: 760px) and style(--bax-radar-layout: framed) {
+  .radars { border-left: 0; border-block: 1px solid var(--bax-divider); }
+}
+@container (max-width: 470px) and style(--bax-radar-layout: framed) {
+  .radar + .radar { border-left: 0; margin-top: 12px; }
+}
 @container style(--bax-radar-layout: instrument) {
   .radars {
     position: relative;

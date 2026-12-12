@@ -161,3 +161,22 @@ button.primary {
   color: var(--bax-on-accent);
   font-weight: 600;
 }
+
+@container style(--bax-panel-finish: glass) {
+  :is(input, textarea)::placeholder { color: var(--bax-muted); }
+  .card {
+    border-color: color-mix(in srgb, var(--bax-fg) 32%, var(--bax-border));
+    backdrop-filter: blur(8px);
+  }
+  :is(button.primary, button.feature-action):enabled {
+    color: var(--bax-fg);
+    background: linear-gradient(to top, color-mix(in srgb, var(--bax-interact) 40%, transparent), transparent);
+    border-color: transparent;
+    border-bottom-color: var(--bax-interact);
+    font-weight: 600;
+  }
+  :is(button.primary, button.feature-action):enabled:hover {
+    background-color: color-mix(in srgb, var(--bax-interact) 10%, transparent);
+  }
+  button.primary:disabled { background: var(--bax-surface-2); color: var(--bax-muted); border-color: var(--bax-border); }
+}
