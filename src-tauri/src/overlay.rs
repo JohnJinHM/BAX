@@ -380,18 +380,34 @@ fn maintain_visibility(app: &AppHandle) -> bool {
         )
     });
     if let Some(reason) = reason {
-        let applied = match (reason, game) {
-            (recovery::Reason::ForegroundChanged, Some((game, _))) => {
-                crate::win32::keep_above_game(hwnd.0, game as *mut std::ffi::c_void)
+        if reason == recovery::Reason::WindowState {
+            if crate::win32::show_without_activating(hwnd.0) {
+                tracing::info!(?before, "已恢复悬浮窗显示与置顶");
+            } else {
+                tracing::warn!(?reason, ?before, "恢复悬浮窗显示或置顶失败");
             }
-            _ => crate::win32::show_without_activating(hwnd.0),
-        };
-        if !applied {
-            tracing::warn!(?reason, ?before, "恢复悬浮窗显示或置顶失败");
-        } else if reason == recovery::Reason::WindowState {
-            tracing::info!(?before, "已恢复悬浮窗显示与置顶");
-        } else {
-            tracing::debug!("已检查悬浮窗与游戏的层叠顺序");
+        } else if let Some((game, rect)) = game {
+            let inspect_only = reason == recovery::Reason::InspectOnly;
+            match crate::win32::keep_above_game(hwnd.0, game as *mut _, inspect_only) {
+                Ok(covered) if inspect_only => {
+                    tracing::info!(covered, "上次置顶失败，本轮仅复查悬浮窗层级");
+                }
+                Ok(_) => tracing::debug!("已检查悬浮窗与游戏的层叠顺序"),
+                Err(error) => {
+                    if let Ok(mut recovery) = overlay.recovery.lock() {
+                        recovery.reorder_failed();
+                    }
+                    tracing::warn!(
+                        ?reason,
+                        ?before,
+                        ?rect,
+                        code = error.raw_os_error(),
+                        game_still_foreground =
+                            crate::win32::foreground_game_context() == Some((game, rect)),
+                        "SetWindowPos 恢复悬浮窗层级失败"
+                    );
+                }
+            }
         }
     }
     let shown = crate::win32::window_state(hwnd.0).is_some_and(crate::win32::WindowState::shown);

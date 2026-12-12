@@ -209,7 +209,8 @@ pub fn hide(hwnd: *mut c_void) -> bool {
 }
 
 /// 只在游戏确实盖过悬浮窗时，把悬浮窗插到紧邻游戏的上一层。更上面的输入法候选窗保留原位。
-pub fn keep_above_game(overlay: HWND, game: HWND) -> bool {
+/// 返回检查时是否发现游戏在上方；只读复查时不改变层级。
+pub fn keep_above_game(overlay: HWND, game: HWND, inspect_only: bool) -> io::Result<bool> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow};
     // SAFETY: 仅沿 Z 顺序查询系统句柄；遍历设上限，避免其他线程重排窗口时重复访问。
     unsafe {
@@ -219,8 +220,11 @@ pub fn keep_above_game(overlay: HWND, game: HWND) -> bool {
                 break;
             }
             if current == game {
+                if inspect_only {
+                    return Ok(true);
+                }
                 let previous = GetWindow(game, GW_HWNDPREV);
-                return SetWindowPos(
+                if SetWindowPos(
                     overlay,
                     if previous.is_null() {
                         HWND_TOPMOST
@@ -232,11 +236,15 @@ pub fn keep_above_game(overlay: HWND, game: HWND) -> bool {
                     0,
                     0,
                     SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
-                ) != 0;
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                return Ok(true);
             }
             current = GetWindow(current, GW_HWNDPREV);
         }
-        true
+        Ok(false)
     }
 }
 
@@ -953,10 +961,12 @@ mod tests {
                 assert!(window_state(overlay.0).expect("window").topmost);
                 let candidate = create();
                 assert!(show_without_activating(candidate.0));
-                assert!(keep_above_game(overlay.0, blocker.0));
+                assert!(keep_above_game(overlay.0, blocker.0, true).unwrap());
+                assert!(above(blocker.0, overlay.0));
+                assert!(keep_above_game(overlay.0, blocker.0, false).unwrap());
                 assert!(above(overlay.0, blocker.0));
                 assert!(above(candidate.0, overlay.0));
-                assert!(keep_above_game(overlay.0, blocker.0));
+                assert!(!keep_above_game(overlay.0, blocker.0, false).unwrap());
                 assert!(
                     above(candidate.0, overlay.0),
                     "无需恢复时也应保持候选窗在前"

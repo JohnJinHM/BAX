@@ -9,6 +9,7 @@ type GameWindow = (usize, [i32; 4]);
 pub enum Reason {
     WindowState,
     ForegroundChanged,
+    InspectOnly,
 }
 
 #[derive(Debug, Default)]
@@ -16,9 +17,14 @@ pub struct Recovery {
     foreground: Option<GameWindow>,
     followups: [Option<Instant>; 2],
     retry_after: Option<Instant>,
+    inspect_only: bool,
 }
 
 impl Recovery {
+    pub fn reorder_failed(&mut self) {
+        self.inspect_only = true;
+    }
+
     pub fn poll(
         &mut self,
         now: Instant,
@@ -33,6 +39,7 @@ impl Recovery {
         // 前台离开游戏时已取消旧的置顶请求，回到游戏才重新计时。
         if self.foreground != foreground {
             self.foreground = foreground;
+            self.inspect_only = false;
             self.followups = [
                 Some(now + Duration::from_millis(250)),
                 Some(now + Duration::from_secs(1)),
@@ -53,7 +60,11 @@ impl Recovery {
             return Some(Reason::WindowState);
         }
         self.retry_after = None;
-        due.then_some(Reason::ForegroundChanged)
+        due.then_some(if self.inspect_only {
+            Reason::InspectOnly
+        } else {
+            Reason::ForegroundChanged
+        })
     }
 }
 
@@ -98,6 +109,26 @@ mod tests {
             recovery.poll(now + Duration::from_secs(6), true, OTHER, true),
             None
         );
+    }
+
+    #[test]
+    fn failed_reorder_only_makes_this_rounds_followup_read_only() {
+        let mut recovery = Recovery::default();
+        let start = Instant::now();
+        recovery.poll(start, true, GAME, true);
+        assert_eq!(
+            recovery.poll(start + Duration::from_millis(250), true, GAME, true),
+            Some(Reason::ForegroundChanged)
+        );
+        recovery.reorder_failed();
+        let mut poll = |ms, game, healthy| {
+            recovery.poll(start + Duration::from_millis(ms), true, game, healthy)
+        };
+        assert_eq!(poll(1000, GAME, true), Some(Reason::InspectOnly));
+        assert_eq!(poll(1100, GAME, false), Some(Reason::WindowState));
+        poll(1200, None, true);
+        poll(1300, GAME, true);
+        assert_eq!(poll(1550, GAME, true), Some(Reason::ForegroundChanged));
     }
 
     #[test]
