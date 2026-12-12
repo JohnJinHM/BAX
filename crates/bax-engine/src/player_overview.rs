@@ -121,20 +121,13 @@ pub(crate) fn from_archive(store: &Store, id: PlayerId) -> bax_store::Result<Pla
             }
         }
     })?;
-    let mean = |sum: f64, n: u32| (n > 0).then(|| sum / f64::from(n));
-
     Ok(PlayerOverview {
         profile,
         games: totals.combat_games,
         destruction_games: totals.destruction_games,
         loss_games: totals.loss_games,
         efficiency_games: totals.efficiency_games,
-        combat: [
-            mean(totals.destruction_per_45, totals.destruction_games),
-            mean(totals.objectives, totals.combat_games),
-            mean(totals.loss_per_45, totals.loss_games),
-            mean(totals.efficiency, totals.efficiency_games),
-        ],
+        combat: totals.combat_means(),
         preference: totals.preference.preference(),
         deployed: deployed.ranking(catalog, false),
         opening: opening.ranking(catalog, true),

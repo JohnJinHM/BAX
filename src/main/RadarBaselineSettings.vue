@@ -3,7 +3,7 @@ import { tr } from "../i18n/vue";
 import { computed, nextTick, onMounted, ref, shallowRef } from "vue";
 import { commands, errorText, useSnapshot, type RadarDistributions } from "../shared/engine";
 import { useRadarBaselines } from "../shared/settings";
-import { calibratedAxes, combatAxes, preferenceAxes, radarFieldKey, validRadarAxis, writeRadarAxis, type RadarAxis, type RadarField } from "../shared/player-analysis";
+import { calibratedAxes, calibratedPercentiles, combatAxes, preferenceAxes, radarFieldKey, validRadarAxis, writeRadarAxis, type RadarAxis, type RadarField } from "../shared/player-analysis";
 import RadarDistributionCurve from "./RadarDistributionCurve.vue";
 
 const groups = [{ get title() { return tr("作战效能"); }, axes: combatAxes }, { get title() { return tr("单位偏好"); }, axes: preferenceAxes }];
@@ -13,7 +13,7 @@ const columns = [
 ] as const;
 const saved = useRadarBaselines(useSnapshot());
 const current = computed(() => Object.fromEntries(calibratedAxes(defaults, saved.value).map(a => [a.key, a])));
-const edits = ref<Record<string, string>>({});
+const edits = ref<Record<string, string | number>>({});
 const selectedKey = ref("recon");
 const selected = computed(() => defaults.find(a => a.key === selectedKey.value)!);
 const group = computed(() => selected.value.symbol ? groups[1] : groups[0]);
@@ -29,9 +29,36 @@ async function loadArchive() {
   if (loading.value) return;
   loading.value = true;
   loadError.value = "";
-  try { distributions.value = await commands.radarDistributions(); }
+  try {
+    const next = await commands.radarDistributions();
+    distributions.value = next;
+    return next;
+  }
   catch (error) { loadError.value = errorText(error); }
   finally { loading.value = false; }
+}
+async function autoCalibrate() {
+  if (busy.value || loading.value) return;
+  message.value = "";
+  const next = await loadArchive();
+  if (!next) return;
+  const skipped: string[] = [];
+  const updated = { ...edits.value };
+  for (const axis of defaults) {
+    const draft = calibratedPercentiles(axis, next[axis.key]?.values ?? []);
+    if (!draft) {
+      skipped.push(axis.label);
+      continue;
+    }
+    for (const { field } of columns) updated[radarFieldKey(axis, field)] = draft[field];
+  }
+  edits.value = updated;
+  failed.value = false;
+  message.value = skipped.length === defaults.length
+    ? tr("暂无足够的本机样本用于自动校准。")
+    : skipped.length
+      ? tr("已填入校准草稿。样本不足或分位点重合，已跳过 {0}。", skipped.join(tr("、")))
+      : tr("已填入 P10、P50、P90 校准草稿。");
 }
 function toggleExpanded() {
   expanded.value = !expanded.value;
@@ -53,6 +80,7 @@ function inputValue(axis: RadarAxis, field: RadarField) {
 function numeric(axis: RadarAxis, field: RadarField) {
   const text = edits.value[radarFieldKey(axis, field)];
   if (text == null) return current.value[axis.key][field];
+  if (typeof text === "number") return text;
   if (!text.trim()) return NaN;
   const value = Number(text);
   if (value === rounded(axis[field])) return axis[field];
@@ -62,7 +90,7 @@ const drafts = computed(() => Object.fromEntries(defaults.map(axis => {
   const low = numeric(axis, "low"), base = numeric(axis, "base");
   let median = numeric(axis, "median");
   // The displayed endpoints can be rounded a few thousandths outside the measured bounds.
-  if (edits.value[radarFieldKey(axis,"median")] != null && Number.isFinite(median)) {
+  if (typeof edits.value[radarFieldKey(axis,"median")] === "string" && Number.isFinite(median)) {
     if (median === rounded(low)) median = low;
     else if (median === rounded(base)) median = base;
   }
@@ -83,7 +111,7 @@ function restoreSelected() {
   }
 }
 async function persist(reset: boolean) {
-  if (busy.value || (!reset && (invalidAxes.value.length || !changed.value))) return;
+  if (busy.value || loading.value || (!reset && (invalidAxes.value.length || !changed.value))) return;
   const values = { ...saved.value };
   for (const axis of defaults) writeRadarAxis(values, axis, reset ? axis : drafts.value[axis.key]);
   busy.value = true;
@@ -146,8 +174,9 @@ async function persist(reset: boolean) {
         </div>
         <p class="hint note">{{ tr("每名玩家按有效排位取场均。拖动三条线上的圆点可预览{0}。", selected.symbol ? tr("，保存后的高值门槛也用于单位偏好标签") : '') }}</p>
         <div class="actions">
-          <button class="primary" type="submit" :disabled="busy || !changed || !!invalidAxes.length">{{ tr("保存基准") }}</button>
-          <button type="button" :disabled="busy || !canReset" @click="persist(true)">{{ tr("全部恢复默认") }}</button>
+          <button class="primary" type="submit" :disabled="busy || loading || !changed || !!invalidAxes.length">{{ tr("保存基准") }}</button>
+          <button type="button" :disabled="busy || loading" @click="autoCalibrate">{{ tr("自动校准") }}</button>
+          <button type="button" :disabled="busy || loading || !canReset" @click="persist(true)">{{ tr("全部恢复默认") }}</button>
           <span v-if="invalidAxes.length" role="status" class="error">{{ tr("请检查{0}。", invalidAxes.map(a=>a.label).join(tr("、"))) }}</span>
           <span v-else role="status" :class="failed ? 'error' : 'hint'">{{ message || (changed ? tr("有未保存的更改") : '') }}</span>
         </div>

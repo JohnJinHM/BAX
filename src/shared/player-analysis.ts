@@ -30,6 +30,17 @@ export function validRadarAxis(axis: RadarAxis) {
     Number.isFinite(Number.MAX_SAFE_INTEGER / (axis.base-low)) && (axis.unit !== "%" || axis.base <= 100);
 }
 
+export function calibratedPercentiles(axis: RadarAxis, sorted: readonly number[]) {
+  if (sorted.length < 2) return null;
+  const percentile = (p: number) => {
+    const position = p * (sorted.length - 1);
+    const lower = Math.floor(position);
+    return sorted[lower] + (sorted[Math.ceil(position)] - sorted[lower]) * (position - lower);
+  };
+  const draft = { ...axis, low: percentile(0.1), median: percentile(0.5), base: percentile(0.9) };
+  return validRadarAxis(draft) ? draft : null;
+}
+
 export type RadarField = "low" | "median" | "base";
 
 export function radarFieldKey(axis: RadarAxis, field: RadarField) {
@@ -245,23 +256,33 @@ export function preferredModels(fights: PlayerFight[], opening: boolean) {
   return { samples, totalScore, top: topModels([...models.values()], opening) };
 }
 
-function topModels(entries: ModelRanking["top"], opening: boolean) {
+type PreferenceRanking = Omit<ModelRanking, "top"> & {
+  top: (ModelRanking["top"][number] & {
+    variantKey?: string;
+    cost?: number | null;
+    configuration?: string[] | null;
+    thumbnail?: string | null;
+  })[];
+};
+
+function topModels(entries: PreferenceRanking["top"], opening: boolean, limit = 5) {
   return entries.slice().sort((a,b) => (opening ? b.games-a.games : b.score-a.score)
-    || a.unit.name.localeCompare(b.unit.name) || a.unit.id-b.unit.id).slice(0,5);
+    || a.unit.name.localeCompare(b.unit.name) || a.unit.id-b.unit.id
+    || (a.variantKey ?? "").localeCompare(b.variantKey ?? "")).slice(0, limit);
 }
 
 export function unitPreferenceSections(fights: PlayerFight[]) {
   return modelSections(preferredModels(fights, false), preferredModels(fights, true));
 }
 
-function modelSections(deployed: ModelRanking, opening: ModelRanking) {
+function modelSections(deployed: PreferenceRanking, opening: PreferenceRanking) {
   return [
     { title: tr("偏好单位"), opening: false, scope: tr("全场"), ...deployed },
     { title: tr("开局偏好"), opening: true, scope: tr("前 3 分钟"), ...opening },
   ];
 }
 
-export function overviewSections(deployed: ModelRanking, opening: ModelRanking) {
-  return modelSections({ ...deployed, top: topModels(deployed.top, false) },
-    { ...opening, top: topModels(opening.top, true) });
+export function overviewSections(deployed: PreferenceRanking, opening: PreferenceRanking, limit?: number) {
+  return modelSections({ ...deployed, top: topModels(deployed.top, false, limit) },
+    { ...opening, top: topModels(opening.top, true, limit) });
 }

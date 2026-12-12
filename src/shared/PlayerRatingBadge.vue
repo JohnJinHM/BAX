@@ -7,6 +7,6 @@ defineProps<{ rating?: PlayerRating; compact?: boolean; detailed?: boolean; grad
 </script>
 
 <template>
-  <MaggotRating v-if="typeof rating === 'string'" :rating="rating" :numeric="compact" />
-  <StrengthRating v-else-if="rating" :rating="rating" :compact="compact" :detailed="detailed" :grade-only="gradeOnly" />
+  <MaggotRating v-if="rating?.maggot" :rating="rating.maggot" :numeric="compact" />
+  <StrengthRating v-if="rating?.strength" :rating="rating.strength" :compact="compact" :detailed="detailed" :grade-only="gradeOnly" />
 </template>

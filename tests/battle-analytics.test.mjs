@@ -74,7 +74,32 @@ test('log scale includes the origin and draws the return ratio in original point
   }
 });
 const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes,
-  axisRatio, referenceValue, writeRadarAxis, upgradeRadarBaselines } = await moduleFrom('../shared/player-analysis.ts');
+  axisRatio, referenceValue, writeRadarAxis, upgradeRadarBaselines, calibratedPercentiles,
+  overviewSections } = await moduleFrom('../shared/player-analysis.ts');
+
+test('team rankings show ten units and player rankings still show five', () => {
+  const top = Array.from({ length: 12 }, (_, id) => ({
+    unit: { id, name: `Unit ${id}` }, games: id + 1, score: 100 - id,
+  }));
+  const ranking = { samples: 20, totalScore: 1134, top };
+  const [deployed, opening] = overviewSections(ranking, ranking, 10);
+  assert.deepEqual(deployed.top.map(row => row.unit.id), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(opening.top.map(row => row.unit.id), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+  assert.deepEqual(overviewSections(ranking, ranking).map(section => section.top.length), [5, 5]);
+});
+
+test('auto-calibration interpolates percentiles and preserves the reversed survival axis', () => {
+  const survival = combatAxes.find(axis => axis.key === 'lossPer45');
+  const draft = calibratedPercentiles(survival, [100, 200, 300, 400, 500]);
+  assert.deepEqual([draft.low, draft.median, draft.base], [140, 300, 460]);
+  assert.ok(axisRatio(draft, 140) > axisRatio(draft, 460));
+  assert.equal(calibratedPercentiles(survival, [100]), null);
+  assert.equal(calibratedPercentiles(survival, [100, 100, 100]), null);
+  const settings = {};
+  writeRadarAxis(settings, survival, draft);
+  const stored = calibratedAxes([survival], settings)[0];
+  assert.deepEqual([stored.low, stored.median, stored.base], [140, 300, 460]);
+});
 
 test('treemap partitions wide and narrow plots with exact, disjoint tile areas', () => {
   const items = [21, 7, 1, 4, 0, 6].map(value => ({value}));

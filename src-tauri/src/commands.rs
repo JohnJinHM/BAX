@@ -88,6 +88,20 @@ pub async fn player_overview(
 }
 
 #[tauri::command]
+pub async fn match_team_overview(
+    state: State<'_, AppState>,
+    id: MatchId,
+    choices: bax_engine::TeamFactionChoices,
+    history: Option<bool>,
+) -> Result<Vec<bax_engine::TeamOverview>, String> {
+    state
+        .engine
+        .match_team_overview(id, choices, history.unwrap_or(false))
+        .await
+        .map_err(rejected("match_team_overview"))
+}
+
+#[tauri::command]
 pub async fn radar_distributions(
     state: State<'_, AppState>,
 ) -> Result<bax_engine::RadarDistributions, String> {

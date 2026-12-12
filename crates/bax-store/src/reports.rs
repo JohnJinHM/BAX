@@ -12,6 +12,8 @@ use serde::Serialize;
 use crate::Result;
 use crate::store::{Store, id_from_db, id_to_db, phase_from_db, team_from_db, team_to_db};
 
+pub use values::{ReportDeployment, ReportDeployments};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredRaw {
     pub raw: String,
@@ -715,6 +717,18 @@ impl Store {
                 },
             )
             .optional()?)
+    }
+
+    pub fn report_deployments(
+        &self,
+        id: MatchId,
+        version: Option<&str>,
+    ) -> Result<ReportDeployments> {
+        Ok(self
+            .report(id)?
+            .map_or_else(ReportDeployments::new, |report| {
+                values::report_deployments(&report.raw, version)
+            }))
     }
 
     /// 一份战报是什么时候取到的。

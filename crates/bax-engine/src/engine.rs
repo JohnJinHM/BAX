@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use bax_batrace::{ApiError, BatraceClient};
 use bax_core::reminder::{self, ReminderRule};
-use bax_core::{MatchId, PlayerId};
+use bax_core::{MatchId, PlayerId, Team};
 use bax_gamelog::LogZone;
 use bax_store::{HistoryRow, PlayerHit, Store, StoreError};
 use serde::Serialize;
@@ -628,6 +628,45 @@ impl Engine {
     ) -> Result<crate::PlayerOverview, CommandError> {
         self.read(move |store| {
             crate::player_overview::from_archive(store, id).map_err(|e| e.to_string())
+        })
+        .await
+    }
+
+    pub async fn match_team_overview(
+        &self,
+        id: MatchId,
+        choices: crate::TeamFactionChoices,
+        history: bool,
+    ) -> Result<Vec<crate::TeamOverview>, CommandError> {
+        if history {
+            return self
+                .read(move |store| crate::team_overview::from_history(store, id, choices))
+                .await;
+        }
+        let snapshot = self.snapshot();
+        let Some(current) = snapshot
+            .current
+            .as_ref()
+            .filter(|m| m.match_id == id && m.roster_known)
+        else {
+            return Ok(Vec::new());
+        };
+        let roster = |team| {
+            let mut ids: Vec<_> = current
+                .players
+                .iter()
+                .filter(|p| p.id.0 > 0 && p.team == Some(team))
+                .map(|p| p.id)
+                .collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        };
+        let alpha = roster(Team::Alpha);
+        let bravo = roster(Team::Bravo);
+        self.read(move |store| {
+            crate::team_overview::from_archive(store, id, &alpha, &bravo, choices)
+                .map_err(|e| e.to_string())
         })
         .await
     }

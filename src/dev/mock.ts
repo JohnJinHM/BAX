@@ -7,6 +7,8 @@ import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
 import type { MatchReplay } from "../shared/bindings/MatchReplay";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
+import type { TeamFactionChoices } from "../shared/bindings/TeamFactionChoices";
+import type { TeamOverview } from "../shared/bindings/TeamOverview";
 import { combatAxes, playerAverages, preferenceAxes, preferredModels } from "../shared/player-analysis";
 import { displaySettingsKey } from "../shared/player-display";
 import { currentRelations } from "../shared/roster";
@@ -578,6 +580,62 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return { profile: profile ?? null, games, destructionGames, lossGames, efficiencyGames, combat,
           preference: preferenceGames ? { games: preferenceGames, percents } : null,
           deployed: preferredModels(fights, false), opening: preferredModels(fights, true) };
+      }
+      case "match_team_overview": {
+        const { id, choices, history } = args as { id: number; choices: TeamFactionChoices; history: boolean };
+        const report = history ? fixtureReport(id) : null;
+        const match = history
+          ? report?.analysis && { matchId: id, rosterKnown: true, phase: "ended", mode: report.mode, players: report.analysis.players }
+          : fixtureSnapshot.current;
+        if (!match?.rosterKnown || match.matchId !== id) return [];
+        return (["alpha", "bravo"] as const).map((team): TeamOverview => {
+          const rosterSize = new Set(match.players.filter(p => p.team === team && p.id > 0).map(p => p.id)).size;
+          const factionConfirmed = match.phase === "ended";
+          const faction = factionConfirmed ? team === "alpha" ? (match.mode === "custom" ? "mixed" : "us") : "ru" : choices[team];
+          const units = [];
+          if (faction === "us" || faction === "mixed") units.push({ id: 29, name: "LAV-25", class: "recon" as const });
+          if (faction === "ru" || faction === "mixed") units.push({ id: 31, name: "Tor", class: "airDefense" as const });
+          const loaded: TeamOverview["deployed"]["top"] = units.map(unit => ({
+            unit, variantKey: unit.id === 29 ? "29:[19]" : "31:[372]",
+            configuration: unit.id === 29 ? ["现代化改装 · A2型装甲, 光学系统, 烟雾弹"] : ["武器系统 · 16x 导弹"],
+            cost: unit.id === 29 ? 70 : 200, thumbnail: null, games: 8, score: unit.id === 29 ? 3150 : 3200,
+          }));
+          if (faction === "us" || faction === "mixed") {
+            const unit = { id: 299, name: "B-2 Spirit", class: "jet" as const };
+            loaded.push(
+              { unit, variantKey: "299:[1083]", cost: 1400, configuration: ["弹舱 · B61-12型战术核弹"], thumbnail: null, games: 2, score: 2800 },
+              { unit, variantKey: "299:[1082]", cost: 900, configuration: ["弹舱 · 16x AGM-158 JASSM"], thumbnail: null, games: 4, score: 3600 },
+            );
+          }
+          if (faction === "ru" || faction === "mixed") {
+            loaded.push({
+              unit: { id: 168, name: "Su-34", class: "jet" }, variantKey: "168:[1136,1141,1155,1168]", cost: 420,
+              configuration: ["机腹挂架 · 1x Kh-59MK巡航导弹", "内侧挂架 · 2x Kh-31P反辐射导弹",
+                "中间挂架 · 4x FAB-500ShL高阻炸弹", "外侧挂架 · 2x R-73近程空空导弹"],
+              thumbnail: "RU_SU34-Label.webp", games: 7, score: 4200,
+            });
+          }
+          if (faction === "us" || faction === "mixed") {
+            loaded.push({
+              unit: { id: 8, name: "AH-64D Longbow", class: "helicopter" }, variantKey: "8:[346,350]", cost: 250,
+              configuration: ["内侧挂架 · 8x 地狱火-L导弹(射后不管)(Hellfire-L F&F)", "外侧挂架 · 38x 九头蛇火箭弹 (Hydra)"],
+              thumbnail: "US_AH64_LONGBOW-Label.webp", games: 9, score: 4500,
+            });
+          }
+          return {
+            team, faction, factionConfirmed, rosterSize, sampledPlayers: Math.max(0, rosterSize - 1),
+            combat: team === "alpha" ? [6100, 2.2, 6300, 260] : [5350, 3.1, 5800, 245],
+            combatSamples: [42, 48, 42, 46],
+            preference: faction ? { games: 36, percents: { recon: 12, infantry: 14, ifv: 6, tank: 20,
+              artillery: 8, airDefense: 11, helicopter: 9, jet: 20 } } : null,
+            deployed: { samples: faction ? 30 : 0, totalScore: loaded.reduce((sum, unit) => sum + unit.score, 0),
+              top: loaded },
+            opening: { samples: faction ? 24 : 0, totalScore: 0,
+              top: loaded.map(unit => ({ ...unit, score: 0, games: Math.min(unit.games, 6) })) },
+            nuclear: faction ? { chance: team === "alpha" ? 0.28 : 0, players: Math.max(0, rosterSize - 1),
+              samples: 30, observedSamples: 34 } : null,
+          };
+        });
       }
       case "player_fights": {
         const id = Number((args as { id: number }).id);

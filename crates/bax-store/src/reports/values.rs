@@ -1,6 +1,7 @@
 //! Gross deployment value by original owner and base model. A NULL index marks an
 //! incomplete player-game; it must never contribute a partially priced denominator.
 use crate::Result;
+use bax_core::PlayerId;
 use bax_core::loadout;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -13,6 +14,16 @@ struct Instance<'a> {
     deployment: Option<(i64, &'a Value)>,
     copies: Vec<&'a Value>,
 }
+
+#[derive(Debug)]
+pub struct ReportDeployment {
+    pub model: i64,
+    pub options: Option<Vec<i64>>,
+    pub spawned_at: Option<i64>,
+    pub value: Option<i64>,
+}
+
+pub type ReportDeployments = BTreeMap<PlayerId, Vec<ReportDeployment>>;
 
 fn price(version: Option<&str>, model: i64, detail: &Value, transfer: &Value) -> Option<i64> {
     if let Some(cost) = loadout::recorded_cost(detail.get("Cost"))
@@ -36,21 +47,9 @@ fn price(version: Option<&str>, model: i64, detail: &Value, transfer: &Value) ->
     catalog.price(model, &selected)
 }
 
-fn model_values(raw: &str, version: Option<&str>) -> BTreeMap<i64, BTreeMap<i64, i64>> {
-    // Most pre-1.3 archives have neither a recorded version nor an instance price.
-    // Escaped property names still go through the JSON parser.
-    if bax_core::unit_catalog::exact(version).is_none()
-        && !raw.contains("\"Cost\"")
-        && !raw.contains("\\u")
-    {
-        return BTreeMap::new();
-    }
-    let Ok(report) = serde_json::from_str::<Value>(raw) else {
-        return BTreeMap::new();
-    };
-    let Some(players) = report.pointer("/matchInfo/Data").and_then(Value::as_object) else {
-        return BTreeMap::new();
-    };
+fn instances(
+    players: &serde_json::Map<String, Value>,
+) -> (HashMap<&str, Instance<'_>>, BTreeSet<i64>) {
     let mut instances = HashMap::<&str, Instance>::new();
     let mut incomplete = BTreeSet::new();
     for (key, p) in players {
@@ -71,6 +70,42 @@ fn model_values(raw: &str, version: Option<&str>) -> BTreeMap<i64, BTreeMap<i64,
             }
         }
     }
+    (instances, incomplete)
+}
+
+fn instance_price(
+    version: Option<&str>,
+    model: i64,
+    detail: &Value,
+    copies: &[&Value],
+) -> Option<i64> {
+    // Only use a transfer copy to fill missing price/loadout data on its matching deployment.
+    let mut prices = copies
+        .iter()
+        .filter(|copy| copy["Id"].as_i64() == Some(model))
+        .filter_map(|copy| price(version, model, detail, copy));
+    match prices.next() {
+        Some(first) => prices.all(|p| p == first).then_some(first),
+        None => price(version, model, detail, &Value::Null),
+    }
+}
+
+fn model_values(raw: &str, version: Option<&str>) -> BTreeMap<i64, BTreeMap<i64, i64>> {
+    // Most pre-1.3 archives have neither a recorded version nor an instance price.
+    // Escaped property names still go through the JSON parser.
+    if bax_core::unit_catalog::exact(version).is_none()
+        && !raw.contains("\"Cost\"")
+        && !raw.contains("\\u")
+    {
+        return BTreeMap::new();
+    }
+    let Ok(report) = serde_json::from_str::<Value>(raw) else {
+        return BTreeMap::new();
+    };
+    let Some(players) = report.pointer("/matchInfo/Data").and_then(Value::as_object) else {
+        return BTreeMap::new();
+    };
+    let (instances, mut incomplete) = instances(players);
     let mut sums = BTreeMap::<i64, BTreeMap<i64, i64>>::new();
     for record in instances.into_values() {
         let Some((owner, detail)) = record.deployment else {
@@ -83,17 +118,7 @@ fn model_values(raw: &str, version: Option<&str>) -> BTreeMap<i64, BTreeMap<i64,
             incomplete.insert(owner);
             continue;
         };
-        // Only use a transfer copy to fill missing price/loadout data on its
-        // matching deployment. Multiple recipients must agree on the price.
-        let mut prices = record
-            .copies
-            .iter()
-            .filter(|copy| copy["Id"].as_i64() == Some(model))
-            .filter_map(|copy| price(version, model, detail, copy));
-        let value = match prices.next() {
-            Some(v) => prices.all(|p| p == v).then_some(v),
-            None => price(version, model, detail, &Value::Null),
-        };
+        let value = instance_price(version, model, detail, &record.copies);
         let total = sums.entry(owner).or_default().entry(model).or_default();
         if let Some(value) = value.and_then(|v| total.checked_add(v)) {
             *total = value;
@@ -103,6 +128,63 @@ fn model_values(raw: &str, version: Option<&str>) -> BTreeMap<i64, BTreeMap<i64,
     }
     sums.retain(|id, _| !incomplete.contains(id));
     sums
+}
+
+fn parse_options(value: &Value) -> Option<Vec<i64>> {
+    let mut ids = value
+        .as_array()?
+        .iter()
+        .map(Value::as_i64)
+        .collect::<Option<Vec<_>>>()?;
+    ids.sort_unstable();
+    ids.dedup();
+    Some(ids)
+}
+
+fn instance_options(detail: &Value, model: i64, copies: &[&Value]) -> Option<Vec<i64>> {
+    if let Some(options) = detail.get("OptionIds").filter(|value| !value.is_null()) {
+        return parse_options(options);
+    }
+    let mut matching = copies
+        .iter()
+        .filter(|copy| copy["Id"].as_i64() == Some(model))
+        .filter_map(|copy| copy.get("OptionIds").filter(|value| !value.is_null()))
+        .map(parse_options);
+    let first = matching.next()??;
+    matching
+        .all(|options| options.as_ref() == Some(&first))
+        .then_some(first)
+}
+
+pub(super) fn report_deployments(raw: &str, version: Option<&str>) -> ReportDeployments {
+    let Ok(report) = serde_json::from_str::<Value>(raw) else {
+        return BTreeMap::new();
+    };
+    let Some(players) = report.pointer("/matchInfo/Data").and_then(Value::as_object) else {
+        return BTreeMap::new();
+    };
+    let (instances, mut incomplete) = instances(players);
+    let mut by_owner = ReportDeployments::new();
+    for record in instances.into_values() {
+        let Some((owner, unit)) = record.deployment.filter(|(owner, _)| *owner > 0) else {
+            continue;
+        };
+        let Some(model) = unit["Id"].as_i64().filter(|&id| id > 0) else {
+            incomplete.insert(owner);
+            continue;
+        };
+        by_owner
+            .entry(PlayerId(owner as u64))
+            .or_default()
+            .push(ReportDeployment {
+                model,
+                options: instance_options(unit, model, &record.copies),
+                spawned_at: unit["SpawnTime"].as_i64().filter(|&time| time > 0),
+                value: instance_price(version, model, unit, &record.copies),
+            });
+    }
+    by_owner.retain(|id, _| !incomplete.contains(&(id.0 as i64)));
+    by_owner
 }
 
 fn write(conn: &Connection, id: i64, raw: &str, version: Option<&str>) -> Result<()> {
@@ -200,6 +282,26 @@ pub(crate) fn refresh_catalog_values(conn: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deployment_options_follow_the_original_owner_and_agreeing_transfer_copies() {
+        let raw = r#"{"matchInfo":{"Data":{
+            "11":{"UnitData":{"air":{"Id":299,"Cost":500,"SpawnTime":1010}}},
+            "22":{"TransferredUnits":{"air":{"Id":299,"OptionIds":[1083,1083]}}},
+            "33":{"TransferredUnits":{"air":{"Id":299,"OptionIds":[1083]}}}
+        }}}"#;
+        let deployments = report_deployments(raw, None);
+        let original = &deployments[&PlayerId(11)][0];
+        assert_eq!(original.options, Some(vec![1083]));
+        assert_eq!(original.value, Some(500));
+        assert_eq!(original.spawned_at, Some(1010));
+        assert_eq!(deployments.len(), 1);
+        let conflicting = raw.replace("\"OptionIds\":[1083]", "\"OptionIds\":[1082]");
+        assert_eq!(
+            report_deployments(&conflicting, None)[&PlayerId(11)][0].options,
+            None
+        );
+    }
     use crate::Store;
     use bax_core::{MatchId, PlayerId, Timestamp};
 
