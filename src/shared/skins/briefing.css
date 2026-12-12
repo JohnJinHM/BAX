@@ -1,0 +1,78 @@
+/* 任务简报。地球与弧线由原型画布静态导出，文字和标尺在窗口里按实际尺寸绘制。 */
+[data-skin="briefing"] {
+  --bax-font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --bax-mono: "IBM Plex Mono", "Consolas", "Microsoft YaHei UI", monospace;
+  --bax-bg-rgb: 6 10 25;
+  --bax-app-bg:
+    linear-gradient(90deg, #a8bfda0e 1px, transparent 1px) 0 0 / 58px 54px,
+    linear-gradient(#a8bfda0e 1px, transparent 1px) 0 0 / 58px 54px,
+    radial-gradient(ellipse 95% 30% at 40% 0%, #34435a, #141b2b 51%, transparent),
+    linear-gradient(135deg, #101929, #060a19 75%);
+  --bax-surface: #0d1422;
+  --bax-surface-2: #141f31;
+  --bax-fg: #dae5f3;
+  --bax-soft: #b7c8da;
+  --bax-muted: #a8bfda;
+  --bax-faint: #8496b0;
+  --bax-border: #465670;
+  --bax-divider: #94b8db35;
+  --bax-accent: #f98c5a;
+  --bax-accent-text: #ffb18a;
+  --bax-on-accent: #15101a;
+  --bax-alpha: #a9d7ff;
+  --bax-bravo: #ff9f8a;
+  --bax-friend: #a9d7ff;
+  --bax-foe: #ff9f8a;
+  --bax-good: #8ae2bf;
+  --bax-warn: #ffcb94;
+  --bax-bad: #ff8884;
+  --bax-value: #fff4d5;
+  --bax-radius: 0px;
+  --bax-radius-sm: 0px;
+  --bax-radius-xs: 0px;
+  --bax-card-shadow: 0 5px 24px #03071247;
+  --bax-selected-bg: linear-gradient(90deg, color-mix(in srgb, var(--bax-accent) 21%, transparent), #8e44482b);
+  --bax-selected-edge: var(--bax-accent);
+  --bax-self-edge: var(--bax-accent);
+
+  --bax-brand: #f4f8ff;
+  --bax-brand-size: 26px;
+  --bax-brand-spacing: -1px;
+  --bax-brand-glow: 0 0 12px #b7d6ff70;
+  --bax-nav-layout: rail;
+  --bax-nav-width: 144px;
+  --bax-nav-bg: linear-gradient(175deg, #1a2537, #101928 17%, #080e1c 65%, #121b2a), #101928;
+  --bax-nav-border: #506077;
+  --bax-nav-muted: #b7c8da;
+  --bax-nav-fg: #ffeeec;
+  --bax-nav-index: counter(bax-nav, decimal-leading-zero);
+  --bax-nav-index-color: #889db9;
+  --bax-nav-active-bg: linear-gradient(90deg, color-mix(in srgb, var(--bax-accent) 22%, transparent), transparent);
+  --bax-nav-active-edge: var(--bax-accent-text);
+  --bax-nav-edge-glow: 0 0 2px #fff4d5e6, 0 0 6px 1px var(--bax-accent), 0 0 17px 4px color-mix(in srgb, var(--bax-accent) 35%, transparent);
+  --bax-nav-status-grid:
+    repeating-linear-gradient(0deg, transparent 0 14px, #98b4d238 14px 15px),
+    repeating-linear-gradient(90deg, transparent 0 14px, #98b4d238 14px 15px);
+
+  --bax-masthead: grid;
+  --bax-mast-art: url("./briefing-orbit.webp");
+  --bax-mast-rule: linear-gradient(90deg, #94b9e3aa, #fff, #8299bb 49%, #f6b298 72%, #a5c4ed70);
+  --bax-mast-rule-glow: 0 0 4px #a7d1ff, 0 0 12px 2px #8cc1ff65;
+  --bax-mast-text-glow: 0 0 3px #fff4d555, 0 0 11px #ffe1c84a;
+
+  --bax-overlay-layout: instrument;
+  --bax-overlay-unlocked-border: 1px solid #899bb8;
+  --bax-overlay-fade-depth: .32;
+
+  --bax-player-layout: console;
+  --bax-player-bg: linear-gradient(115deg, #182236, #0b1321 42%, #0c1423 85%);
+  --bax-player-field: #080f1d;
+  --bax-player-glow: 0 0 4px #ffd6b78f, 0 0 14px color-mix(in srgb, var(--bax-accent) 57%, transparent);
+  --bax-radar-layout: instrument;
+  --bax-radar-combat: #ffb280;
+  --bax-radar-preference: #bce1ff;
+  --bax-radar-bg: linear-gradient(0deg, #121c2b, #080f20 15%, #0b1322 90%);
+  --bax-radar-grid:
+    repeating-linear-gradient(90deg, #87abcf24 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(#87abcf24 0 1px, transparent 1px 27px);
+}

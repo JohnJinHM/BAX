@@ -93,9 +93,30 @@
   --bax-nav-surface: var(--bax-surface-2);
   --bax-nav-border: var(--bax-border);
   --bax-nav-bad: var(--bax-bad);
-  /* 每页顶部的刊头（页码、页名与英文代号），none 时不显示 */
+  /* rail：导航项横向铺满，选中时左边缘发光 */
+  --bax-nav-layout: inset;
+  --bax-nav-index-color: var(--bax-nav-muted);
+  --bax-nav-edge-glow: none;
+  --bax-nav-status-grid: none;
+  --bax-brand-glow: none;
+  /* 每页顶部的刊头。none 隐藏，flex 单行，grid 两行叠在全宽背景和标尺上 */
   --bax-masthead: none;
+  --bax-mast-art: none;
+  --bax-mast-rule: none;
+  --bax-mast-rule-glow: none;
+  --bax-mast-text-glow: none;
+  /* 玩家页的全宽列表、分栏读数与仪表装饰分别启用；紧凑雷达始终沿用标准画法。 */
+  --bax-player-layout: standard;
+  --bax-player-bg: var(--bax-surface);
+  --bax-player-field: var(--bax-surface-2);
+  --bax-player-glow: none;
+  --bax-radar-layout: standard;
+  --bax-radar-combat: var(--bax-data);
+  --bax-radar-preference: var(--bax-data);
+  --bax-radar-bg: none;
+  --bax-radar-grid: none;
   /* 悬浮窗标题行：背景、是否铺满到面板边缘（0 或 1），以及标题行里的一套文字与控件颜色 */
+  --bax-overlay-layout: standard;
   --bax-overlay-head-bg: transparent;
   --bax-overlay-head-bleed: 0;
   --bax-overlay-head-fg: var(--bax-fg);

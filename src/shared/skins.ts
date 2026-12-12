@@ -13,6 +13,7 @@ export const skins = [
   { id: "default", get name() { return tr("经典"); }, get description() { return tr("深蓝灰底色、蓝色强调与圆角面板。"); } },
   { id: "thermal", get name() { return tr("热成像"); }, get description() { return tr("冷紫黑底色、橙色热源强调，本方冷蓝、对方热红，取自热成像的铁虹色板。"); } },
   { id: "orbital", get name() { return tr("轨道"); }, get description() { return tr("冷白页面、石墨侧板与国际橙强调，参照七十年代的航天设备手册。"); } },
+  { id: "briefing", get name() { return tr("任务简报"); }, get description() { return tr("深蓝制图台、冰蓝网格与暖橙标记，页首展示地球弧线。"); } },
 ] as const satisfies readonly SkinInfo[];
 
 export type SkinId = (typeof skins)[number]["id"];

@@ -703,7 +703,14 @@ watch(appearance, () => requestAnimationFrame(relayout));
       </div></div>
     </div>
 
-    <div v-if="activeAlert" class="alert">⏰ {{ activeAlert.label }}</div>
+    <div v-if="activeAlert" class="alert">
+      <span class="alert-icon">⏰</span>
+      <svg class="alert-dial" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="9" r="5.5" />
+        <path d="M6 1h4M8 6v3l2 1.5M12 4l1.5-1.5" />
+      </svg>
+      {{ activeAlert.label }}
+    </div>
     <div v-else-if="!hudCover && nextReminder && current?.phase !== 'ended'" class="next">
       {{ tr("{0} · 还有", nextReminder.label) }} <span class="num">{{ reminderTime }}</span>
     </div>
@@ -1238,6 +1245,7 @@ header {
   background: var(--bax-surface-2);
 }
 
+.alert-dial { display: none; }
 .alert {
   margin-top: 6px;
   padding: 4px 8px;
@@ -1484,4 +1492,88 @@ header {
 header:lang(en) { gap: 4px; }
 header:lang(en) .tools { gap: 0; }
 .floating-alert:lang(en), .ready-note:lang(en) { max-width: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+
+/* 侧栏沿用主窗口的地平线和标尺；装饰只占现有留白，保留拖动区和按钮热区。 */
+@container style(--bax-overlay-layout: instrument) {
+  .panel:not(.hud-cover) { isolation: isolate; }
+  header { position: relative; }
+  header::before, header::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+  }
+  header::before {
+    inset: -8px -10px -23px;
+    background: linear-gradient(var(--bax-surface) 5%, transparent 90%),
+      var(--bax-mast-art) 28% bottom / max(100%, 500px) 100% no-repeat;
+    mask-image: linear-gradient(90deg, transparent, black 44%);
+    opacity: calc(.7 * var(--bax-opacity));
+  }
+  header::after {
+    inset: auto 0 -5px;
+    height: 6px;
+    background:
+      repeating-linear-gradient(90deg, var(--bax-soft) 0 1px, transparent 1px 32px),
+      repeating-linear-gradient(90deg, var(--bax-faint) 0 1px, transparent 1px 8px) 0 2px / 100% 2px no-repeat,
+      var(--bax-mast-rule) center / 100% 1px no-repeat;
+    opacity: .8;
+  }
+  .phase {
+    background: linear-gradient(90deg, color-mix(in srgb, currentColor 16%, transparent), transparent);
+    box-shadow: inset 2px 0 currentColor;
+    font-weight: 600;
+  }
+  .map { color: var(--bax-fg); }
+  .timer:not(.replay-id) {
+    position: relative;
+    font-family: var(--bax-mono);
+    letter-spacing: -.05em;
+    text-shadow: var(--bax-player-glow);
+  }
+  .timer:not(.replay-id)::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 2px);
+    top: calc(50% + 12px);
+    width: 4px;
+    height: 4px;
+    background: var(--bax-value);
+    box-shadow: var(--bax-nav-edge-glow);
+    pointer-events: none;
+  }
+  .result-delta { text-shadow: 0 0 10px color-mix(in srgb, currentColor 50%, transparent); }
+  .panel:not(.hud-cover) > .alert {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--bax-accent) 20%, transparent), transparent);
+    box-shadow: inset 2px 0 var(--bax-accent);
+  }
+  .panel:not(.hud-cover) .alert-icon { display: none; }
+  .panel:not(.hud-cover) .alert-dial {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    vertical-align: -2px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+  .team-head {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--bax-muted)) 18%, transparent), transparent 68%);
+  }
+  .team-title { padding-left: 6px; }
+  .team-title::before {
+    content: "";
+    display: inline-block;
+    margin: 0 6px 2px 0;
+    width: 5px;
+    height: 5px;
+    background: currentColor;
+    box-shadow: 0 0 7px currentColor;
+  }
+  .team-avg { color: var(--tone, var(--bax-fg)); }
+  .bar:not(.unknown) .fill {
+    background: linear-gradient(var(--tone), color-mix(in srgb, var(--tone) 52%, transparent));
+    mask-image: repeating-linear-gradient(90deg, black 0 7px, transparent 7px 8px);
+  }
+}
 </style>

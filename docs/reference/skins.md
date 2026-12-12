@@ -1,6 +1,6 @@
 # 皮肤变量
 
-状态：生效 · 更新：2026-12-03
+状态：生效 · 更新：2026-12-11
 
 皮肤机制见 [ADR-0014](../adr/0014-skins.md)。本文列出皮肤可以覆盖的变量、个人调整、内置皮肤的取值依据，以及新增皮肤的步骤。变量的默认值以 [`theme.css`](../../src/shared/theme.css) 为准，各内置皮肤的取值以 [`skins/`](../../src/shared/skins/) 下的同名文件为准，这里只说明用途。
 
@@ -41,7 +41,18 @@
 | `--bax-nav-width` | 导航栏宽度，乘字号倍数 | 168px |
 | `--bax-nav-fg`、`--bax-nav-muted`、`--bax-nav-surface`、`--bax-nav-border`、`--bax-nav-bad` | 导航栏里的一套文字与控件颜色：导航栏在自己的范围内把 `--bax-fg`、`--bax-muted`、`--bax-surface-2`、`--bax-border`、`--bax-bad` 换成它们，用来做深色侧板 | 同全局的那一套 |
 | `--bax-accent-text` | 强调色作文字时的颜色（“本机”标记、收藏星、悬停的名字、实力评级默认色等）；高饱和的强调色只作填充时，给一个更深的同色相 | 同 `--bax-accent` |
-| `--bax-masthead` | 每页顶部刊头的 `display`：页码、页名、英文代号和一道 2px 粗线 | none（不显示） |
+| `--bax-nav-layout` | `rail` 让侧栏导航项贴边铺满，选中项带亮边，底部显示状态网格和版本号 | inset |
+| `--bax-nav-index-color` | 导航编号颜色 | 同 `--bax-nav-muted` |
+| `--bax-brand-glow`、`--bax-nav-edge-glow`、`--bax-nav-status-grid` | 侧栏字标光晕、选中窄边光晕、状态区背景纹理 | none |
+| `--bax-masthead` | 每页刊头的 `display`：`flex` 为单行页码、页名、英文代号和粗线，`grid` 为全宽背景上的两行标题和标尺 | none（不显示） |
+| `--bax-mast-art`、`--bax-mast-rule` | 全宽刊头的本地背景图和标尺亮芯 | none |
+| `--bax-mast-rule-glow`、`--bax-mast-text-glow` | 标尺的 `box-shadow` 和刊头文字的 `text-shadow` | none |
+| `--bax-player-layout` | `console` 启用玩家页的通栏搜索标签、名单高光、分栏读数和双色专精栏 | standard |
+| `--bax-player-bg`、`--bax-player-field`、`--bax-player-glow` | 玩家详情底图、本地搜索框和备注底色、选中玩家 ELO 光晕 | 面板；面板 2；none |
+| `--bax-radar-layout` | `instrument` 启用大雷达的刻度、方形锚点、斜纹填充和透视底图 | standard |
+| `--bax-radar-combat`、`--bax-radar-preference` | 仪表模式下作战效能和单位偏好的折线、数值与图例色 | 同 `--bax-data` |
+| `--bax-radar-bg`、`--bax-radar-grid` | 仪表区背景和向远处淡出的透视网格 | none |
+| `--bax-overlay-layout` | 侧栏标尺、发光计时和队伍分区（instrument 启用） | standard |
 | `--bax-overlay-head-bg`、`--bax-overlay-head-bleed` | 悬浮窗标题行的背景，以及是否铺满到面板边缘（0 或 1） | 透明；0 |
 | `--bax-overlay-head-fg`、`--bax-overlay-head-muted`、`--bax-overlay-head-surface`、`--bax-overlay-head-good`、`--bax-overlay-head-warn`、`--bax-overlay-head-value` | 悬浮窗标题行里的一套颜色，做法同导航栏：替换 `--bax-fg`、`--bax-muted`、`--bax-surface-2`、`--bax-good`、`--bax-warn`、`--bax-overlay-value` | 同全局的那一套 |
 | `--bax-heading-mark`、`--bax-heading-mark-color` | 分区标题前短竖线的宽度与颜色 | 0（不显示）；强调色 |
@@ -117,6 +128,7 @@
 | `default` | 经典 | 深蓝灰底色、蓝色强调、圆角面板；沿用旧版保存的皮肤 ID |
 | `thermal` | 热成像 | 冷紫黑底色、橙色强调，本方冷蓝、对方热红，参照热成像的铁虹色板 |
 | `orbital` | 轨道 | 冷白页面、石墨侧板与国际橙强调，参照七十年代的航天设备手册；唯一的浅色皮肤，每页有刊头 |
+| `briefing` | 任务简报 | 深蓝制图台、地球弧线刊头、暖橙选中亮边，玩家页用暖橙和冰蓝两台仪表 |
 
 “断箭”以项目负责人的设计说明（v0.5，依据 PlayCraft 的游戏画廊截图整理）为起点，再按负责人看过实机构建后的要求调整（2026-11-21），不是游戏官方的设计规范：
 
@@ -147,6 +159,13 @@
 - 状态色都比第一版更饱和：本方钴蓝 `#1d4fb5`、对方深红 `#c21b38`，不知道本机队伍时 Alpha、Bravo 沿用；胜利 `#13733b`、提醒 `#915600`、失败 `#bc1626`。原来按深色底写死的颜色（玩家标签、平局、样本提示、蛆指数五档）在浅底上加深到 4.5:1 以上；白色的专精徽章与单位剪影压成墨色，战后补给方块上的剪影仍是白色。
 - 悬浮窗是冷白铭牌，边框为 45% 墨线；顶上一条石墨色读数条铺满宽度（`--bax-overlay-head-bg`、`--bax-overlay-head-bleed`），放阶段、地图和白色的加宽计时，部署倒计时是琥珀色。浅底半透明叠在游戏画面上会发灰，所以向左淡出只取设置的四分之一深度（默认设置下左缘约 80% 不透明）；ELO 等数字的晕边改用底色。解锁可拖动时边框变成实墨线，读数条上沿显示与导航铭牌相同的四色任务色带。
 - 英文与数字用 Archivo（`@fontsource-variable/archivo` 的 `wdth.css`，带宽度轴 62%～125% 与字重轴），列标题、编号与标注用 IBM Plex Mono（`@fontsource/ibm-plex-mono`，400、500 两个字重），中文用微软雅黑。
+
+“任务简报”沿用已确认的玩家档案原型：
+
+- 刊头的原创地球和弧线从原型导出为随应用打包的 `briefing-orbit.webp`。页码、页名、代号、地理标注、十六进制 UID 和标尺由主窗口独立绘制，紧凑刊头保留文字比例。
+- 侧栏悬浮窗复用地球弧线，计时下方为标尺与暖色光点，名单用双色分区，收起后显示分段计量条。向左淡出取设置深度的 32%。
+- 玩家昵称用 Barlow Semi Condensed，读数用 IBM Plex Mono，中文沿用微软雅黑。名单保留本局关系、标签和备注标记；选中行亮边与侧栏共用光晕。读数按详情面板的宽度换列。
+- 两张大雷达共用原有数据、基准虚线和悬停解释。暖色标作战效能，冷色标单位偏好；标签浮层里的紧凑图和悬浮窗里的只读图沿用标准样式。
 
 ## 新增皮肤
 

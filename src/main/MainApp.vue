@@ -68,6 +68,7 @@ const apiLine = computed(() => {
         <div :class="{ error: snapshot?.log.error }">{{ logLine }}</div>
         <div v-if="apiLine">{{ apiLine }}</div>
         <div v-if="snapshot?.archive.pending">{{ tr("{0} 场在等战报", snapshot.archive.pending) }}</div>
+        <div v-if="appStatus?.update.currentVersion" class="build">BAX　v{{ appStatus.update.currentVersion }}</div>
       </div>
     </nav>
     <main>
@@ -77,6 +78,10 @@ const apiLine = computed(() => {
           <span class="mast-number num">{{ pageNumber }}</span>
           <span class="mast-title">{{ pages[tab].title }}</span>
           <span class="mast-code">{{ pages[tab].code }}</span>
+          <span class="mast-geo">GEO　/　BALTIC<br>LAT　　 55 N<br>LON　　 19 E</span>
+          <span class="mast-location"><strong>BALTIC</strong><br>UID 0x2fa8</span>
+          <span class="mast-index">DB　 LOCAL<br>SYS　 BAX<br>PAGE　 {{ pageNumber }}</span>
+          <span class="mast-rule"></span>
         </header>
         <KeepAlive include="PlayersPanel,RemindersPanel">
           <component :is="panels[tab]" />
@@ -99,6 +104,9 @@ const apiLine = computed(() => {
   border-radius: var(--bax-radius-sm); box-shadow: 0 6px 24px #0005; }
 .dismiss { justify-self: end; padding: 0; width: 28px; height: 28px; background: transparent; border: none; color: var(--bax-muted); font-size: calc(20px * var(--bax-font-scale)); }
 .shell {
+  /* 双行刊头、左栏分界和吸顶玩家名单共用同一高度。 */
+  --mast-height: calc(84px * var(--bax-font-scale));
+  --mast-line: calc(var(--mast-height) * .815);
   display: grid;
   grid-template-columns: calc(var(--bax-nav-width) * var(--bax-font-scale)) minmax(0, 1fr);
   height: 100vh;
@@ -180,7 +188,7 @@ nav > button::before {
   font-family: var(--bax-mono);
   font-size: 0.82em;
   letter-spacing: 0.04em;
-  color: var(--bax-muted);
+  color: var(--bax-nav-index-color);
 }
 
 nav > button.active::before {
@@ -241,6 +249,168 @@ main {
   white-space: nowrap;
 }
 
+.mast-geo, .mast-location, .mast-index, .mast-rule, .build { display: none; }
+
+/* 全宽导航项。窄窗口沿用顶部的横排导航。 */
+@media (min-width: 651px) {
+  @container style(--bax-nav-layout: rail) {
+    nav { gap: 0; padding: 0 0 18px; overflow-y: auto; }
+    .brand-row {
+      min-height: calc(var(--mast-line) + 1px);
+      padding: 0;
+      margin-bottom: calc(13px * var(--bax-density));
+      justify-content: center;
+      grid-template-columns: auto auto;
+      border-bottom: 1px solid var(--bax-divider);
+    }
+    .brand { font: italic 900 1em/1 "Inter Variable", sans-serif; text-shadow: var(--bax-brand-glow); }
+    nav > button {
+      position: relative;
+      min-height: calc(45px * var(--bax-font-scale));
+      padding-inline: 13% 6%;
+      border-block: 1px solid transparent;
+    }
+    nav > button:lang(en) { font-family: "Barlow Semi Condensed", var(--bax-font); }
+    nav > button:hover:not(.active) { background: var(--bax-row-hover); }
+    nav > button.active {
+      border-color: color-mix(in srgb, var(--bax-accent) 22%, transparent);
+      font-weight: 600;
+      box-shadow: none;
+    }
+    nav > button.active::after {
+      content: "";
+      position: absolute;
+      inset: 7% auto 7% 0;
+      width: var(--bax-nav-active-edge-width);
+      background: var(--bax-value);
+      box-shadow: var(--bax-nav-edge-glow);
+    }
+    .status { padding-inline: 12%; overflow-wrap: anywhere; }
+    .status::before {
+      content: "";
+      display: block;
+      height: clamp(0px, 100vh - 540px * var(--bax-font-scale), 90px);
+      margin-block: 14px;
+      background: var(--bax-nav-status-grid);
+      mask-image: linear-gradient(transparent, #0008);
+      border-bottom: 1px solid var(--bax-muted);
+    }
+    .build { display: block; margin-top: 6px; font: 0.92em var(--bax-mono); color: var(--bax-faint); }
+  }
+}
+
+/* 双行刊头：背景铺到工作区两侧，正文保留自己的内边距。 */
+@container style(--bax-masthead: grid) {
+  .panel-content {
+    --panel-inset: calc(17px * var(--bax-density));
+    padding: 0 var(--panel-inset) var(--panel-inset);
+  }
+  .masthead {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    grid-template-columns: auto 1fr;
+    align-content: center;
+    align-items: center;
+    row-gap: 2px;
+    min-height: var(--mast-height);
+    margin: 0 calc(-1 * var(--panel-inset));
+    padding: 0 2.6% calc(10px * var(--bax-font-scale));
+    border: none;
+    color: var(--bax-nav-fg);
+    text-shadow: var(--bax-mast-text-glow);
+  }
+  .masthead::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--bax-mast-art) center / 100% 100% no-repeat;
+    mask-image: linear-gradient(90deg, transparent 2%, black 22% 92%, transparent);
+  }
+  .mast-number {
+    grid-row: 1 / 3;
+    padding-right: calc(14px * var(--bax-density));
+    border-right: 1px solid color-mix(in srgb, var(--bax-value) 50%, transparent);
+    font: 500 calc(38px * var(--bax-font-scale))/.96 var(--bax-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    letter-spacing: -.07em;
+    color: var(--bax-value);
+  }
+  .mast-title { font-size: calc(19px * var(--bax-font-scale)); font-weight: 600; letter-spacing: .1em; line-height: 1.1; }
+  .mast-title:lang(en) { font-family: "Barlow Semi Condensed", var(--bax-font); letter-spacing: .025em; }
+  .mast-code { margin-left: 0; color: var(--bax-fg); font-size: calc(11px * var(--bax-font-scale)); }
+  /* 标注锚点跟随底图，字形独立于刊头的宽高比。 */
+  .mast-geo, .mast-location {
+    display: block;
+    position: absolute;
+    font: calc(10px * var(--bax-font-scale))/1.35 var(--bax-mono);
+    white-space: nowrap;
+    text-shadow: none;
+  }
+  .mast-geo {
+    top: 10%;
+    left: max(26%, calc(215px * var(--bax-font-scale)));
+    color: var(--bax-muted);
+    font-size: calc(9px * var(--bax-font-scale));
+    line-height: 1.25;
+    opacity: .7;
+  }
+  .mast-location {
+    left: 75.33%;
+    top: 6%;
+    padding-left: 14px;
+    color: var(--bax-nav-fg);
+    -webkit-text-stroke: 2px var(--bax-surface);
+    paint-order: stroke fill;
+    text-shadow: 0 0 5px var(--bax-surface);
+  }
+  .mast-location strong { color: var(--bax-value); font-size: 1.1em; }
+  .mast-location::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 0;
+    height: calc(var(--mast-height) * .557 - 7px);
+    width: 10px;
+    border: solid var(--bax-value);
+    border-width: 1px 0 0 1px;
+  }
+  .mast-index {
+    display: block;
+    position: absolute;
+    top: 13%;
+    right: 2.6%;
+    text-align: right;
+    color: var(--bax-muted);
+    font: 10px/1.4 var(--bax-mono);
+    letter-spacing: .07em;
+    text-shadow: none;
+  }
+  .mast-rule {
+    display: block;
+    position: absolute;
+    inset: var(--mast-line) 0 auto;
+    height: 1px;
+    background: var(--bax-mast-rule);
+    box-shadow: var(--bax-mast-rule-glow);
+  }
+  .mast-rule::after {
+    content: "";
+    position: absolute;
+    inset: -4px 2%;
+    background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 5.56%);
+    opacity: .65;
+  }
+  @container workspace (max-width: 900px) {
+    .mast-geo { display: none; }
+  }
+  @container workspace (max-width: 680px) {
+    .mast-index, .mast-location { display: none; }
+    .masthead::before { inset-inline: -12% -23%; mask-image: linear-gradient(90deg, transparent 18%, black 55%); }
+  }
+}
+
 @media (max-width: 650px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   nav { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bax-border); box-shadow: none; }
@@ -251,6 +421,10 @@ main {
   nav button.active { box-shadow: inset 0 -2px 0 var(--bax-nav-active-edge); }
   .status { display: none; }
   .panel-content { padding: calc(12px * var(--bax-density)); }
+  @container style(--bax-masthead: grid) {
+    .panel-content { --panel-inset: calc(12px * var(--bax-density)); padding-top: 0; }
+    .mast-title { grid-row: 1 / 3; }
+  }
   .mast-number { font-size: calc(30px * var(--bax-font-scale)); }
   .mast-title { font-size: calc(18px * var(--bax-font-scale)); }
   .mast-code { display: none; }

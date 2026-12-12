@@ -285,9 +285,104 @@ li.active {
   gap: 0 8px;
 }
 
+@container style(--bax-player-layout: console) {
+  .layout {
+    grid-template-columns: clamp(16em, 29.5%, calc(300px * var(--bax-font-scale))) minmax(0, 1fr);
+    gap: 1.5%;
+  }
+  .layout > .card {
+    min-width: 0;
+    border-image: linear-gradient(90deg, var(--bax-fg) 0 6px, var(--bax-border) 6px calc(100% - 6px), var(--bax-fg) calc(100% - 6px)) 1 0;
+    box-shadow: inset 1px 0 var(--bax-border), inset -1px 0 var(--bax-border), var(--bax-card-shadow);
+  }
+  .list {
+    --inset: calc(12px * var(--bax-density));
+    padding: 0 var(--inset);
+    max-height: calc(100vh - var(--mast-height) - var(--panel-inset, 17px));
+    scrollbar-width: thin;
+  }
+  .sources, ul { margin-inline: calc(-1 * var(--inset)); }
+  .sources { gap: 0; margin-bottom: 13px; }
+  .sources button {
+    min-height: calc(38px * var(--bax-density));
+    padding-inline: 4px;
+    border: 0;
+    border-bottom: 1px solid var(--bax-divider);
+    background: var(--bax-surface-2);
+    font-size: calc(13px * var(--bax-font-scale));
+  }
+  .sources button[aria-pressed="true"] {
+    font-weight: 600;
+    color: var(--bax-nav-fg);
+    border-color: var(--bax-accent-text);
+    background: linear-gradient(var(--bax-surface-2), color-mix(in srgb, var(--bax-accent) 19%, transparent));
+  }
+  .search, .list-controls select { font-size: calc(12px * var(--bax-font-scale)); }
+  .search { background: var(--bax-player-field); min-height: 33px; text-align: center; }
+  .search::placeholder { color: var(--bax-muted); }
+  .list-controls { grid-template-columns: 1fr 1.2fr; gap: 7px; }
+  .list-controls select { padding-block: 5px; }
+  .list > p[role="status"] {
+    display: flex;
+    justify-content: space-between;
+    margin: 13px 0 5px;
+    font: calc(11px * var(--bax-font-scale))/1.5 var(--bax-mono);
+  }
+  .list > p[role="status"]::after { content: "ELO"; letter-spacing: .12em; }
+  li {
+    position: relative;
+    padding: var(--inset) 13px;
+    border-top: 1px solid var(--bax-divider);
+  }
+  li:focus-visible { outline-offset: -2px; }
+  li.active {
+    color: var(--bax-nav-fg);
+    border-color: color-mix(in srgb, var(--bax-selected-edge) 45%, transparent);
+    box-shadow: inset 0 -1px color-mix(in srgb, var(--bax-selected-edge) 32%, transparent);
+  }
+  li.active::before {
+    content: "";
+    position: absolute;
+    inset: 5px auto 5px 0;
+    width: 2px;
+    background: var(--bax-value);
+    box-shadow: var(--bax-nav-edge-glow);
+  }
+  .name, .elo { font-size: calc(15px * var(--bax-font-scale)); line-height: 1.35; font-weight: 600; }
+  .elo { font-family: var(--bax-mono); }
+  li.active .elo { color: var(--bax-value); text-shadow: var(--bax-player-glow); }
+  .row-sub {
+    justify-content: space-between;
+    gap: 0 4px;
+    margin-top: 5px;
+    font: calc(11px * var(--bax-font-scale))/1.5 var(--bax-mono);
+  }
+  .row-sub > span { white-space: nowrap; font-size: inherit; }
+  li.active .row-sub { color: color-mix(in srgb, var(--bax-soft), var(--bax-accent-text) 38%); }
+}
+
 /* Available panel width, including the user’s font scale, governs split view. */
 @container workspace (max-width: 49em) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout { grid-template-columns: minmax(0, 1fr); row-gap: calc(16px * var(--bax-density)); }
   .list { position: static; max-height: min(210px, 32vh); overflow: auto; }
+}
+@container workspace (max-width: 49em) and style(--bax-player-layout: console) {
+  .list { max-height: 14em; }
+  .sources { margin-bottom: 5px; }
+  .sources button { min-height: 2.3em; }
+  .list > p[role="status"] { margin-block: 6px 3px; }
+  .list-controls { margin-top: 0; }
+  .list-controls label { gap: 1px; }
+  li { padding-block: 7px; }
+}
+@container workspace (28em <= width <= 49em) and style(--bax-player-layout: console) {
+  .list:has(> .search) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    column-gap: 8px;
+    align-items: end;
+  }
+  .list > :not(.search, .list-controls) { grid-column: 1 / -1; }
+  .search { min-width: 0; min-height: 30px; }
 }
 </style>

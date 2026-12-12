@@ -236,24 +236,28 @@ async function refresh(id: number, manual = true) {
 <template>
   <section class="card detail">
     <div class="row head">
-      <div class="identity">
-        <h2 :class="{ 'banned-nickname': detail?.profile?.rank === -1 && nickname }">{{ title }}</h2>
-        <PlayerBanBadge v-if="detail?.profile?.rank === -1" />
-        <UnitPreferenceBadge :preference="preference" />
-        <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
-        <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
-          :disabled="savingFavorites.has(id)" :aria-label="tr('收藏玩家')" :title="detail.isFavorite ? tr('取消收藏') : tr('收藏玩家')" @click="toggleFavorite">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9Z" />
-          </svg>
-        </button>
+      <div class="dossier">
+        <div class="identity">
+          <h2 :class="{ 'banned-nickname': detail?.profile?.rank === -1 && nickname }">{{ title }}</h2>
+          <PlayerBanBadge v-if="detail?.profile?.rank === -1" />
+          <UnitPreferenceBadge :preference="preference" />
+          <PlayerBadges page="profile" :row="archiveBadges(id, snapshot?.current, detail?.profile, detail?.traceCount)" />
+          <button v-if="detail" type="button" class="favorite" :aria-pressed="detail.isFavorite"
+            :disabled="savingFavorites.has(id)" :aria-label="tr('收藏玩家')" :title="detail.isFavorite ? tr('取消收藏') : tr('收藏玩家')" @click="toggleFavorite">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9Z" />
+            </svg>
+          </button>
+        </div>
+        <PlayerRatingBadge detailed :rating="playerRating" />
+        <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating?.strength ? tr("正在更新评级…") : tr("正在计算评级…") }}</span>
+        <span v-if="detail?.isSelf" class="tag">{{ tr("本机") }}</span>
+        <div class="metadata">
+          <span class="hint">ID {{ id }}</span>
+          <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">{{ tr("日志名 {0}", detail.logName) }}</span>
+          <span v-if="detail?.steamId || searchHit?.steam_id" class="hint">Steam64 {{ detail?.steamId ?? searchHit?.steam_id }}</span>
+        </div>
       </div>
-      <PlayerRatingBadge detailed :rating="playerRating" />
-      <span v-if="refreshing && showStrength" class="hint" role="status">{{ playerRating?.strength ? tr("正在更新评级…") : tr("正在计算评级…") }}</span>
-      <span v-if="detail?.isSelf" class="tag">{{ tr("本机") }}</span>
-      <span class="hint">ID {{ id }}</span>
-      <span v-if="detail?.logName && detail.logName !== detail.name" class="hint">{{ tr("日志名 {0}", detail.logName) }}</span>
-      <span v-if="detail?.steamId || searchHit?.steam_id" class="hint">Steam64 {{ detail?.steamId ?? searchHit?.steam_id }}</span>
       <div class="refresh">
         <small v-if="detail?.firstSeenAt != null && archiveReady && !hasSyncedFights && !refreshing" class="hint first-sync">
           {{ tr("尚未查询近期战局，当前统计仅基于本地战报。") }}
@@ -281,14 +285,14 @@ async function refresh(id: number, manual = true) {
     </div>
     <div class="radars">
       <PlayerRadar :title="tr('作战效能')" :axes="combatAxes" :values="averages.combat" :games="averages.games" :destruction-games="averages.destructionGames" :loss-games="averages.lossGames" :efficiency-games="averages.efficiencyGames" />
-      <PlayerRadar :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
+      <PlayerRadar class="preference" :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
       <p v-if="archiveReady && Math.min(averages.destructionGames, averages.lossGames, averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">{{ tr("部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。") }}</p>
     </div>
     </div>
     <p v-else-if="loading" class="hint">{{ tr("正在读取…") }}</p>
 
     <template v-if="detail">
-      <h3>{{ tr("备注") }}</h3>
+      <h3 data-code="NOTES">{{ tr("备注") }}</h3>
       <textarea
         v-model="noteDraft"
         :aria-label="tr('玩家备注')"
@@ -305,7 +309,7 @@ async function refresh(id: number, manual = true) {
         <span v-if="noteMessage" :class="noteMessage.ok ? 'ok' : 'error'">{{ noteMessage.text }}</span>
       </div>
 
-      <h3>{{ tr("专精使用") }}</h3>
+      <h3 data-code="SPECIALIZATIONS">{{ tr("专精使用") }}</h3>
       <div class="faction-specs">
         <section v-for="faction in factionFavorites" :key="faction.id">
           <h4>{{ tr("{0}常用专精", faction.name) }}</h4>
@@ -355,6 +359,7 @@ async function refresh(id: number, manual = true) {
 .head h2 {
   margin: 0;
 }
+.dossier, .metadata { display: contents; }
 
 .faction-specs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:12px;}
 .faction-specs h4 {margin:0 0 5px;font-size:inherit;}
@@ -444,6 +449,132 @@ textarea {
 textarea:focus {
   outline: none;
   border-color: var(--bax-accent);
+}
+
+@container style(--bax-player-layout: console) {
+  .detail { background: var(--bax-player-bg); padding-top: calc(10px * var(--bax-density)); }
+  .head { padding-bottom: calc(9px * var(--bax-density)); border-bottom: 1px solid var(--bax-divider); }
+  .dossier, .metadata {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .dossier { flex: 1 1 17em; }
+  .identity { gap: 5px; }
+  .identity h2 {
+    font: 700 calc(20px * var(--bax-font-scale))/1.1 "Barlow Semi Condensed", var(--bax-font);
+    color: var(--bax-brand);
+    letter-spacing: .015em;
+  }
+  .metadata { flex-basis: 100%; row-gap: 2px; }
+  .metadata .hint, textarea + .row .hint { font: calc(11px * var(--bax-font-scale))/1.4 var(--bax-mono); }
+  .refresh { flex: 0 1 auto; justify-content: end; }
+  .refresh button, textarea + .row button { font-size: calc(12px * var(--bax-font-scale)); padding: 5px 11px; }
+  .overview { margin: 0; align-items: center; }
+  .stats { gap: calc(12px * var(--bax-density)) 0; padding-block: calc(12px * var(--bax-density)); }
+  .stats div { row-gap: 0; }
+  .stats div:nth-child(even) { padding-left: .8em; border-left: 1px solid var(--bax-divider); }
+  .stats span { line-height: calc(26px * var(--bax-font-scale)); }
+  .stats .num { font-family: var(--bax-mono); font-weight: 500; font-size: calc(18px * var(--bax-font-scale)); }
+  .stats .big { font-weight: 700; font-size: calc(24px * var(--bax-font-scale)); letter-spacing: .02em; text-shadow: var(--bax-player-glow); }
+  .detail > h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: calc(14px * var(--bax-density));
+    font-size: inherit;
+    color: var(--bax-fg);
+    letter-spacing: .04em;
+  }
+  .detail > h3:lang(zh)::before {
+    content: attr(data-code);
+    order: 1;
+    color: var(--bax-muted);
+    font: calc(10px * var(--bax-font-scale)) var(--bax-mono);
+    letter-spacing: .13em;
+  }
+  .detail > h3::after {
+    content: "";
+    order: 2;
+    flex: 1;
+    height: 5px;
+    background: linear-gradient(var(--bax-divider), var(--bax-divider)) center / 100% 1px no-repeat;
+    border-right: 1px solid var(--bax-muted);
+  }
+  textarea {
+    display: block;
+    height: 4.4em;
+    padding: 7px 10px;
+    background: var(--bax-player-field);
+    font-size: calc(13px * var(--bax-font-scale));
+  }
+  textarea + .row { margin-top: 8px; gap: 11px; }
+  textarea + .row button.primary:disabled {
+    opacity: 1;
+    color: var(--bax-accent-text);
+    background: color-mix(in srgb, var(--bax-accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--bax-accent) 48%, transparent);
+    font-weight: 400;
+  }
+  .faction-specs { gap: 16px; }
+  .faction-specs section {
+    --side: var(--bax-alpha);
+    font-size: calc(12px * var(--bax-font-scale));
+    padding: 7px 10px;
+    background: linear-gradient(105deg, color-mix(in srgb, var(--side) 13%, transparent), color-mix(in srgb, var(--side) 4%, transparent));
+    border-left: 2px solid var(--side);
+  }
+  .faction-specs section + section { --side: var(--bax-bravo); }
+  .faction-specs h4 { color: var(--side); }
+  .favorite-pair { margin: 0; }
+  .favorite-pair small, .spec-count { font: calc(12px * var(--bax-font-scale)) var(--bax-mono); color: var(--bax-fg); }
+  .faction-specs + .hint { margin-top: 8px; font-size: calc(11px * var(--bax-font-scale)); }
+  .spec-track { height: 6px; mask-image: repeating-linear-gradient(90deg, currentColor 0 calc(5% - 1px), transparent calc(5% - 1px) 5%); }
+}
+
+@container (max-width: 760px) and style(--bax-player-layout: console) {
+  .overview { gap: 0; }
+  .overview .stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .stats div:nth-child(n) { padding-left: min(2cqi, 12px); border-left: 1px solid var(--bax-divider); }
+  .stats div:nth-child(5n+1) { padding-left: 0; border-left: none; }
+}
+@container (max-width: 34em) and style(--bax-player-layout: console) {
+  .overview .stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5em), 1fr)); gap: 8px; }
+  .stats div:nth-child(n) { padding: 0; border: none; }
+  .stats .num:not(.big) { font-size: calc(16px * var(--bax-font-scale)); }
+}
+
+@container style(--bax-radar-layout: instrument) {
+  .radars {
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    gap: 0;
+    margin-right: calc(-16px * var(--bax-density));
+    border-block: 1px solid var(--bax-border);
+    background: var(--bax-radar-bg);
+  }
+  .radars::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: auto -20% -27%;
+    height: 65%;
+    background: var(--bax-radar-grid);
+    transform: perspective(135px) rotateX(60deg);
+    mask-image: linear-gradient(transparent, currentColor 83%);
+  }
+  .radar + .radar { border-left: 1px solid var(--bax-divider); }
+  .sample-warning { padding: 3px 12px 9px; }
+}
+@container (max-width: 760px) and style(--bax-radar-layout: instrument) {
+  .radars { margin-left: calc(-16px * var(--bax-density)); }
+}
+@container (max-width: 470px) and style(--bax-radar-layout: instrument) {
+  .radar + .radar { border-left: 0; border-top: 1px solid var(--bax-divider); }
 }
 
 </style>
