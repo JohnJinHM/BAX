@@ -240,9 +240,7 @@ function previewEnemy(lineup: RosterLineup, revision: number): EnemyAirStatus {
   // The checked-in example contains one five-opponent forecast, not per-player archives.
   // Only the native predictor can recalculate calibrated quantity ranges for a different lineup.
   const pair = (v: number[]): [number, number] => [v[0], v[1]];
-  const rows = (list: typeof forecastExample.later) => list.filter(keep).map(r => ({
-    ...r, otherLongRange: r.otherLongRange.map(pair),
-  }));
+  const rows = (list: EnemyAirStatus["later"]) => list.filter(keep);
   const example = forecastExample;
   const fullSample = !country && opponents === example.opponents && !Object.keys(lineup.sides).length && !Object.keys(lineup.names).length;
   return { ...example, matchKey: `${m?.matchId}:${m?.discoveredAt}`, revision, lineup, opponents,

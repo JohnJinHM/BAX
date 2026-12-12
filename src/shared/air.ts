@@ -35,7 +35,7 @@ export interface AirCard extends AirDelays {
 
 export interface AirCandidate {
   unitId: number; name: string; image: string; role: number; cost: number | null;
-  percent: number; games: number; players: number; weapons: string[]; kitGames: number; otherLongRange: [number, number][];
+  percent: number; games: number; players: number; weapons: string[];
 }
 export interface EnemyAirStatus {
   lineup: RosterLineup; revision: number;

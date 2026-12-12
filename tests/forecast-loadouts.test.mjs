@@ -62,10 +62,17 @@ test('forecast rows show two named stores, orange only on ARM, and overflow by d
     assert.doesNotMatch(post, /调整分队|收起分队/);
     assert.match(deployment, /F-22/);
     assert.doesNotMatch(await renderToString(h(Forecast, { post: true, forecast: sample })), /首波直升机|Ka-52 Alligator/);
-    const su = archive.later.find(r => r.name === 'Su-34');
+    const su = { ...archive.later.find(r => r.name === 'Su-34'), cost: 435,
+      weapons: ['2× Kh-31P', '6× ODAB-500', '2× R-73', '2× R-77-1', '1× GSh-30-1'] };
     const render = weapons => renderToString(h(Forecast, { post: true,
       forecast: { ...archive, later: [{ ...su, weapons }] } }));
     const row = await render(su.weapons);
+    const variants = await renderToString(h(Forecast, { post: true, forecast: { ...archive, later: [
+      { ...su, percent: 40, weapons: ['2× Kh-31P', '2× R-73', '1× GSh-30-1'] },
+      { ...su, percent: 15, weapons: ['2× Kh-31P', '2× R-77-1', '1× GSh-30-1'] },
+    ] } }));
+    assert.match(variants, /2× R-73[^]*?≈40%[^]*?2× R-77-1[^]*?≈15%/);
+    assert.equal((variants.match(/2× R-73</g) ?? []).length, 1);
     assert.match(row, /class="(?:arm weapon|weapon arm)"[^]*?2× Kh-31P/);
     assert.match(row, /class="weapon"[^]*?6× ODAB-500/);
     assert.match(row, /<button[^>]*class="extra air-action"[^>]*aria-expanded="false"[^>]*>\+3</);

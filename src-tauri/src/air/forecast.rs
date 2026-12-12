@@ -53,8 +53,8 @@ fn planes() -> &'static BTreeMap<i64, Plane> {
 }
 type Mount = (u8, u32, Vec<(u8, String, u32)>);
 // Price and weapons refer to the same observed configuration.
-type Kit = (Vec<String>, Option<i64>);
-type Key = (i64, u8);
+// A canonical display kit includes quantities. A price change alone is not a new kit.
+type Key = (i64, u8, Vec<String>);
 impl Plane {
     fn loadout(&self, options: &[i64]) -> (u8, u32, Vec<String>) {
         let mut mounts = self.fixed.clone();
@@ -146,9 +146,6 @@ pub struct Candidate {
     pub players: u32,
     pub weapons: Vec<String>,
     pub cost: Option<i64>,
-    pub kit_games: u32,
-    /// Other observed long-range configurations, with their own phase probabilities.
-    pub other_long_range: Vec<(u8, u8)>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,11 +168,20 @@ pub struct Forecast {
 #[derive(Debug, Default)]
 struct PlayerGame {
     country: Option<Country>,
-    seen: [BTreeMap<Key, BTreeSet<Kit>>; 3],
+    seen: [BTreeMap<Key, Option<i64>>; 3],
     opening: u32,
     opening_helis: u32,
     nukes: u32,
 }
+impl PlayerGame {
+    fn observe(&mut self, phase: usize, key: Key, cost: Option<i64>) {
+        let price = self.seen[phase].entry(key).or_default();
+        if price.is_none() {
+            *price = cost;
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Game {
     end: i64,
@@ -272,10 +278,11 @@ fn parse(raw: &str) -> Option<Game> {
                 }
                 let (role, _, labels) = plane.loadout(&u.option_ids);
                 game.opening_helis += 1;
-                game.seen[HELIS]
-                    .entry((uid, role))
-                    .or_default()
-                    .insert((labels, bax_core::loadout::recorded_cost(u.cost.as_ref())));
+                game.observe(
+                    HELIS,
+                    (uid, role, labels),
+                    bax_core::loadout::recorded_cost(u.cost.as_ref()),
+                );
                 continue;
             }
             let ts = u.spawn_time.filter(|t| *t > 0)?;
@@ -286,11 +293,9 @@ fn parse(raw: &str) -> Option<Game> {
             let (flags, n, labels) = plane.loadout(&u.option_ids);
             game.nukes += n;
             if n == 0 {
-                game.seen[late].entry((uid, flags)).or_default().insert((
-                    labels,
-                    bax_core::loadout::recorded_cost(u.cost.as_ref())
-                        .or_else(|| super::model::loadout(uid, &u.option_ids).map(|kit| kit.cost)),
-                ));
+                let cost = bax_core::loadout::recorded_cost(u.cost.as_ref())
+                    .or_else(|| super::model::loadout(uid, &u.option_ids).map(|kit| kit.cost));
+                game.observe(late, (uid, flags, labels), cost);
             }
         }
         players.insert(id, game);
@@ -302,37 +307,29 @@ fn parse(raw: &str) -> Option<Game> {
 }
 
 fn candidates(hist: &[Vec<&PlayerGame>], pool: &[&PlayerGame], phase: usize) -> Vec<Candidate> {
-    let mut bg = BTreeMap::<Key, usize>::new();
+    let mut bg = BTreeMap::<&Key, usize>::new();
     for p in pool {
-        for k in p.seen[phase].keys() {
-            *bg.entry(*k).or_default() += 1
+        for key in p.seen[phase].keys() {
+            *bg.entry(key).or_default() += 1;
         }
     }
-    let mut keys = BTreeSet::new();
-    for p in hist.iter().flatten() {
-        keys.extend(p.seen[phase].keys().copied())
-    }
-    let mut best = BTreeMap::<i64, (Candidate, f64)>::new();
-    let mut long_range = BTreeMap::<i64, Vec<(u8, u8)>>::new();
-    let rank = |c: &Candidate| {
-        let order = phase_rank(phase, c.role);
-        if phase == HELIS {
-            (order, 0)
-        } else {
-            (u8::from(c.games < 2), order)
-        }
-    };
+    let keys: BTreeSet<_> = hist
+        .iter()
+        .flatten()
+        .flat_map(|p| p.seen[phase].keys())
+        .collect();
+    let mut rows = Vec::new();
     for key in keys {
-        let prior = bg.get(&key).copied().unwrap_or(0) as f64 / pool.len().max(1) as f64;
+        let prior = bg.get(key).copied().unwrap_or(0) as f64 / pool.len().max(1) as f64;
         let (mut none, mut games, mut players) = (1., 0, 0);
-        let mut kits = BTreeMap::<&Kit, u32>::new();
+        let mut prices = BTreeMap::<i64, u32>::new();
         for h in hist {
             let mut hits = 0;
             for p in h {
-                if let Some(w) = p.seen[phase].get(&key) {
+                if let Some(price) = p.seen[phase].get(key) {
                     hits += 1;
-                    for kit in w {
-                        *kits.entry(kit).or_default() += 1;
+                    if let Some(cost) = price {
+                        *prices.entry(*cost).or_default() += 1;
                     }
                 }
             }
@@ -341,56 +338,33 @@ fn candidates(hist: &[Vec<&PlayerGame>], pool: &[&PlayerGame], phase: usize) -> 
             players += u32::from(hits > 0);
         }
         let prob = 1. - none;
-        let percent = ((prob * 20.).round() as u8) * 5;
-        if key.1 & (R37 | AIM174) != 0 {
-            long_range.entry(key.0).or_default().push((key.1, percent));
-        }
         if prob < 0.075 {
             continue;
         }
         let pl = &planes()[&key.0];
-        // Count at most once per kit per player-game, and display one co-observed kit.
-        let ((weapons, cost), kit_games) = kits
-            .into_iter()
-            .max_by(|(a, n), (b, m)| n.cmp(m).then_with(|| b.cmp(a)))
-            .map(|(k, n)| (k.clone(), n))
-            .unwrap_or_default();
         let row = Candidate {
             unit_id: key.0,
             name: pl.name.clone(),
             image: pl.image.clone(),
             role: key.1,
-            percent,
+            percent: ((prob * 20.).round() as u8) * 5,
             games,
             players,
-            weapons,
-            cost,
-            kit_games,
-            other_long_range: Vec::new(),
+            weapons: key.2.clone(),
+            cost: prices
+                .into_iter()
+                .max_by_key(|(_, count)| *count)
+                .map(|(cost, _)| cost),
         };
-        if best
-            .get(&key.0)
-            .is_none_or(|(old, p)| rank(&row) < rank(old) || (rank(&row) == rank(old) && prob > *p))
-        {
-            best.insert(key.0, (row, prob));
-        }
+        rows.push((row, prob));
     }
-    let mut rows: Vec<_> = best.into_values().collect();
     rows.sort_by(|(a, p), (b, q)| {
         phase_rank(phase, a.role)
             .cmp(&phase_rank(phase, b.role))
             .then_with(|| q.total_cmp(p))
             .then(a.unit_id.cmp(&b.unit_id))
     });
-    rows.into_iter()
-        .map(|(mut r, _)| {
-            r.other_long_range = long_range.remove(&r.unit_id).unwrap_or_default();
-            r.other_long_range.retain(|(role, _)| *role != r.role);
-            r.other_long_range
-                .sort_by_key(|(_, p)| std::cmp::Reverse(*p));
-            r
-        })
-        .collect()
+    rows.into_iter().map(|(r, _)| r).collect()
 }
 fn range(
     hist: &[Vec<&PlayerGame>],
@@ -580,7 +554,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [259, 46, 263, 267, 611]
         );
-        assert_eq!(rows[1]["kitGames"], 1);
+        assert_eq!(rows[1]["games"], 1);
         assert!(
             rows[1]["weapons"]
                 .as_array()
@@ -710,6 +684,43 @@ mod tests {
     }
 
     #[test]
+    fn different_players_same_plane_distinct_kits_have_independent_probabilities() {
+        let make = |option, cost| {
+            let data: BTreeMap<_, _> = (0..10)
+                .map(|p| {
+                    (
+                        p.to_string(),
+                        json!({
+                            "TeamId": p/5, "UnitData": {
+                                "a":{"Id":286,"SpawnTime":123,"Cost":cost,"OptionIds":[option]},
+                                "b":{"Id":286,"SpawnTime":145,"Cost":415,"OptionIds":[option]}
+                            }
+                        }),
+                    )
+                })
+                .collect();
+            parse(&json!({"matchInfo":{"StartTime":100,"EndTime":1200,"Data":data}}).to_string())
+                .unwrap()
+        };
+        let a = make(879, 405);
+        let b = make(882, 420);
+        let (x, y) = (&a.players[&0], &b.players[&1]);
+        let empty = PlayerGame::default();
+        let rows = candidates(&[vec![x, x], vec![y, &empty]], &[x, y, &empty, &empty], 0);
+        assert_eq!(rows.len(), 2);
+        // Each kit's prior is 1/4. Union of smoothed per-player probabilities, rounded to 5%.
+        assert_eq!(
+            (rows[0].games, rows[0].players, rows[0].percent),
+            (2, 1, 65)
+        );
+        assert_eq!(
+            (rows[1].games, rows[1].players, rows[1].percent),
+            (1, 1, 45)
+        );
+        assert_ne!(rows[0].weapons, rows[1].weapons);
+    }
+
+    #[test]
     fn repeated_hardpoints_and_typical_kits_are_observed_together() {
         let cj = &planes()[&286];
         let (role, _, two) = cj.loadout(&[879]);
@@ -717,16 +728,16 @@ mod tests {
         assert_eq!(role & ARM, ARM);
         assert!(two.contains(&"2× AGM-88 HARM".to_owned()));
         assert!(four.contains(&"4× AGM-88 HARM".to_owned()));
-        let key = (286, role);
         let mut a = PlayerGame::default();
-        a.seen[1].insert(
-            key,
-            BTreeSet::from([(two.clone(), Some(405)), (four, Some(420))]),
-        );
+        a.observe(1, (286, role, two.clone()), Some(405));
+        a.observe(1, (286, role, four.clone()), Some(420));
         let mut b = PlayerGame::default();
-        b.seen[1].insert(key, BTreeSet::from([(two.clone(), Some(405))]));
+        b.observe(1, (286, role, two.clone()), Some(405));
         let rows = candidates(&[vec![&a, &b]], &[&a, &b], 1);
-        assert_eq!(rows[0].kit_games, 2);
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].games, rows[0].percent), (2, 100));
+        assert_eq!((rows[1].games, rows[1].percent), (1, 50));
+        assert_eq!(rows[1].weapons, four);
         assert_eq!(rows[0].weapons, two);
         assert_eq!(rows[0].cost, Some(405));
     }
@@ -782,17 +793,17 @@ mod tests {
     }
 
     #[test]
-    fn one_row_per_type_and_distinct_unknown_and_zero() {
+    fn one_row_per_kit_and_distinct_unknown_and_zero() {
         let mut p = PlayerGame::default();
         for key in [(315, R37), (291, GROUND), (291, ARM), (297, AA)] {
-            p.seen[1].insert(key, BTreeSet::new());
+            p.observe(1, (key.0, key.1, vec![]), None);
         }
         let hist = vec![vec![&p, &p], vec![]];
         let pool = vec![&p];
         let rows = candidates(&hist, &pool, 1);
         assert_eq!(
             rows.iter().map(|r| r.role).collect::<Vec<_>>(),
-            [ARM, R37, AA]
+            [ARM, GROUND, R37, AA]
         );
         assert!(
             rows.iter()
@@ -868,12 +879,12 @@ mod tests {
             heli_top3 += usize::from(f.opening_helicopters.iter().take(3).any(|r| {
                 actual
                     .iter()
-                    .any(|p| p.seen[HELIS].contains_key(&(r.unit_id, r.role)))
+                    .any(|p| p.seen[HELIS].contains_key(&(r.unit_id, r.role, r.weapons.clone())))
             }));
             let top = f.opening.iter().take(2).any(|r| {
                 actual
                     .iter()
-                    .any(|p| p.seen[0].contains_key(&(r.unit_id, r.role)))
+                    .any(|p| p.seen[0].contains_key(&(r.unit_id, r.role, r.weapons.clone())))
             });
             hits[0] += u32::from((count[0]..=count[1]).contains(&n));
             hits[1] += u32::from((nukes[0]..=nukes[1]).contains(&b));
@@ -888,7 +899,7 @@ mod tests {
             hits[0], hits[1], hits[2]
         );
         println!(
-            "heli_actual={heli_positive}, heli_forecast_nonempty={heli_listed}, heli_top3_exact_type_and_class={heli_top3}, heli_range_hits={heli_range_hits}"
+            "heli_actual={heli_positive}, heli_forecast_nonempty={heli_listed}, heli_top3_exact_kit={heli_top3}, heli_range_hits={heli_range_hits}"
         );
         assert!(
             evaluated > 0,
@@ -916,7 +927,7 @@ mod tests {
             for p in g.players.values() {
                 let present: BTreeSet<_> = p.seen[HELIS]
                     .keys()
-                    .map(|(_, role)| phase_rank(HELIS, *role))
+                    .map(|(_, role, _)| phase_rank(HELIS, *role))
                     .collect();
                 for class in present {
                     player_games[class as usize] += 1;
