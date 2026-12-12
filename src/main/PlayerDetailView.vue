@@ -535,6 +535,13 @@ textarea:focus {
   .spec-track { height: 6px; mask-image: repeating-linear-gradient(90deg, currentColor 0 calc(5% - 1px), transparent calc(5% - 1px) 5%); }
 }
 
+@container style(--bax-panel-finish: ironbow) {
+  .detail > h3 { padding-left: 21px; background: linear-gradient(110deg, transparent 20%, var(--bax-accent) 20% 36%, transparent 36% 51%, var(--bax-accent) 51% 67%, transparent 67%) left center / 17px 13px no-repeat; }
+  .spec-track { height: 8px; container-type: inline-size; }
+  /* 所有条共用同一量程，短条仅显示色谱的低端。 */
+  .spec-track > span { background: var(--bax-spectrum) left / 100cqi 100% no-repeat; }
+}
+
 @container style(--bax-panel-finish: glass) {
   .detail { padding-top: calc(16px * var(--bax-density)); }
   .head { padding-bottom: calc(14px * var(--bax-density)); }

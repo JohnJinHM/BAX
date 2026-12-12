@@ -89,6 +89,13 @@ const tips = computed(() => [
     <svg :viewBox="locale === 'en' ? '-12 0 324 218' : compact ? '14 6 272 200' : '0 0 300 218'" role="group" :aria-label="title + chartDescription">
       <g v-if="!passive" class="dial" aria-hidden="true">
         <defs>
+          <radialGradient :id="hatchId + '-heat'" gradientUnits="userSpaceOnUse" cx="150" cy="106" r="68">
+            <stop stop-color="#480976" />
+            <stop offset=".26" stop-color="#bd0094" />
+            <stop offset=".47" stop-color="#fa1953" />
+            <stop offset=".72" stop-color="#ff801a" />
+            <stop offset="1" stop-color="#fff477" />
+          </radialGradient>
           <pattern :id="hatchId" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(34)">
             <path d="M0 0V4" stroke="var(--signal)" opacity=".31" />
           </pattern>
@@ -104,6 +111,7 @@ const tips = computed(() => [
       </g>
       <polygon v-for="fraction in [0.5,1]" :key="fraction" :points="grid(68*fraction)" class="grid" />
       <line v-for="(axis,i) in axes" :key="axis.label" x1="150" y1="106" :x2="position(i,68).x" :y2="position(i,68).y" class="grid" />
+      <polygon v-if="!passive && games && complete" class="heat" :points="shape" :fill="`url(#${hatchId}-heat)`" />
       <polygon :points="benchmark" class="benchmark" />
       <polygon v-if="games && complete" :points="shape" class="data" />
       <polyline v-else-if="games" :points="shape" class="data partial" />
@@ -144,7 +152,7 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
 .radar:lang(en) header small { white-space: nowrap; }
 .radar:lang(en) .legend { flex-wrap: wrap; }
 
-.dial { display: none; }
+.dial, .heat { display: none; }
 @container style(--bax-radar-layout: framed) {
   .radar:not(.passive) header { justify-content: center; flex-wrap: wrap; text-align: center; }
   .radar:not(.passive) svg { margin-block: 6px; max-height: 244px; }
@@ -197,5 +205,22 @@ text {fill:var(--bax-fg);font-size:calc(12px * var(--bax-font-scale));}tspan {fi
   .radar:not(.passive) :is(small, .legend) { font-size: calc(11px * var(--bax-font-scale)); }
   .radar:not(.passive) .legend { gap: 10px; }
   .radar:not(.passive) .legend .base { border-width: 1px; }
+}
+@container style(--bax-panel-finish: ironbow) {
+  .radar:not(.passive) { background: none; }
+  .radar:not(.passive) h4::before {
+    width: 3px;
+    height: 13px;
+    transform: skew(-22deg);
+    background: var(--bax-accent);
+    box-shadow: 5px 0 var(--bax-accent);
+    margin-right: 5px;
+  }
+  .radar:not(.passive) .data { stroke: #fff5b9; filter: drop-shadow(0 0 4px #ff5324); }
+  .heat { display: inline; fill-opacity: .92; pointer-events: none; }
+  .radar:not(.passive) .data:not(.partial) { fill: none; }
+  .dial polygon[fill] { display: none; }
+  .radar:not(.passive) .axis-tip circle { fill: white; filter: drop-shadow(0 0 3px #ff732a); }
+  rect.dial { display: none; }
 }
 </style>

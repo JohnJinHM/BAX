@@ -361,6 +361,21 @@ li.active {
   li.active .row-sub { color: color-mix(in srgb, var(--bax-soft), var(--bax-accent-text) 38%); }
 }
 
+@container style(--bax-panel-finish: ironbow) {
+  li.active::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    pointer-events: none;
+    border: 2px solid #ffba40;
+    mask: linear-gradient(90deg, black 8px, transparent 8px calc(100% - 8px), black 0)
+          top / 100% 8px no-repeat,
+          linear-gradient(90deg, black 8px, transparent 8px calc(100% - 8px), black 0)
+          bottom / 100% 8px no-repeat;
+  }
+  li.active .row-sub { color: var(--bax-fg); }
+}
+
 @container style(--bax-panel-finish: glass) {
   .layout > .card {
     border-image: none;

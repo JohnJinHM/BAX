@@ -60,6 +60,7 @@
   --bax-app-bg: rgb(var(--bax-bg-rgb));
   --bax-option-bg: var(--bax-app-bg);
   --bax-panel-finish: solid;
+  --bax-spectrum: none;
   --bax-title-font: var(--bax-font);
   --bax-interact: var(--bax-accent);
   --bax-surface-solid: var(--bax-surface);

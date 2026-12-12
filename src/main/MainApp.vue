@@ -82,6 +82,7 @@ const apiLine = computed(() => {
           <span class="mast-location"><strong>BALTIC</strong><br>UID 0x2fa8</span>
           <span class="mast-index">DB　 LOCAL<br>SYS　 BAX<br>PAGE　 {{ pageNumber }}</span>
           <span class="mast-rule"></span>
+          <span class="mast-scale">IRONBOW<span>−40°C</span><span>+150°C</span></span>
         </header>
         <KeepAlive include="PlayersPanel,RemindersPanel">
           <component :is="panels[tab]" />
@@ -408,6 +409,44 @@ main {
   @container workspace (max-width: 680px) {
     .mast-index, .mast-location { display: none; }
     .masthead::before { inset-inline: -12% -23%; mask-image: linear-gradient(90deg, transparent 18%, black 55%); }
+  }
+}
+
+/* 铁虹刻度与山脊分层，窄窗口优先保留页名。 */
+.mast-scale { display: none; }
+@container style(--bax-panel-finish: ironbow) {
+  .brand::after { content: "/"; color: var(--bax-accent); margin-left: 3px; }
+  nav > button.active, nav > button.active::before { color: #ffda62; }
+  .mast-geo, .mast-index, .mast-location { display: none; }
+  .masthead::before {
+    inset: 0 10% auto 19%;
+    height: var(--mast-line);
+    background-size: 100% 290%;
+    mask-image: linear-gradient(90deg, transparent, black 16% 84%, transparent);
+  }
+  .mast-rule::after {
+    inset: -9px 2% 0;
+    background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 60px),
+                repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 12px) bottom / 100% 4px no-repeat;
+  }
+  @container workspace (min-width: 680px) {
+    .mast-scale {
+      display: block;
+      position: absolute;
+      top: 10%;
+      right: 1.6%;
+      width: 10%;
+      min-width: 95px;
+      text-align: center;
+      font: 11px/1.2 var(--bax-mono);
+      letter-spacing: .16em;
+    }
+    .mast-scale::before { content: ""; position: absolute; inset: 17px 0 auto; height: 8px; background: var(--bax-spectrum); }
+    .mast-scale span { position: absolute; top: 29px; left: 0; letter-spacing: normal; }
+    .mast-scale span + span { left: auto; right: 0; }
+  }
+  @container workspace (max-width: 680px) {
+    .masthead::before { inset-inline: 25% -8%; mask-image: linear-gradient(90deg, transparent, black 50%); }
   }
 }
 
