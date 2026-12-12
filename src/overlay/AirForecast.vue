@@ -8,6 +8,13 @@ import loadoutIndex from "./forecast-loadouts.json";
 const props = defineProps<{ forecast: EnemyAirStatus | null; post: boolean }>();
 const review = ref(false), more = ref(false), moreHelis = ref(false), pinned = ref<number | "nuke" | null>(null);
 const opening = computed(() => !props.post || review.value);
+const expandedKits = ref(new Set<number>());
+function toggleKit(id: number) {
+  const kits = expandedKits.value;
+  if (kits.has(id)) kits.delete(id);
+  else kits.add(id);
+}
+watch(opening, () => expandedKits.value.clear());
 const rows = computed(() => (opening.value ? props.forecast?.opening : props.forecast?.later) ?? []);
 const groups = computed(() => {
   const list = [{ heli: false, rows: rows.value, limit: 8, expanded: more.value }];
@@ -29,10 +36,12 @@ function longRange(flags: number) {
 }
 const catalog: Readonly<Record<string, readonly number[] | undefined>> = loadoutIndex;
 const kits = computed(() => new Map(groups.value.flatMap(g => g.visible.map(r => [r.unitId, r.weapons.map(label => {
-  const [slot, flag] = catalog[label.replace(/^\d+×\s*/, "")] ?? [-1, 0];
+  const name = label.replace(/^\d+×\s*/, "");
+  const [slot, flag] = catalog[name] ?? [-1, 0];
   const order = g.heli && r.role === 16 && flag === 16 ? 0 : flag & 6 ? 2 : flag || Infinity;
-  return { label, slot, arm: flag === 1, order };
-}).sort((a, b) => a.order - b.order).slice(0, 2)] as const))));
+  // Kh-31P is an ammunition icon rather than a weapon HUD sprite.
+  return { label, slot, flip: name !== "Kh-31P", arm: flag === 1, order };
+}).sort((a, b) => a.order - b.order).slice(0, expandedKits.value.has(r.unitId) ? undefined : 2)] as const))));
 const evidence = computed(() => props.forecast && tr("历史覆盖 {0}/{1} 名对手，合计 {2} 个玩家场次。", props.forecast.covered, props.forecast.opponents, props.forecast.playerGames));
 function detail(r: AirCandidate) {
   return [r.name,
@@ -63,18 +72,22 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
     <template v-if="g.rows.length">
       <div class="columns"><span>{{ tr("候选机型") }}</span><span>{{ tr("挂载") }}</span><span>{{ tr("出现概率") }}</span></div>
       <template v-for="r in g.visible" :key="r.unitId">
-        <button type="button" class="plane air-action" v-bind="trigger(String(r.unitId))" :aria-expanded="pinned === r.unitId" @click="toggle(r.unitId)">
-          <span class="ident"><img alt="" :src="'/unit-icons/' + r.image + '.webp'"><span class="aircraft-name"><b>{{ r.name }}</b><small v-if="r.cost != null" class="cost num">{{ tr("{0} 分", r.cost) }}</small></span></span>
-          <span class="loadout">
-            <span v-for="(w, i) in kits.get(r.unitId)" :key="w.label" class="weapon" :class="{ arm: w.arm }">
-              <i v-if="w.slot >= 0" aria-hidden="true" class="silhouette" :style="{ maskPosition: '0 ' + (-12 * w.slot) + 'px' }"/>
-              <span class="weapon-name">{{ w.label }}</span>
-              <small v-if="i === 1 && r.weapons.length > 2" class="extra">+{{ r.weapons.length - 2 }}</small>
+        <div class="plane-row">
+          <button type="button" class="plane air-action" v-bind="trigger(String(r.unitId))" :aria-expanded="pinned === r.unitId" @click="toggle(r.unitId)">
+            <span class="ident"><img alt="" :src="'/unit-icons/' + r.image + '.webp'"><span class="aircraft-name"><b>{{ r.name }}</b><small v-if="r.cost != null" class="cost num">{{ tr("{0} 分", r.cost) }}</small></span></span>
+            <span class="loadout" :class="{ overflow: r.weapons.length > 2 }">
+              <span v-for="w in kits.get(r.unitId)" :key="w.label" class="weapon" :class="{ arm: w.arm }">
+                <i v-if="w.slot >= 0" aria-hidden="true" class="silhouette" :class="{ flip: w.flip }" :style="{ maskPosition: '0 ' + (-12 * w.slot) + 'px' }"/>
+                <span class="weapon-name">{{ w.label }}</span>
+              </span>
+              <span v-if="!r.weapons.length" class="unspecified">—</span>
             </span>
-            <span v-if="!r.weapons.length" class="unspecified">—</span>
-          </span>
-          <strong class="prob num"><small v-if="r.games === 1">†</small>≈{{ r.percent }}%</strong>
-        </button>
+            <strong class="prob num"><small v-if="r.games === 1">†</small>≈{{ r.percent }}%</strong>
+          </button>
+          <button v-if="r.weapons.length > 2" type="button" class="extra air-action"
+            :title="expandedKits.has(r.unitId) ? tr('收起') : tr('展开')" :aria-label="r.name + ' · ' + tr('挂载')" :aria-expanded="expandedKits.has(r.unitId)"
+            @click="toggleKit(r.unitId)">{{ expandedKits.has(r.unitId) ? "−" : "+" + (r.weapons.length - 2) }}</button>
+        </div>
         <p v-if="pinned === r.unitId" class="detail">{{ detail(r) }}</p>
       </template>
       <button v-if="g.rows.length > g.limit" type="button" class="more air-action" :aria-expanded="g.expanded" @click="toggleList(g.heli)">{{ g.expanded ? tr("收起列表") : tr("另有 {0} 型", g.rows.length - g.limit) }}</button>
@@ -105,7 +118,14 @@ const pending = computed(() => !props.forecast ? tr("正在读取历史战报…
 .weapon i { width: 28px; height: 12px; flex: none; }
 .silhouette { background: currentColor; mask: url("/ui-icons/air/forecast-loadouts.png") no-repeat; mask-size: 28px auto; }
 .weapon-name,.aircraft-name b,.cost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.extra,.unspecified { color: var(--bax-muted); font-size: 10px; }.extra { flex: none; }
+.silhouette.flip { transform: scaleX(-1); }
+.plane-row { position:relative; }
+.loadout.overflow { padding-right:32px; }
+.unspecified { color:var(--bax-muted); font-size:10px; }
+.forecast .extra { position:absolute; right:51px; top:50%; transform:translateY(-50%); min-width:28px; padding:3px;
+  color:var(--bax-accent); font-size:10px; background:var(--bax-surface-2); border-radius:var(--bax-radius-xs); }
+.forecast .extra:hover { background:var(--bax-row-hover); }
+
 .columns,.plane { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.3fr) 45px; align-items: center; gap: 4px; }
 .columns { font-size: 10px; color: var(--bax-muted); }
 .columns,.forecast .plane { padding: 2px; border-bottom: 1px solid var(--bax-divider); }

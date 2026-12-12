@@ -68,7 +68,9 @@ test('forecast rows show two named stores, orange only on ARM, and overflow by d
     const row = await render(su.weapons);
     assert.match(row, /class="(?:arm weapon|weapon arm)"[^]*?2× Kh-31P/);
     assert.match(row, /class="weapon"[^]*?6× ODAB-500/);
-    assert.match(row, /class="extra"[^>]*>\+3</);
+    assert.match(row, /<button[^>]*class="extra air-action"[^>]*aria-expanded="false"[^>]*>\+3</);
+    assert.match(row, new RegExp(`class="silhouette"[^>]*mask-position:0 ${-12 * icons['Kh-31P'][0]}px`));
+    assert.match(row, new RegExp(`class="(?:flip silhouette|silhouette flip)"[^>]*mask-position:0 ${-12 * icons['ODAB-500'][0]}px`));
     assert.match(row, /435 分/);
     assert.doesNotMatch(row, /反辐射|对地/);
     for (const name of ['Kh-31P', 'ODAB-500'])
@@ -76,12 +78,12 @@ test('forecast rows show two named stores, orange only on ARM, and overflow by d
     const multi = await render(['2× AGM-88 HARM', '2× JSOW 1000lb', '4× AIM-174', '2× Mk84 2000lb']);
     assert.equal((multi.match(/class="weapon-name"/g) ?? []).length, 2);
     assert.match(multi, /4× AIM-174/);
-    assert.match(multi, /class="extra"[^>]*>\+2</);
+    assert.match(multi, /class="extra air-action"[^>]*>\+2</);
     const aa = await render(['1× M61 20mm', '2× AIM-9', '1× ODAB-500']);
     assert.match(aa, /ODAB-500[^]*2× AIM-9/);
     assert.doesNotMatch(aa, /M61 20mm|空空/);
-    assert.doesNotMatch(await render(['1× M61 20mm', '2× AIM-9']), /class="extra"/);
-    assert.doesNotMatch(await render(['1× Uncatalogued']), /class="silhouette"|class="extra"/);
+    assert.doesNotMatch(await render(['1× M61 20mm', '2× AIM-9']), /class="extra air-action"/);
+    assert.doesNotMatch(await render(['1× Uncatalogued']), /class="silhouette|class="extra air-action"/);
     assert.match(await render([]), /class="unspecified"/);
   } finally { await server.close(); }
 });
