@@ -4,19 +4,15 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { commands, errorText, useAppStatus, useSnapshot } from "../shared/engine";
 import { badgeGroups, badgeSymbol, badgeNames, displayPages, displaySettings, displaySettingsKey, featureName, overlayModes,
   pageRating, placement, ratingModes, type DisplayPage, type DisplaySettings, type PageOverride } from "../shared/player-display";
-import { saveSetting, useSetting } from "../shared/settings";
 import PlayerDisplayOverrides from "./PlayerDisplayOverrides.vue";
 import PlayerRatingBadge from "../shared/PlayerRatingBadge.vue";
 import type { StrengthRating } from "../shared/bindings/StrengthRating";
 
 const snapshot = useSnapshot();
-const appearance = useSetting(snapshot, "ui.overlay");
-async function changeForecast(event: Event) {
-  saving.value = true;
+async function openBanList() {
   failure.value = "";
-  try { await saveSetting(appearance.value, "ui.overlay", { airPredictionEnabled: (event.target as HTMLInputElement).checked }); }
+  try { await commands.openBatraceBans(); }
   catch (error) { failure.value = errorText(error); }
-  finally { saving.value = false; }
 }
 const appStatus = useAppStatus();
 async function toggleBanMonitor(event: Event) {
@@ -129,10 +125,6 @@ const exampleCard = computed(() => {
           <p class="mode-hint" v-if="form.overlay === 'compact'">{{ tr("昵称旁保留评级和已开启的「挂、疑、标」，其余已开启的信息可悬停查看。") }}</p>
           <p class="mode-hint" v-else-if="form.overlay === 'custom'">{{ tr("可单独指定评级，以及每个标签出现的位置。") }}</p>
           <p class="mode-hint" v-else>{{ tr("昵称旁使用全局选择的评级和标签。") }}</p>
-          <div class="group forecast-setting">
-            <label class="group-toggle"><input id="overlay-air-prediction" type="checkbox" :checked="appearance.airPredictionEnabled" @change="changeForecast" />{{ tr("空军预测") }}</label>
-            <small>{{ tr("在玩家名单下显示敌方首波、后续挂载与整局核弹预估。对局中保留展开。") }}</small>
-          </div>
           <div class="preview" :aria-label="tr('悬浮窗昵称示例')">
             <small>{{ tr("昵称预览") }}</small>
             <div class="sample-row">
@@ -156,8 +148,16 @@ const exampleCard = computed(() => {
         <PlayerDisplayOverrides :page="page" :settings="form" @change="setOverride(page, $event)" />
       </details>
       <div class="page-exceptions">
-        <label class="group-toggle"><input type="checkbox" :checked="appStatus?.banMonitorEnabled ?? false" :disabled="!appStatus"
-          aria-describedby="ban-monitor-description" @change="toggleBanMonitor" />{{ tr("封禁监测") }}</label>
+        <div class="ban-controls">
+          <label class="group-toggle"><input type="checkbox" :checked="appStatus?.banMonitorEnabled ?? false" :disabled="!appStatus"
+            aria-describedby="ban-monitor-description" @change="toggleBanMonitor" />{{ tr("封禁监测") }}</label>
+          <button type="button" @click="openBanList" :title="tr('在浏览器中打开 BATrace 公开封禁榜')">
+            {{ tr("查看封禁列表") }}
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M7 3H2v11h11V9M9 2h5v5M14 2l-8 8" />
+            </svg>
+          </button>
+        </div>
         <p id="ban-monitor-description" class="mode-hint">{{ tr("每 6 小时与 BATrace 公开封禁榜对照。首次同步只建立基线；已收录玩家新上榜时，在对局外提醒一次。") }}</p>
       </div>
     </fieldset>
@@ -178,7 +178,8 @@ h4 { margin:0; }
 .segments span { display:block; padding:4px 10px; border-radius:var(--bax-radius-xs); color:var(--bax-muted); }
 .segments input:checked + span, .page-picker [aria-pressed="true"] { color:var(--bax-fg); background:var(--bax-selected-bg); box-shadow:inset 0 -2px 0 var(--bax-selected-edge); }
 .segments input:focus-visible + span { outline:2px solid var(--bax-accent); outline-offset:2px; }
-.forecast-setting { margin: 10px 0; }
+.ban-controls { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.ban-controls button { display:inline-flex; align-items:center; gap:6px; font-size:.9em; }
 .groups { margin-top:10px; }
 .group { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:8px; border-top:1px solid var(--bax-border); padding:7px 0; }
 .group-toggle, .members label { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }

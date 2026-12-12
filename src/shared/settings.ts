@@ -22,6 +22,7 @@ export interface OverlayAppearance {
   width: number;
   /** 展开玩家列表；收起时只显示计时与两队均分 */
   expanded: boolean;
+  showExperimentalFeatures: boolean;
   /** 启用敌方分阶段空军预测，并在采集开启时显示己方冷却 */
   airPredictionEnabled: boolean;
   /** 空军计时最小化成一行摘要 */
@@ -80,7 +81,8 @@ export const defaults: Settings = {
   "ui.sortie": { height: 600, playersHeight: 400 },
   "ui.overlay": {
     opacity: 1, fadePosition: 0.5, fadeEndOpacity: 0.2, scale: 1, width: 340,
-    expanded: true, airPredictionEnabled: false, airMinimized: false, coverTopHud: true, showPostMatch: true, autoExpand: true, collapseBeforeBattleSecs: 60, animations: true, snapEdges: true,
+    expanded: true, showExperimentalFeatures: false, airPredictionEnabled: false, airMinimized: false,
+    coverTopHud: true, showPostMatch: true, autoExpand: true, collapseBeforeBattleSecs: 60, animations: true, snapEdges: true,
   },
   "ui.alerts": { sound: true, showOverlay: true },
   "ui.hotkeys": { toggleOverlay: "Ctrl+Alt+B", toggleLock: "Ctrl+Alt+L" },
@@ -98,6 +100,10 @@ export function useSetting<K extends Key>(
     const saved = snapshot.value?.ui[key];
     const base = defaults[key];
     if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      // 旧配置可能只打开了预测；与外壳一致，展示实验性功能后才允许启用。
+      if (key === "ui.overlay" && saved.showExperimentalFeatures !== true) {
+        return { ...base, ...saved, showExperimentalFeatures: false, airPredictionEnabled: false };
+      }
       return { ...base, ...(saved as object) } as (typeof defaults)[K];
     }
     return base;

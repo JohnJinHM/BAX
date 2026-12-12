@@ -340,7 +340,7 @@ async function refresh(id: number, manual = true) {
           </ul>
           <p v-else class="hint">{{ tr("收录的对局中，暂无同场两次及以上的玩家。") }}</p>
         </section>
-        <section><h3>{{ tr("ELO 变化") }}</h3><Sparkline :points="historyPoints" /></section>
+        <section id="elo-history"><h3>{{ tr("ELO 变化") }}</h3><Sparkline :points="historyPoints" /></section>
       </div>
 
     </template>

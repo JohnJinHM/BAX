@@ -338,7 +338,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     };
   }
   if (params.has("air")) {
-    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, airPredictionEnabled: true, airMinimized: false };
+    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, showExperimentalFeatures: true, airPredictionEnabled: true, airMinimized: false };
   }
   if (options.collapsed || options.playerPreview) {
     const overlay = fixtureSnapshot.ui["ui.overlay"];
@@ -667,6 +667,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
               || p.name?.toLowerCase().includes(q) || p.logName?.toLowerCase().includes(q)));
         }).slice(offset, offset + limit);
       }
+      case "open_batrace_bans":
+        window.open("https://dash.batrace.top/trace-express?tab=bans", "_blank", "noopener,noreferrer");
+        return null;
       case "open_batrace_player":
         window.open(`https://dash.batrace.top/player/${Number((args as { id: number }).id)}`, "_blank", "noopener,noreferrer");
         return null;

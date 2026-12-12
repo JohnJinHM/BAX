@@ -2,11 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
+import { loadTs } from './load-ts.mjs';
 const source = await readFile(new URL('../src/shared/overlay-automation.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const { OverlayAutomation } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const settings = { autoExpand: true, collapseBeforeBattleSecs: 60 };
 const match = { matchId: 1, discoveredAt: 0, phase: 'loading', rosterKnown: true, connectingNames: [], players: [], connection: 'connected', clock: null, endedAt: null };
+
+test('hidden experiments never keep the roster open, even with an old forecast preference', () => {
+  const { shallowRef } = loadTs('vue');
+  const { useSetting } = loadTs('../src/shared/settings.ts');
+  const snapshot = shallowRef(null);
+  const overlay = useSetting(snapshot, 'ui.overlay');
+  assert.equal(overlay.value.showExperimentalFeatures, false);
+  const battle = { ...match, phase: 'inBattle' };
+  for (const [saved, enabled] of [
+    [{ airPredictionEnabled: true }, false],
+    [{ showExperimentalFeatures: true }, false],
+    [{ showExperimentalFeatures: true, airPredictionEnabled: true }, true],
+    [{ showExperimentalFeatures: false, airPredictionEnabled: true }, false],
+  ]) {
+    snapshot.value = { ui: { 'ui.overlay': saved } };
+    assert.equal(overlay.value.airPredictionEnabled, enabled);
+    assert.equal(new OverlayAutomation().update(battle, overlay.value, 0), enabled);
+  }
+});
 
 test('air forecasts keep the roster open through deployment and battle without overriding a manual toggle', () => {
   const a = new OverlayAutomation();

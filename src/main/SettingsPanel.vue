@@ -93,6 +93,22 @@ async function updateAction(action: () => Promise<void>) {
   try { await action(); } catch (error) { updateError.value = errorText(error); }
 }
 const appearance = useSetting(snapshot, "ui.overlay");
+const savingExperiment = ref(false);
+async function changeExperiment(key: "showExperimentalFeatures" | "airPredictionEnabled", event: Event) {
+  const input = event.target as HTMLInputElement;
+  savingExperiment.value = true;
+  try {
+    const patch = key === "showExperimentalFeatures" && !input.checked
+      ? { showExperimentalFeatures: false, airPredictionEnabled: false }
+      : { [key]: input.checked };
+    await saveSetting(appearance.value, "ui.overlay", patch);
+  } catch (error) {
+    input.checked = appearance.value[key];
+    message.value = { ok: false, text: errorText(error) };
+  } finally {
+    savingExperiment.value = false;
+  }
+}
 const battle = useSetting(snapshot, "ui.battle");
 const overlaySliders = [
   { key: "scale", get label() { return tr("缩放"); }, min: 80, max: 150, step: 5 },
@@ -529,6 +545,23 @@ async function exportDiag() {
     <p class="hint">{{ tr("长期数据保存在 {0}", status?.dataDir ?? "…") }}</p>
   </section>
 
+  <section id="experimental" class="card">
+    <label class="check">
+      <input type="checkbox" :disabled="!snapshot || savingExperiment" :checked="appearance.showExperimentalFeatures"
+        @change="changeExperiment('showExperimentalFeatures', $event)" />
+      {{ tr("展示实验性功能") }}
+    </label>
+    <div v-if="appearance.showExperimentalFeatures" class="experiment">
+      <label class="check">
+        <input id="overlay-air-prediction" type="checkbox" :disabled="savingExperiment" :checked="appearance.airPredictionEnabled"
+          aria-describedby="forecast-description" @change="changeExperiment('airPredictionEnabled', $event)" />
+        {{ tr("空军预测") }}
+      </label>
+      <p id="forecast-description" class="hint">{{ tr("在玩家名单下显示敌方首波、后续挂载与整局核弹预估。对局中保留展开。") }}</p>
+      <p v-if="appearance.airPredictionEnabled" class="hint">{{ tr("隐藏实验性功能时，空军预测也会关闭。") }}</p>
+    </div>
+  </section>
+
   <div v-if="message" class="toast">
     <span role="status" :class="message.ok ? 'ok' : 'error'">{{ message.text }}</span>
     <button :aria-label="tr('关闭反馈')" @click="message = null">{{ tr("关闭") }}</button>
@@ -536,6 +569,9 @@ async function exportDiag() {
 </template>
 
 <style scoped>
+#experimental { scroll-margin-block: 12px; }
+.experiment { border-top: 1px solid var(--bax-border); margin-top: 12px; padding: 12px 0 0 22px; }
+.experiment .hint { margin: 6px 0 0 24px; }
 .source-results { margin-top: 1rem; }
 .source-result { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr); gap: .35rem 1rem; padding: .75rem 0; border-bottom: 1px solid var(--bax-border); overflow-wrap: anywhere; }
 .source-result > :last-child { grid-column: 2; }

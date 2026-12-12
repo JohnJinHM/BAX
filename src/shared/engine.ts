@@ -161,6 +161,7 @@ export const commands = {
   fitOverlay: (width: number, height: number, tooltipTop: number | null) => invoke<void>("fit_overlay", { width, height, tooltipTop }),
   openMainWindow: () => invoke<void>("open_main_window"),
   openBatracePlayer: (id: number) => invoke<void>("open_batrace_player", { id }),
+  openBatraceBans: () => invoke<void>("open_batrace_bans"),
   openDiagDir: () => invoke<void>("open_diag_dir"),
   /** 导出诊断包，返回文件路径。 */
   exportDiag: () => invoke<string>("export_diag"),
