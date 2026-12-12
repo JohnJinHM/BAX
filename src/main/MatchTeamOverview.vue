@@ -3,7 +3,7 @@ import { shallowRef } from "vue";
 import type { TeamFactionChoices } from "../shared/bindings/TeamFactionChoices";
 
 // Keep this match's choices when switching tabs in the main window.
-const manual = shallowRef<{ id: number | null; choices: TeamFactionChoices }>({
+const liveManual = shallowRef<{ id: number | null; choices: TeamFactionChoices }>({
   id: null,
   choices: { alpha: null, bravo: null },
 });
@@ -21,11 +21,20 @@ import { reportChanged } from "../shared/report-refresh";
 import PlayerRadar from "../shared/PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
 
+import type { MatchAnalysis } from "../shared/bindings/MatchAnalysis";
+import type { Team } from "../shared/bindings/Team";
+
+const props = defineProps<{ history?: MatchAnalysis; selfTeam?: Team | null }>();
+const manual = props.history
+  ? shallowRef<typeof liveManual.value>({ id: null, choices: { alpha: null, bravo: null } })
+  : liveManual;
 const sides = ["alpha", "bravo"] as const;
 type Side = typeof sides[number];
 const choices = ["us", "ru", "mixed"] as const;
 const snapshot = useSnapshot();
-const current = computed(() => snapshot.value?.current);
+const current = computed(() => props.history
+  ? { ...props.history, rosterKnown: true, selfTeam: props.selfTeam }
+  : snapshot.value?.current);
 const matchId = computed(() => current.value?.rosterKnown ? current.value.matchId : null);
 const archive = computed(() => snapshot.value?.archive);
 const roster = computed(() => current.value?.players.filter(
@@ -58,7 +67,7 @@ watch([matchId, rosterKey, () => manual.value.choices, historyRevision, reportRe
     failure.value = undefined;
     if (id == null) return;
     try {
-      const teams = await commands.matchTeamOverview(id, choices);
+      const teams = await commands.matchTeamOverview(id, choices, !!props.history);
       if (!stale) result.value = { id, roster, choices, teams };
     } catch (error) {
       if (!stale) {
@@ -71,7 +80,8 @@ watch([matchId, rosterKey, () => manual.value.choices, historyRevision, reportRe
 const cards = computed(() => {
   const currentResult = result.value?.id === matchId.value && result.value.roster === rosterKey.value
     ? result.value : undefined;
-  return sides.map(side => {
+  const order = props.history && current.value?.selfTeam === "bravo" ? [...sides].reverse() : sides;
+  return order.map(side => {
     const stats = currentResult?.teams.find(team => team.team === side);
     const choice = manual.value.choices[side];
     const pendingChoice = currentResult != null && !stats?.factionConfirmed && currentResult.choices[side] !== choice;
@@ -106,8 +116,9 @@ function chooseFaction(side: Side, event: Event) {
 </script>
 
 <template>
-  <section class="team-overview" aria-labelledby="match-team-overview-title">
-    <h3 id="match-team-overview-title">{{ tr("队伍画像") }}</h3>
+  <section class="team-overview" :aria-labelledby="history ? 'history-team-toggle' : 'match-team-overview-title'">
+    <p v-if="history" class="hint">{{ tr("基于当前本机档案统计，已排除本场比赛。") }}</p>
+    <h3 v-else id="match-team-overview-title">{{ tr("队伍画像") }}</h3>
     <p v-if="failure" class="error" role="status">{{ tr("读取队伍画像失败：{0}", failure) }}</p>
     <div class="team-grid">
       <article v-for="card in cards" :key="card.side" class="team-card" :aria-label="card.title">
@@ -148,7 +159,7 @@ function chooseFaction(side: Side, event: Event) {
             <PlayerRadar v-if="card.faction" team :title="tr('单位偏好')" :axes="preferenceAxes"
               :values="card.preferenceValues" :games="card.stats.preference?.games ?? 0" />
           </div>
-          <div v-if="card.faction" class="team-rankings">
+          <div v-if="card.faction" :id="card.side === 'alpha' ? 'unit-preferences' : undefined" class="team-rankings">
             <PlayerUnitPreferences team :sections="card.sections" />
           </div>
           <p v-else-if="card.stats.rosterSize" class="hint unit-status" role="status">

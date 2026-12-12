@@ -636,7 +636,13 @@ impl Engine {
         &self,
         id: MatchId,
         choices: crate::TeamFactionChoices,
+        history: bool,
     ) -> Result<Vec<crate::TeamOverview>, CommandError> {
+        if history {
+            return self
+                .read(move |store| crate::team_overview::from_history(store, id, choices))
+                .await;
+        }
         let snapshot = self.snapshot();
         let Some(current) = snapshot
             .current

@@ -54,6 +54,39 @@ pub struct TeamOverview {
     nuclear: Option<NuclearEstimate>,
 }
 
+pub(crate) fn from_history(
+    store: &Store,
+    id: MatchId,
+    choices: TeamFactionChoices,
+) -> Result<Vec<TeamOverview>, String> {
+    let report = store
+        .report(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "战报尚未归档".to_owned())?;
+    let info = serde_json::from_str::<bax_batrace::model::MatchReportResponse>(&report.raw)
+        .map_err(|e| e.to_string())?
+        .match_info
+        .ok_or_else(|| "战报是空的".to_owned())?;
+    let roster = |team| {
+        let mut ids: Vec<_> = info
+            .players()
+            .filter(|(id, player)| id.0 > 0 && player.team() == Some(team))
+            .map(|(id, _)| id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    };
+    from_archive(
+        store,
+        id,
+        &roster(Team::Alpha),
+        &roster(Team::Bravo),
+        choices,
+    )
+    .map_err(|e| e.to_string())
+}
+
 pub(crate) fn from_archive(
     store: &Store,
     match_id: MatchId,
@@ -257,6 +290,71 @@ mod tests {
             },
             start,
         )
+    }
+
+    #[test]
+    fn ground_loadouts_keep_names_and_typical_cost_separate_from_total() -> bax_store::Result<()> {
+        let mut store = Store::open_in_memory()?;
+        archive(
+            &mut store,
+            1,
+            json!({
+                "1": {"UnitData": {
+                    "a":{"Id":29,"OptionIds":[19],"Cost":70,"SpawnTime":1010},
+                    "b":{"Id":29,"OptionIds":[19],"Cost":70,"SpawnTime":1020},
+                    "c":{"Id":29,"OptionIds":[19],"Cost":60,"SpawnTime":1030}
+                }}
+            }),
+            false,
+        )?;
+        let teams = from_archive(
+            &store,
+            MatchId(2),
+            &[PlayerId(1)],
+            &[],
+            TeamFactionChoices {
+                alpha: Some(TeamFaction::Us),
+                bravo: None,
+            },
+        )?;
+        let team = serde_json::to_value(&teams[0]).unwrap();
+        for board in ["deployed", "opening"] {
+            let row = &team[board]["top"][0];
+            assert_eq!(row["cost"], 70);
+            assert!(row["configuration"][0].as_str().unwrap().contains("A2"));
+        }
+        assert_eq!(team["deployed"]["top"][0]["score"], 200);
+        Ok(())
+    }
+
+    #[test]
+    fn history_uses_report_roster_without_live_match_or_log() -> Result<(), String> {
+        let mut store = Store::open_in_memory().map_err(|e| e.to_string())?;
+        archive(
+            &mut store,
+            42,
+            json!({
+                "11": {"TeamId":0, "UnitData":{"a":{"Id":29,"Cost":100}}},
+                "12": {"TeamId":1},
+                "13": {"TeamId":1},
+                "14": {"TeamId":100},
+                "-1": {"TeamId":0}
+            }),
+            false,
+        )
+        .map_err(|e| e.to_string())?;
+        let teams = from_history(
+            &store,
+            MatchId(42),
+            TeamFactionChoices {
+                alpha: None,
+                bravo: None,
+            },
+        )?;
+        assert_eq!((teams[0].roster_size, teams[1].roster_size), (1, 2));
+        assert_eq!(teams[0].sampled_players, 0);
+        assert!(teams[0].faction_confirmed);
+        Ok(())
     }
 
     #[test]

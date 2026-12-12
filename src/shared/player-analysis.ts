@@ -259,6 +259,7 @@ export function preferredModels(fights: PlayerFight[], opening: boolean) {
 type PreferenceRanking = Omit<ModelRanking, "top"> & {
   top: (ModelRanking["top"][number] & {
     variantKey?: string;
+    cost?: number | null;
     configuration?: string[] | null;
     thumbnail?: string | null;
   })[];

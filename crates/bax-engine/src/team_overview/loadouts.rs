@@ -15,6 +15,7 @@ pub(super) struct RankedLoadout {
     unit: OpeningUnit,
     configuration: Option<Vec<String>>,
     thumbnail: Option<String>,
+    cost: Option<i64>,
     games: u32,
     score: i64,
 }
@@ -59,6 +60,7 @@ pub(super) struct LoadoutTotals {
 }
 
 struct Variant {
+    costs: BTreeMap<i64, u32>,
     unit: OpeningUnit,
     configuration: Option<Vec<String>>,
     thumbnail: Option<String>,
@@ -83,6 +85,7 @@ impl Variant {
         (
             key,
             Self {
+                costs: BTreeMap::new(),
                 unit,
                 configuration,
                 thumbnail,
@@ -94,6 +97,12 @@ impl Variant {
         RankedLoadout {
             variant_key,
             unit: self.unit.clone(),
+            // Use the most frequent single deployment price, not the sum for the game.
+            cost: self
+                .costs
+                .iter()
+                .max_by_key(|(_, count)| *count)
+                .map(|(&cost, _)| cost),
             configuration: self.configuration.clone(),
             thumbnail: self.thumbnail.clone(),
             games,
@@ -193,7 +202,10 @@ impl LoadoutTotals {
                 continue;
             }
             let (key, variant) = Variant::from_deployment(unit, version);
-            self.variants.entry(key.clone()).or_insert(variant);
+            let variant = self.variants.entry(key.clone()).or_insert(variant);
+            if let Some(cost) = unit.value {
+                *variant.costs.entry(cost).or_default() += 1;
+            }
             if let Some(score) = score {
                 let total = deployed.entry(key.clone()).or_default();
                 *total = total.saturating_add(score);

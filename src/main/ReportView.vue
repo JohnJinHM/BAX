@@ -7,6 +7,7 @@ import { computed, ref, useId, watch } from "vue";
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
+import MatchTeamOverview from "./MatchTeamOverview.vue";
 import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
 import type { Team } from "../shared/bindings/Team";
@@ -37,6 +38,7 @@ import { matchModeNames } from "../shared/match-presentation";
 import ReplayUnitList from "./ReplayUnitList.vue";
 import { replayPlayerName, useMatchReplay } from "./useMatchReplay";
 
+const showProfiles = ref(false);
 const props = defineProps<{ id: number; perspectiveId?: number; previewMap?: string | null; row?: HistoryRow | null }>();
 const emit = defineEmits<{ requested: [] }>();
 
@@ -399,6 +401,12 @@ function pendingText(row: HistoryRow | null | undefined): string {
           </template>
         </div>
       </div>
+      <div v-if="perspectiveId == null && view.analysis.matchId === id && players.length" class="history-profiles">
+        <button id="history-team-toggle" type="button" :aria-expanded="showProfiles" @click="showProfiles = !showProfiles">
+          <span aria-hidden="true">{{ showProfiles ? "▾" : "▸" }}</span> {{ tr("队伍画像") }}
+        </button>
+        <MatchTeamOverview v-if="showProfiles" :key="id" :history="view.analysis" :self-team="selfTeam" />
+      </div>
     </template>
     <section v-if="!isCancelled()" class="replay-panel" :aria-label="tr('对局回放')">
       <div class="row">
@@ -560,6 +568,8 @@ function pendingText(row: HistoryRow | null | undefined): string {
 .curve-switches button[aria-pressed="false"] i {opacity:.4;}
 .composition-metric { background:var(--bax-surface-2); color:var(--bax-fg); border:1px solid var(--bax-faint); border-radius:var(--bax-radius-xs); padding:4px; }
 .report h3 { color: var(--bax-fg); font-size: calc(14px * var(--bax-font-scale)); }
+.history-profiles { margin-block: 14px; }
+.history-profiles > button { width: 100%; text-align: left; font-weight: 600; }
 .report {
   min-width: 0;
 }
