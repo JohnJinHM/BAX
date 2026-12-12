@@ -318,10 +318,10 @@ fn current_match(snapshot: &bax_engine::Snapshot) -> Option<MatchContext> {
                 .map(String::as_str)
                 .filter(|n| {
                     forecast_eligible
-                        && !snapshot
+                        && snapshot
                             .persona
                             .as_ref()
-                            .is_some_and(|p| p.trim().to_lowercase() == n.trim().to_lowercase())
+                            .is_none_or(|p| p.trim().to_lowercase() != n.trim().to_lowercase())
                 }),
             current.players.iter().map(|p| {
                 (

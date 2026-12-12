@@ -317,14 +317,15 @@ mod tests {
 
     #[test]
     fn configuration_survives_name_changes_but_not_conflicting_choices() {
-        let kit = configured_appearance(None, 615, Some(&[3033, 3035])).unwrap();
+        let kit =
+            configured_appearance(None, 615, Some(&[3033, 3035])).expect("configured appearance");
         assert_eq!(kit.configuration.len(), 2);
         assert!(configured_appearance(None, 233, Some(&[548])).is_none());
         assert!(configured_appearance(None, 233, None).is_none());
         assert!(configured_appearance(None, 233, Some(&[3035])).is_none());
         assert_eq!(
             configured_appearance(Some("1.1.0.2"), 233, Some(&[548]))
-                .unwrap()
+                .expect("catalog configuration")
                 .name,
             "96K6 Pantsir-S1"
         );

@@ -516,10 +516,10 @@ mod tests {
                 )
             })
             .collect();
-        data.get_mut("1").unwrap()["UnitData"] = units.clone();
-        data.get_mut("2").unwrap()["TransferredUnits"] = units;
+        data.get_mut("1").expect("player 1 fixture")["UnitData"] = units.clone();
+        data.get_mut("2").expect("player 2 fixture")["TransferredUnits"] = units;
         let raw = json!({"matchInfo":{"StartTime":start,"EndTime":600,"Data":data}});
-        let mut db = bax_store::Store::open_in_memory().unwrap();
+        let mut db = bax_store::Store::open_in_memory().expect("open test store");
         let at = bax_core::Timestamp(SINCE + 1000);
         db.save_report(
             MatchId(1),
@@ -530,27 +530,30 @@ mod tests {
             },
             at.plus_millis(1000),
         )
-        .unwrap();
+        .expect("save report");
         let mut history = History::default();
         let mut predict = |players: &[PlayerId], country| {
             serde_json::to_value(
                 history
                     .forecast(&db, "test", MatchId(2), SINCE + 10000, players, country)
-                    .unwrap(),
+                    .expect("compute forecast"),
             )
-            .unwrap()
+            .expect("serialize forecast")
         };
         let forecast = predict(&[PlayerId(1)], None);
         assert_eq!(forecast["openingCount"], json!([0, 1]));
         assert_eq!(forecast["openingHelicopterCount"], json!([0, 6]));
-        assert_eq!(forecast["opening"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            forecast["opening"].as_array().expect("opening units").len(),
+            1
+        );
         assert_eq!(forecast["later"], json!([]));
         let rows = forecast["openingHelicopters"]
             .as_array()
             .expect("opening helicopter list");
         assert_eq!(
             rows.iter()
-                .map(|r| r["unitId"].as_i64().unwrap())
+                .map(|r| r["unitId"].as_i64().expect("unit ID"))
                 .collect::<Vec<_>>(),
             [259, 46, 263, 267, 611]
         );
@@ -558,13 +561,13 @@ mod tests {
         assert!(
             rows[1]["weapons"]
                 .as_array()
-                .unwrap()
+                .expect("unit weapons")
                 .contains(&json!("4× Verba"))
         );
         assert!(
             rows[3]["weapons"]
                 .as_array()
-                .unwrap()
+                .expect("unit weapons")
                 .contains(&json!("4× FIM-92K Stinger"))
         );
         assert_eq!(
@@ -589,7 +592,7 @@ mod tests {
     #[test]
     fn country_refresh_recomputes_history_ranges_and_restores_automatic() {
         use bax_core::Timestamp;
-        let mut db = bax_store::Store::open_in_memory().unwrap();
+        let mut db = bax_store::Store::open_in_memory().expect("open test store");
         for (idx, unit) in [297, 315, 1].into_iter().enumerate() {
             let at = Timestamp(SINCE + (idx as i64 + 1) * 1_000_000);
             let start = at.as_millis() / 1000;
@@ -619,7 +622,7 @@ mod tests {
                 },
                 at.plus_millis(400_000),
             )
-            .unwrap();
+            .expect("save report");
         }
         let mut h = History::default();
         let mut run = |country| {
@@ -631,7 +634,7 @@ mod tests {
                 &[PlayerId(1)],
                 country,
             )
-            .unwrap()
+            .expect("compute forecast")
         };
         let baseline = run(None);
         assert_eq!((baseline.player_games, baseline.opening.len()), (3, 2));
@@ -700,7 +703,7 @@ mod tests {
                 })
                 .collect();
             parse(&json!({"matchInfo":{"StartTime":100,"EndTime":1200,"Data":data}}).to_string())
-                .unwrap()
+                .expect("parse match fixture")
         };
         let a = make(879, 405);
         let b = make(882, 420);
@@ -749,17 +752,20 @@ mod tests {
         }))).collect();
         let game =
             parse(&json!({"matchInfo":{"StartTime":100,"EndTime":1200,"Data":data}}).to_string())
-                .unwrap();
+                .expect("parse match fixture");
         let p = &game.players[&0];
         let row = candidates(&[vec![p]], &[p], 0).remove(0);
-        assert_eq!(serde_json::to_value(&row).unwrap()["cost"], 415);
-        assert_eq!(row.weapons.first().unwrap(), "2× AGM-88 HARM");
+        assert_eq!(
+            serde_json::to_value(&row).expect("serialize candidate")["cost"],
+            415
+        );
+        assert_eq!(row.weapons.first().expect("first weapon"), "2× AGM-88 HARM");
         assert!(
             row.weapons
                 .iter()
                 .any(|w| w.contains("AIM-9") || w.contains("AMRAAM"))
         );
-        assert_eq!(row.weapons.last().unwrap(), "1× M61 20mm");
+        assert_eq!(row.weapons.last().expect("last weapon"), "1× M61 20mm");
     }
 
     #[test]

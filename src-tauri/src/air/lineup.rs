@@ -157,7 +157,8 @@ mod tests {
         let r = roster(&[], &[(1, None, true), (2, None, true), (3, None, true)]);
         let auto = [PlayerId(2), PlayerId(3)];
         let mut l: Lineup =
-            serde_json::from_str(r#"{"allyCountry":null,"enemyCountry":null,"sides":{}}"#).unwrap();
+            serde_json::from_str(r#"{"allyCountry":null,"enemyCountry":null,"sides":{}}"#)
+                .expect("parse legacy lineup");
         assert_eq!(l.opponents(&r, &auto), auto);
         l.ally_country = Some(Country::Us);
         assert_eq!(l.enemy_country, None);
@@ -169,11 +170,11 @@ mod tests {
 
     #[test]
     fn pending_enemy_gets_history_only_after_a_unique_live_id_and_id_wins() {
-        let mut l: Lineup = serde_json::from_str(r#"{"allyCountry":null,"enemyCountry":null,"sides":{},"names":{"Echo":"enemy","Ghost":"enemy"}}"#).unwrap();
+        let mut l: Lineup = serde_json::from_str(r#"{"allyCountry":null,"enemyCountry":null,"sides":{},"names":{"Echo":"enemy","Ghost":"enemy"}}"#).expect("parse saved lineup");
         let pending = roster(&["Echo"], &[]);
         l.retain_current(&pending);
         assert_eq!(
-            serde_json::to_value(&l).unwrap()["names"],
+            serde_json::to_value(&l).expect("serialize lineup")["names"],
             serde_json::json!({"Echo":"enemy"})
         );
         assert!(l.opponents(&pending, &[]).is_empty());

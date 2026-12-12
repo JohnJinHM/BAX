@@ -321,7 +321,7 @@ mod tests {
                 bravo: None,
             },
         )?;
-        let team = serde_json::to_value(&teams[0]).unwrap();
+        let team = serde_json::to_value(&teams[0]).expect("serialize team");
         let rows = &team["deployed"]["top"];
         assert_eq!(rows[0]["configuration"][0], "武器系统 · Pantsir-SV");
         assert_eq!(rows[1]["configuration"][1], "装甲组件 · 接触1(K-1)反应装甲");
@@ -353,9 +353,9 @@ mod tests {
                 bravo: None,
             },
         )?;
-        let team = serde_json::to_value(&teams[0]).unwrap();
+        let team = serde_json::to_value(&teams[0]).expect("serialize team");
         for board in ["deployed", "opening"] {
-            let rows = team[board]["top"].as_array().unwrap();
+            let rows = team[board]["top"].as_array().expect("ranked units");
             assert_eq!(rows.len(), 2);
             for row in rows {
                 assert_eq!(row["cost"], 335);
@@ -396,11 +396,16 @@ mod tests {
                 bravo: None,
             },
         )?;
-        let team = serde_json::to_value(&teams[0]).unwrap();
+        let team = serde_json::to_value(&teams[0]).expect("serialize team");
         for board in ["deployed", "opening"] {
             let row = &team[board]["top"][0];
             assert_eq!(row["cost"], 70);
-            assert!(row["configuration"][0].as_str().unwrap().contains("A2"));
+            assert!(
+                row["configuration"][0]
+                    .as_str()
+                    .expect("configuration label")
+                    .contains("A2")
+            );
         }
         assert_eq!(team["deployed"]["top"][0]["score"], 200);
         Ok(())
@@ -485,20 +490,29 @@ mod tests {
         assert_eq!(alpha.combat[0], Some(1800.));
         assert_eq!(alpha.combat_samples[0], 4);
         assert_eq!((alpha.sampled_players, alpha.roster_size), (2, 3));
-        let preference = alpha.preference.as_ref().unwrap();
+        let preference = alpha.preference.as_ref().expect("team preference");
         assert_eq!(preference.games, 4);
         assert_eq!(preference.percents[&UnitClass::Recon], 50.);
         assert_eq!(preference.percents[&UnitClass::Infantry], 50.);
         assert_eq!(preference.percents[&UnitClass::AirDefense], 0.);
-        let deployed = serde_json::to_value(&alpha.deployed).unwrap();
-        let opening = serde_json::to_value(&alpha.opening).unwrap();
+        let deployed = serde_json::to_value(&alpha.deployed).expect("serialize deployments");
+        let opening = serde_json::to_value(&alpha.opening).expect("serialize opening");
         assert_eq!(deployed["totalScore"], 700);
-        assert_eq!(deployed["top"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            deployed["top"]
+                .as_array()
+                .expect("top deployed units")
+                .len(),
+            2
+        );
         assert_eq!(deployed["top"][0]["unit"]["id"], 29);
         assert_eq!(opening["samples"], 4);
-        assert_eq!(opening["top"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            opening["top"].as_array().expect("top opening units").len(),
+            1
+        );
         assert_eq!(opening["top"][0]["games"], 3);
-        let bravo = serde_json::to_value(&result[1].deployed).unwrap();
+        let bravo = serde_json::to_value(&result[1].deployed).expect("serialize deployments");
         assert_eq!(bravo["top"][0]["unit"]["id"], 31);
         Ok(())
     }
@@ -564,7 +578,9 @@ mod tests {
             if id == 1 {
                 us["OptionIds"] = json!([1026, 1026]);
             } else if id == 2 {
-                us.as_object_mut().unwrap().remove("OptionIds");
+                us.as_object_mut()
+                    .expect("unit fixture")
+                    .remove("OptionIds");
             }
             archive(
                 &mut store,
@@ -600,16 +616,20 @@ mod tests {
                 bravo: Some(TeamFaction::Ru),
             },
         )?;
-        let alpha = serde_json::to_value(&result[0]).unwrap();
-        let bravo = serde_json::to_value(&result[1]).unwrap();
+        let alpha = serde_json::to_value(&result[0]).expect("serialize alpha");
+        let bravo = serde_json::to_value(&result[1]).expect("serialize bravo");
         assert_eq!(alpha["faction"], "mixed");
         assert_eq!(bravo["faction"], "us");
         assert_eq!(alpha["nuclear"]["samples"], 11);
         assert_eq!(bravo["nuclear"]["samples"], 6);
-        assert!((alpha["nuclear"]["chance"].as_f64().unwrap() - 1. / 3.).abs() < 1e-9);
-        assert!((bravo["nuclear"]["chance"].as_f64().unwrap() - 1. / 6.).abs() < 1e-9);
+        assert!(
+            (alpha["nuclear"]["chance"].as_f64().expect("alpha chance") - 1. / 3.).abs() < 1e-9
+        );
+        assert!(
+            (bravo["nuclear"]["chance"].as_f64().expect("bravo chance") - 1. / 6.).abs() < 1e-9
+        );
         for board in ["deployed", "opening"] {
-            let variants = alpha[board]["top"].as_array().unwrap();
+            let variants = alpha[board]["top"].as_array().expect("ranked variants");
             assert!(
                 variants
                     .iter()
@@ -624,7 +644,7 @@ mod tests {
             assert!(
                 bravo[board]["top"]
                     .as_array()
-                    .unwrap()
+                    .expect("loadout array")
                     .iter()
                     .all(|row| row["unit"]["id"] == 299)
             );
@@ -665,11 +685,14 @@ mod tests {
             },
         )?;
         let alpha = &result[0];
-        assert_eq!(alpha.preference.as_ref().unwrap().games, 41);
+        assert_eq!(
+            alpha.preference.as_ref().expect("team preference").games,
+            41
+        );
         for ranking in [&alpha.deployed, &alpha.opening] {
-            let ranking = serde_json::to_value(ranking).unwrap();
+            let ranking = serde_json::to_value(ranking).expect("serialize ranking");
             assert_eq!(ranking["samples"], 40);
-            let top = ranking["top"].as_array().unwrap();
+            let top = ranking["top"].as_array().expect("ranked units");
             assert_eq!(top.len(), 2);
             assert!(top.iter().any(|m| m["unit"]["id"] == 29));
             assert!(top.iter().any(|m| m["unit"]["id"] == 31));

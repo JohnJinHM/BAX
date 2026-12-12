@@ -961,12 +961,20 @@ mod tests {
                 assert!(window_state(overlay.0).expect("window").topmost);
                 let candidate = create();
                 assert!(show_without_activating(candidate.0));
-                assert!(keep_above_game(overlay.0, blocker.0, true).unwrap());
+                assert!(
+                    keep_above_game(overlay.0, blocker.0, true).expect("initial overlay placement")
+                );
                 assert!(above(blocker.0, overlay.0));
-                assert!(keep_above_game(overlay.0, blocker.0, false).unwrap());
+                assert!(
+                    keep_above_game(overlay.0, blocker.0, false)
+                        .expect("recheck overlay placement")
+                );
                 assert!(above(overlay.0, blocker.0));
                 assert!(above(candidate.0, overlay.0));
-                assert!(!keep_above_game(overlay.0, blocker.0, false).unwrap());
+                assert!(
+                    !keep_above_game(overlay.0, blocker.0, false)
+                        .expect("check unobstructed overlay")
+                );
                 assert!(
                     above(candidate.0, overlay.0),
                     "无需恢复时也应保持候选窗在前"

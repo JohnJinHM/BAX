@@ -1297,37 +1297,45 @@ mod tests {
     #[tokio::test]
     async fn history_and_player_archive_do_not_wait_for_background_statistics() {
         use std::time::Duration;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create test directory");
         let mut config = EngineConfig::new(dir.path());
         config.log_dir = Some(dir.path().into());
-        let engine = Engine::start(config, Arc::new(crate::SystemClock)).unwrap();
+        let engine =
+            Engine::start(config, Arc::new(crate::SystemClock)).expect("start test engine");
         let (started, ready) = oneshot::channel();
         let (release, wait) = std::sync::mpsc::channel();
         let background = engine.read(move |_| {
-            started.send(()).unwrap();
-            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            started.send(()).expect("signal background task start");
+            wait.recv_timeout(Duration::from_secs(5))
+                .expect("wait for foreground queries");
             Ok(())
         });
         let foreground = async {
-            ready.await.unwrap();
+            ready.await.expect("background task started");
             let result = tokio::time::timeout(Duration::from_secs(2), async {
-                assert!(engine.match_history(1, 0).await.unwrap().is_empty());
+                assert!(
+                    engine
+                        .match_history(1, 0)
+                        .await
+                        .expect("read match history")
+                        .is_empty()
+                );
                 assert!(
                     engine
                         .player_fights(PlayerId(42))
                         .await
-                        .unwrap()
+                        .expect("read player fights")
                         .fights
                         .is_empty()
                 );
             })
             .await;
-            release.send(()).unwrap();
+            release.send(()).expect("release background task");
             result
         };
         let (background, foreground) = tokio::join!(background, foreground);
         engine.shutdown().await;
-        background.unwrap();
+        background.expect("background task completed");
         foreground.expect("首屏查询被后台统计阻塞");
     }
 }
