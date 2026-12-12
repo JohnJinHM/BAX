@@ -54,6 +54,7 @@ pub struct PlayerDetail {
     pub encounters: EncounterSummary,
     /// ELO、等级等的变化历史，从旧到新。
     pub history: Vec<RatingPoint>,
+    pub match_ratings: Vec<bax_store::MatchRating>,
     /// 同场过的比赛，新的在前，最多 200 场。
     pub matches: Vec<EncounterRow>,
     /// 这是本机玩家自己。

@@ -179,7 +179,7 @@ async function refresh() {
       </table></div>
     </div>
     <p v-if="expandedPlayers.size" class="hint">{{ tr("损毁比与价值比均为排位累计击毁 ÷ 损失，分别按数量和价值计算。") }}</p>
-    <MatchTeamOverview v-if="current.rosterKnown" />
+    <MatchTeamOverview />
   </section>
   <section v-else class="card">
     <h2>{{ tr("当前对局") }}</h2>

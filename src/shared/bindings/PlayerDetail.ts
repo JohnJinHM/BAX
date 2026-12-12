@@ -2,6 +2,7 @@
 import type { CoPlayer } from "./CoPlayer";
 import type { EncounterRow } from "./EncounterRow";
 import type { EncounterSummary } from "./EncounterSummary";
+import type { MatchRating } from "./MatchRating";
 import type { Note } from "./Note";
 import type { PlayerId } from "./PlayerId";
 import type { ProfileSummary } from "./ProfileSummary";
@@ -31,7 +32,7 @@ encounters: EncounterSummary,
 /**
  * ELO、等级等的变化历史，从旧到新。
  */
-history: Array<RatingPoint>, 
+history: Array<RatingPoint>, matchRatings: Array<MatchRating>, 
 /**
  * 同场过的比赛，新的在前，最多 200 场。
  */

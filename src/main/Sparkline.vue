@@ -1,104 +1,161 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { locale, tr } from "../i18n/vue";
-import { rating } from "../shared/format";
+import type { MatchRating } from "../shared/bindings/MatchRating";
+import type { RatingPoint } from "../shared/bindings/RatingPoint";
 
-const props = defineProps<{
-  points: { at: number; value: number }[];
-  width?: number;
-  height?: number;
-}>();
+const props = defineProps<{ matches: MatchRating[]; history: RatingPoint[] }>();
+const daily = ref(false);
+const recent = ref(false);
+const preview = ref<number>();
+const root = ref<HTMLElement>();
+const width = ref(480);
+const observer = new ResizeObserver(([entry]) => { width.value = Math.max(160, entry.contentRect.width); });
+onMounted(() => observer.observe(root.value!));
+onBeforeUnmount(() => observer.disconnect());
 
-const width = computed(() => props.width ?? 560);
-const height = computed(() => props.height ?? 96);
-const pad = 6;
-
-const shape = computed(() => {
-  const pts = props.points;
-  if (pts.length < 2) return null;
-  const xs = pts.map((p) => p.at);
-  const ys = pts.map((p) => p.value);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
-  const sx = (x: number) => pad + ((x - x0) / Math.max(1, x1 - x0)) * (width.value - pad * 2);
-  const sy = (y: number) => y1 === y0 ? height.value / 2 : height.value - pad - ((y - y0) / (y1 - y0)) * (height.value - pad * 2);
-  const nodes = pts.map(p => ({ ...p, x: sx(p.at), y: sy(p.value) }));
-  const line = nodes.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  return { nodes, line, min: y0, max: y1 };
+const matches = computed(() => recent.value ? props.matches.slice(-20) : props.matches);
+const points = computed(() => {
+  if (!daily.value) return matches.value;
+  const start = recent.value ? matches.value[0]?.at : 0;
+  if (start == null) return [];
+  const days = new Map<string, number>();
+  for (const snapshot of props.history) {
+    if (snapshot.at >= start && snapshot.rating != null) {
+      days.set(new Date(snapshot.at).toDateString(), snapshot.at);
+    }
+  }
+  const result: MatchRating[] = [];
+  let before = null;
+  for (const { at, rating } of props.history) {
+    if (rating == null || days.get(new Date(at).toDateString()) !== at) continue;
+    result.push({ matchId: 0, at, before, after: rating });
+    before = rating;
+  }
+  return result;
 });
-
-const preview = ref<number | null>(null);
-const last = computed(() => props.points.length - 1);
+watch(points, () => { preview.value = undefined; });
+const last = computed(() => points.value.length - 1);
 const index = computed(() => preview.value ?? last.value);
-const point = computed(() => shape.value?.nodes[index.value]);
-const date = computed(() => point.value && new Date(point.value.at).toLocaleString(locale.value, {
-  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
-}));
-watch(() => props.points, () => { preview.value = null; });
+const missing = computed(() => matches.value.filter(p => p.before == null || p.after == null).length);
+const number = (n: number | null) => n == null ? "—" : n.toLocaleString(locale.value, { maximumFractionDigits: 2 });
+const change = (p: Pick<MatchRating, "before" | "after">) =>
+  p.after == null || p.before == null ? null : p.after - p.before;
+const signed = (n: number | null) => (n != null && n > 0 ? "+" : "") + number(n);
+const tone = (n: number | null) => n == null || n === 0 ? "flat" : n > 0 ? "gain" : "loss";
+const date = (at: number | null) => at == null ? tr("时间未知") : new Date(at).toLocaleString(locale.value,
+  daily.value ? { dateStyle: "medium" } : { dateStyle: "medium", timeStyle: "short" });
 
+const chart = computed(() => {
+  const data = points.value;
+  let low = Infinity;
+  let high = -Infinity;
+  for (const point of data) {
+    for (const value of [point.before, point.after]) {
+      if (value == null) continue;
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+  }
+  if (!Number.isFinite(low)) return null;
+  const before = daily.value ? data[0].after : data[0].before;
+  const after = data[data.length - 1].after;
+  const delta = change({ before, after });
+  const step = Math.max(1, Math.ceil((high - low) / 4));
+  const top = Math.ceil((high + low) / 2) + 2 * step;
+  const y = (value: number) => 14 + (top - value) * 39 / step;
+  const ticks = Array.from({ length: 5 }, (_, i) => top - i * step);
+  const span = width.value - 76;
+  const x = (i: number) => 48 + span * (daily.value
+    ? (data.length === 1 ? 0.5 : i / (data.length - 1)) : (i + 1) / data.length);
+  const nodes = data.map((p, i) => ({
+    ...p, x: x(i), y: p.after == null ? null : y(p.after),
+    from: p.before == null ? null : y(p.before), start: x(i - 1),
+    delta: change(p),
+  }));
+  const count = Math.min(data.length, Math.max(2, Math.floor(span / 80)));
+  const labels = Array.from({ length: count }, (_, i) => {
+    const j = Math.round(i * (data.length - 1) / Math.max(1, count - 1));
+    const at = data[j].at;
+    return { x: x(j), text: daily.value && at != null
+      ? new Date(at).toLocaleDateString(locale.value, { month: "numeric", day: "numeric" }) : "#" + (j + 1) };
+  });
+  return { before, after, delta, high, low, nodes, ticks, y, labels };
+});
+const active = computed(() => chart.value?.nodes[index.value]);
 function inspect(event: PointerEvent) {
-  const nodes = shape.value?.nodes;
-  if (!nodes) return;
   const rect = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
-  const x = (event.clientX - rect.left) * width.value / rect.width;
-  // 记录按时间升序，采样间隔不固定。取横坐标最近的节点。
-  let lo = 0, hi = nodes.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (x < (nodes[mid].x + nodes[mid + 1].x) / 2) hi = mid;
-    else lo = mid + 1;
-  }
-  preview.value = lo;
-}
-
-function navigate(event: KeyboardEvent) {
-  switch (event.key) {
-    case "ArrowLeft": case "ArrowDown": preview.value = Math.max(0, index.value - 1); break;
-    case "ArrowRight": case "ArrowUp": preview.value = Math.min(last.value, index.value + 1); break;
-    case "Home": preview.value = 0; break;
-    case "End": preview.value = last.value; break;
-    case "Escape": preview.value = null; break;
-    default: return;
-  }
-  event.preventDefault();
+  const fraction = (event.clientX - rect.left - 48) / (width.value - 76);
+  const i = daily.value ? Math.round(fraction * last.value) : Math.round(fraction * points.value.length) - 1;
+  preview.value = Math.max(0, Math.min(last.value, i));
 }
 </script>
 
 <template>
-  <div class="spark" :style="{ maxWidth: width + 'px' }">
-    <template v-if="shape && point">
-      <svg :viewBox="`0 0 ${width} ${height}`" :width="width" :height="height"
-        role="slider" tabindex="0" :aria-label="tr('ELO 变化')" :aria-valuemin="1" :aria-valuemax="points.length"
-        :aria-valuenow="index + 1" :aria-valuetext="`${date} · ELO ${rating(point.value)}`"
-        @pointerdown="inspect" @pointermove="inspect" @pointerleave="preview = null"
-        @focus="preview ??= last" @blur="preview = null" @keydown="navigate">
-        <line v-if="preview != null" :x1="point.x" :x2="point.x" y1="0" :y2="height" stroke="var(--bax-muted)" stroke-dasharray="4 3" />
-        <polyline :points="shape.line" fill="none" stroke="var(--bax-data)" stroke-width="2" stroke-linejoin="round" />
-        <circle :cx="point.x" :cy="point.y" :r="preview == null ? 3.5 : 5" fill="var(--bax-data)" stroke="var(--bax-surface)" />
+  <div ref="root" class="elo">
+    <div class="controls">
+      <div>
+          <button :aria-pressed="!daily" @click="daily = false">{{ tr("按局") }}</button>
+          <button :aria-pressed="daily" @click="daily = true">{{ tr("按天") }}</button>
+      </div>
+      <div>
+          <button :aria-pressed="recent" @click="recent = true">{{ tr("最近 20 局") }}</button>
+          <button :aria-pressed="!recent" @click="recent = false">{{ tr("全部") }}</button>
+      </div>
+    </div>
+    <template v-if="chart && active">
+      <div class="summary">
+        <span>{{ tr("起始分") }}<b>{{ number(chart.before) }}</b></span>
+        <span>{{ tr("最终分") }}<b>{{ number(chart.after) }}</b></span>
+        <span>{{ tr("净变化") }}<b :class="tone(chart.delta)">{{ signed(chart.delta) }}</b></span>
+        <span>{{ tr("最高分") }}<b>{{ number(chart.high) }}</b></span>
+        <span>{{ tr("最低分") }}<b>{{ number(chart.low) }}</b></span>
+      </div>
+      <svg width="100%" height="200" role="slider" tabindex="0" :aria-label="tr('ELO 变化')"
+        :aria-valuemin="1" :aria-valuemax="points.length" :aria-valuenow="index + 1"
+        :aria-valuetext="date(active.at) + ' ' + number(active.after) + ' ' + signed(active.delta)"
+        @pointermove="inspect" @pointerdown="inspect" @pointerleave="preview = undefined"
+        @keydown.left.prevent="preview = Math.max(0, index - 1)" @keydown.right.prevent="preview = Math.min(last, index + 1)"
+        @keydown.home.prevent="preview = 0" @keydown.end.prevent="preview = last">
+        <g v-for="tick in chart.ticks" :key="tick">
+          <line x1="48" :x2="width - 28" :y1="chart.y(tick)" :y2="chart.y(tick)" stroke="var(--bax-border)" />
+          <text x="42" :y="chart.y(tick) + 4" text-anchor="end">{{ tick }}</text>
+        </g>
+        <text v-for="label in chart.labels" :key="label.x" :x="label.x" y="192" text-anchor="middle">{{ label.text }}</text>
+        <g v-for="(node, i) in chart.nodes" :key="i" :class="tone(node.delta)">
+          <line v-if="node.from != null && node.y != null" :x1="node.start" :x2="node.x"
+            :y1="node.from" :y2="node.y" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+          <circle v-if="node.y != null && (points.length < 65 || node.from == null)" :cx="node.x" :cy="node.y" r="2.8" fill="currentColor" />
+        </g>
+        <line :x1="active.x" :x2="active.x" y1="10" y2="174" stroke="var(--bax-muted)" stroke-dasharray="3 3" />
+        <circle v-if="active.y != null" :cx="active.x" :cy="active.y" r="5" fill="var(--bax-accent)" stroke="var(--bax-surface)" stroke-width="2" />
       </svg>
-      <div class="range num">
-        <template v-if="preview != null"><strong>ELO {{ rating(point.value) }}</strong> · {{ date }}</template>
-        <template v-else>{{ tr("最低 {0} · 最高 {1}", Math.round(shape.min), Math.round(shape.max)) }}</template>
+      <div class="detail">
+        <span v-if="!daily">{{ tr("第 {0} 局", index + 1) }} · #{{ active.matchId }}</span>
+        <span>{{ date(active.at) }}</span>
+        <b>{{ number(active.before) }} → {{ number(active.after) }}</b>
+        <b :class="tone(active.delta)">{{ signed(active.delta) }}</b>
       </div>
     </template>
-    <div v-else class="hint">{{ tr("记录少于两次，还画不出变化。") }}</div>
+    <p v-else class="hint">{{ tr("暂无评分记录") }}</p>
+    <small v-if="!daily && missing">{{ tr("{0} 局评分不完整", missing) }}</small>
+    <small>{{ tr("按局使用本机排位战报，按天使用每日最后一次评分快照。") }}</small>
   </div>
 </template>
 
 <style scoped>
-svg {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  cursor: crosshair;
-  touch-action: pan-y;
-}
-svg:focus-visible { outline: 1px solid var(--bax-accent); outline-offset: 2px; }
-.range strong { color: var(--bax-data); }
-
-.range {
-  margin-top: 4px;
-  font-size: calc(12px * var(--bax-font-scale));
-  color: var(--bax-muted);
-}
+.elo { font-variant-numeric: tabular-nums; }
+.controls, .summary, .detail { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-bottom:10px; }
+.controls, .summary { justify-content:space-between; }
+button { font-size: .85em; padding:4px 8px; }
+button[aria-pressed=true] { color:var(--bax-on-accent); background:var(--bax-accent); }
+.summary, small { color:var(--bax-muted); font-size:.84em; }
+small, b { display:block; }
+b { color:var(--bax-fg); font-size:1.12em; }
+.gain { color:var(--bax-good); }
+.loss { color:var(--bax-bad); }
+.flat { color:var(--bax-soft); }
+svg { cursor:crosshair; margin-bottom:8px; }
+text { fill:var(--bax-soft); font-size:calc(11px * var(--bax-font-scale)); }
+.detail { font-size:.9em; }
 </style>
