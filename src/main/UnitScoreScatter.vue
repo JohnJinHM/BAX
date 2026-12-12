@@ -95,7 +95,7 @@ const option = computed<EChartsCoreOption>(() => {
         escapeChartText(u.name) + " · " + escapeChartText(u.player) + (u.count > 1 ? " ×" + u.count : ""));
       if (point.units.size > list.length) list.push(tr("其余见图下的单位明细"));
       return [tr("价值 ") + number.value.format(point.cost) + tr(" 分　摧毁 ") + number.value.format(point.score) + tr(" 分"),
-        label(point.team) + " · " + point.count + tr(" 次出兵"), ...list].join("<br>");
+        label(point.team) + " · " + tr("{0} 次出兵", point.count), ...list].join("<br>");
     }},
     series: [{ id: "average-return", name: tr("平均回报率"), type: "lines", coordinateSystem: "cartesian2d", polyline: true,
       lineStyle: { color: c.fg, type: "dashed", width: 2, opacity: 0.85 }, emphasis: { lineStyle: { width: 3, opacity: 1 } },

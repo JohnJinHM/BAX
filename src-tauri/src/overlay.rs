@@ -78,6 +78,7 @@ impl Default for AlertSettings {
 struct Appearance {
     snap_edges: bool,
     cover_top_hud: bool,
+    show_experimental_features: bool,
     air_prediction_enabled: bool,
 }
 
@@ -86,6 +87,7 @@ impl Default for Appearance {
         Appearance {
             snap_edges: true,
             cover_top_hud: true,
+            show_experimental_features: false,
             air_prediction_enabled: false,
         }
     }
@@ -607,7 +609,8 @@ fn cover_enabled(app: &AppHandle) -> bool {
 }
 
 pub fn air_prediction_enabled(ui: &BTreeMap<String, serde_json::Value>) -> bool {
-    read::<Appearance>(ui, APPEARANCE_KEY).air_prediction_enabled
+    let settings = read::<Appearance>(ui, APPEARANCE_KEY);
+    settings.show_experimental_features && settings.air_prediction_enabled
 }
 
 pub fn get_cover(app: &AppHandle) -> HudCover {
@@ -867,6 +870,16 @@ mod appearance_tests {
         ui.insert(
             APPEARANCE_KEY.into(),
             serde_json::json!({ "airPredictionEnabled": true }),
+        );
+        assert!(!air_prediction_enabled(&ui));
+        ui.insert(
+            APPEARANCE_KEY.into(),
+            serde_json::json!({ "showExperimentalFeatures": true }),
+        );
+        assert!(!air_prediction_enabled(&ui));
+        ui.insert(
+            APPEARANCE_KEY.into(),
+            serde_json::json!({ "showExperimentalFeatures": true, "airPredictionEnabled": true }),
         );
         assert!(air_prediction_enabled(&ui));
         ui.insert(

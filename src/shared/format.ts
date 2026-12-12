@@ -1,3 +1,4 @@
+import { mapName } from "../i18n";
 import { locale, tr } from "../i18n/vue";
 import classPalette from "./bindings/UnitClassPalette.json";
 import type { ErrorKind } from "./bindings/ErrorKind";
@@ -5,6 +6,11 @@ import type { FetchState } from "./bindings/FetchState";
 import type { Phase } from "./bindings/Phase";
 import type { Team } from "./bindings/Team";
 import type { UnitClass } from "./bindings/UnitClass";
+
+export function mapLabel(name: string) {
+  void locale.value;
+  return mapName(name);
+}
 
 /** 毫秒 → m:ss，负数带负号。 */
 export function mmss(ms: number): string {
@@ -89,6 +95,19 @@ export function ago(at: number | null | undefined, now: number): string {
   if (seconds < 3600) return tr("{0} 分钟前", Math.floor(seconds / 60));
   if (seconds < 86400) return tr("{0} 小时前", Math.floor(seconds / 3600));
   return tr("{0} 天前", Math.floor(seconds / 86400));
+}
+
+// Width is normalized to the default font size by the treemap.
+const shortClass: Partial<Record<UnitClass, [number, string]>> = {
+  ifv: [175, "IFV/TD"], recon: [115, "Recon"], airDefense: [100, "AD"],
+  helicopter: [96, "Heli"], jet: [155, "Jets"], artillery: [78, "Arty"],
+  transport: [90, "Trans."], infantry: [72, "Inf."],
+};
+export function unitClassCaption(kind: UnitClass, width: number): string {
+  const compact = shortClass[kind];
+  if (locale.value === "en" && compact && width < compact[0]) return compact[1];
+  if (locale.value === "zh-CN" && kind === "ifv" && width < 120) return width < 64 ? "步战类" : "步战/反坦";
+  return unitClassNames[kind];
 }
 
 export const unitClassNames: Record<UnitClass, string> = {

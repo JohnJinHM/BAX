@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bax_engine::diag::{self, DiagConfig, DiagHandle, DiagLevel, DiagSettings, StderrOutput};
-use bax_engine::{Engine, EngineConfig, Snapshot, SystemClock, default_data_dir};
+use bax_engine::{Engine, EngineConfig, Snapshot, SystemClock};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tokio::sync::watch;
@@ -31,7 +31,7 @@ pub struct AppStatus {
     pub overlay_locked: bool,
     pub window_capture_available: bool,
     /// 注册失败的快捷键及原因。
-    pub hotkey_errors: Vec<String>,
+    pub hotkey_errors: Vec<hotkeys::HotkeyError>,
     pub data_dir: String,
     /// 诊断日志目录；不写诊断日志时为空。
     pub diag_dir: String,
@@ -74,7 +74,23 @@ pub fn run() {
     let start_hidden = std::env::args().any(|arg| arg == "--hidden");
     // --verbose：本次运行使用详细诊断档位，不受设置影响
     let verbose = std::env::args().any(|arg| arg == "--verbose");
-    let data_dir = default_data_dir();
+    let root = bax_engine::data_root();
+    let data_dir = match root
+        .as_deref()
+        .map(bax_engine::configured_data_dir)
+        .transpose()
+    {
+        Ok(dir) => dir,
+        Err(error) => {
+            #[cfg(windows)]
+            rfd::MessageDialog::new()
+                .set_title("BAX")
+                .set_description(error.to_string())
+                .show();
+            eprintln!("{error}");
+            return;
+        }
+    };
     let diag = Arc::new(init_diag(data_dir.as_deref(), verbose, start_hidden));
     tracing::info!(hidden = start_hidden, verbose, "BAX 启动");
 
@@ -106,6 +122,7 @@ pub fn run() {
             crate::updater::open_releases,
             commands::get_app_status,
             crate::notices::set_ban_monitor,
+            crate::notices::ban_history,
             crate::notices::notice_presented,
             commands::get_game_autostart,
             commands::set_game_autostart,
@@ -125,9 +142,11 @@ pub fn run() {
             commands::set_overlay_visible,
             commands::open_main_window,
             commands::open_batrace_player,
+            commands::open_batrace_bans,
             commands::report_ui_error,
             commands::open_diag_dir,
             commands::export_diag,
+            crate::data_transfer::data_transfer,
             commands::player_detail,
             commands::player_fights,
             commands::player_overview,
@@ -169,6 +188,25 @@ pub fn run() {
         ])
         .setup(move |app| {
             let data_dir = data_dir.ok_or("无法确定数据目录")?;
+            let transfer_message = match crate::data_transfer::apply_import(&data_dir) {
+                Ok(Some(backup)) => Some(format!(
+                    "数据已迁入。原长期库备份 / Data restored. Original database backup:\n{}",
+                    backup.display()
+                )),
+                Err(error) => Some(format!(
+                    "数据迁入失败 / Could not restore the backup:\n{error:#}"
+                )),
+                Ok(None) => None,
+            };
+            if let Some(message) = transfer_message {
+                #[cfg(windows)]
+                rfd::MessageDialog::new()
+                    .set_title("BAX")
+                    .set_description(&message)
+                    .show();
+                #[cfg(not(windows))]
+                eprintln!("{message}");
+            }
             let updates = crate::updater::Updates::new(app.handle(), &data_dir);
             let update = updates.status();
             app.manage(updates);
@@ -227,7 +265,7 @@ pub fn run() {
             }
             crate::updater::start(handle.clone());
             #[cfg(windows)]
-            start_game_lifecycle(handle.clone(), &data_dir);
+            start_game_lifecycle(handle.clone(), &root.ok_or("无法确定配置目录")?);
             overlay::create(handle, &ui, !start_hidden)
                 .inspect_err(|err| tracing::error!(error = ?err, "创建悬浮窗失败"))?;
             tray::create(handle)

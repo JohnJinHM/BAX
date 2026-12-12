@@ -1,3 +1,4 @@
+import { nativeText, type HotkeyError } from "../i18n/feedback";
 import { getLocale } from "../i18n";
 // 与 Rust 一侧通信。业务状态只在 Rust 里维护，这里只订阅快照、转发命令（ADR-0004）。
 
@@ -38,6 +39,9 @@ export type SpecialNotice =
   | { id: string; kind: "release"; title: string; text: string }
   | { id: string; kind: "bans"; players: [number, string][]; checkedAt: number };
 
+export type BanReminder = { id: number; name: string; checkedAt: number | null };
+export type DataAction = "open" | "export" | "import" | "relocate";
+
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
   notice: SpecialNotice | null;
@@ -51,7 +55,7 @@ export interface AppStatus {
   overlayLocked: boolean;
   windowCaptureAvailable: boolean;
   /** 注册失败的快捷键及原因 */
-  hotkeyErrors: string[];
+  hotkeyErrors: HotkeyError[];
   dataDir: string;
   /** 诊断日志目录；不写诊断日志时为空 */
   diagDir: string;
@@ -128,6 +132,8 @@ export interface SourceCheck {
 }
 
 export const commands = {
+  banHistory: () => invoke<BanReminder[]>("ban_history"),
+  dataTransfer: (action: DataAction) => invoke<string | null>("data_transfer", { action, english: getLocale() === "en" }),
   setBanMonitor: (enabled: boolean) => invoke<void>("set_ban_monitor", { enabled }),
   noticePresented: (id: string) => invoke<void>("notice_presented", { id }),
   getGameAutostart: () => invoke<boolean>("get_game_autostart"),
@@ -161,6 +167,7 @@ export const commands = {
   fitOverlay: (width: number, height: number, tooltipTop: number | null) => invoke<void>("fit_overlay", { width, height, tooltipTop }),
   openMainWindow: () => invoke<void>("open_main_window"),
   openBatracePlayer: (id: number) => invoke<void>("open_batrace_player", { id }),
+  openBatraceBans: () => invoke<void>("open_batrace_bans"),
   openDiagDir: () => invoke<void>("open_diag_dir"),
   /** 导出诊断包，返回文件路径。 */
   exportDiag: () => invoke<string>("export_diag"),
@@ -178,7 +185,7 @@ export const commands = {
   /** 取这名玩家的比赛摘要并重算评级；之后 strengthRatings 的结果也包含这些摘要。 */
   lookupStrength: (id: number) => invoke<StrengthRating | null>("lookup_strength", { id }),
   unitPreferences: (ids: number[]) => invoke<Partial<Record<number, import("./bindings/UnitPreference").UnitPreference>>>("unit_preferences", { ids }),
-  syncPlayerFights: (id: number, limit: number) => invoke<string>("sync_player_fights", { id, limit }),
+  syncPlayerFights: (id: number, limit: number) => invoke<import("./bindings/FightSyncSummary").FightSyncSummary>("sync_player_fights", { id, limit }),
   stopPlayerFights: (id: number) => invoke<void>("stop_player_fights", { id }),
   playerDetail: (id: number) => invoke<PlayerDetail | null>("player_detail", { id }),
   /** 默认本机优先，然后按同场次数排序；筛选在分页前执行。 */
@@ -220,5 +227,5 @@ export const commands = {
 
 /** 把命令的失败原因转成一句话。 */
 export function errorText(error: unknown): string {
-  return typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+  return nativeText(error instanceof Error ? error.message : String(error));
 }

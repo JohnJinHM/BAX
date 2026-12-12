@@ -264,7 +264,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       return { ...await response.json(), match: id };
     }
     const players = fixtureReport(id)?.analysis?.players ?? [];
-    return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? `玩家 #${p.id}`, team: p.team === "bravo" ? "bravo" : "alpha" })));
+    return demoSceneFile(id, players.map(p => ({ id: p.id, name: p.name ?? "", team: p.team === "bravo" ? "bravo" : "alpha" })));
   }
   const reportMode = params.has("pve") ? "pve" : params.has("custom") ? "custom" : "ranked";
   function playerFights(id: number): PlayerFight[] {
@@ -340,7 +340,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
     };
   }
   if (params.has("air")) {
-    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, airPredictionEnabled: true, airMinimized: false };
+    fixtureSnapshot.ui["ui.overlay"] = { ...fixtureSnapshot.ui["ui.overlay"] as object, showExperimentalFeatures: true, airPredictionEnabled: true, airMinimized: false };
   }
   if (options.collapsed || options.playerPreview) {
     const overlay = fixtureSnapshot.ui["ui.overlay"];
@@ -496,10 +496,10 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
         return { stb: 128, batrace: 36, total: 164 };
       case "check_data_sources":
         return new Promise(resolve => setTimeout(() => resolve([
-          { name: "主源 · 玩家资料", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
-          { name: "主源 · 战报样本", available: true, message: "预览样本：查询成功", latencyMs: 240, checkedAt: Math.floor(Date.now() / 1000) },
-          { name: "主源 · 近期对局", available: true, message: "预览样本：查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
-          ...["社区标记", "昵称搜索"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "预览样本：HTTP 404", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
+          { name: "主源 · 玩家资料", available: true, message: "样本查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
+          { name: "主源 · 战报样本", available: true, message: "样本查询成功", latencyMs: 240, checkedAt: Math.floor(Date.now() / 1000) },
+          { name: "主源 · 近期对局", available: true, message: "样本查询成功", latencyMs: 180, checkedAt: Math.floor(Date.now() / 1000) },
+          ...["社区标记", "昵称搜索"].map(name => ({ name: `BATrace · ${name}`, available: false, message: "接口返回 HTTP 404，未通过样本检查", latencyMs: 120, checkedAt: Math.floor(Date.now() / 1000) })),
         ]), 900));
       case "get_snapshot":
         return structuredClone(fixtureSnapshot);
@@ -515,6 +515,18 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       }
       case "get_app_status":
         return appStatus();
+      case "ban_history":
+        return emptyPlayers ? [] : [
+          { id: 103, name: "Cypress", checkedAt: 1796853600 },
+          { id: 101, name: "Ash", checkedAt: null },
+        ];
+      case "data_transfer": {
+        const { action, english } = args as { action: string; english: boolean };
+        if (action === "export") return english ? "Preview only · BAX-example.db" : "仅预览 · BAX-example.db";
+        if (action === "open") return english ? "Preview: opens File Explorer in BAX." : "预览：桌面版会打开数据文件夹。";
+        if (action === "import") return english ? "Preview: choose a backup and confirm before restarting." : "预览：桌面版会让你选择备份文件，确认后重启迁入。";
+        return english ? "Preview: choose an empty folder and confirm the move." : "预览：桌面版会让你选择一个空文件夹，确认后迁移。";
+      }
       case "set_ban_monitor":
         banMonitorEnabled = Boolean((args as { enabled: boolean }).enabled);
         void emit("bax://app", appStatus());
@@ -680,7 +692,7 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
       case "stop_player_fights": return null;
       case "sync_player_fights":
         localStorage.setItem(`bax.dev.fightQuery.${(args as { id: number }).id}`, String(Date.now()));
-        return "查询完成 · 预览战报已收录";
+        return { stopped: false, saved: 3, reused: 6, skipped: 0, failure: null };
       case "refresh_player": {
         const { id } = args as { id: number };
         knownPlayers.add(id);
@@ -725,6 +737,9 @@ export function installMock(options: { locked?: boolean; collapsed?: boolean; pl
               || p.name?.toLowerCase().includes(q) || p.logName?.toLowerCase().includes(q)));
         }).slice(offset, offset + limit);
       }
+      case "open_batrace_bans":
+        window.open("https://dash.batrace.top/trace-express?tab=bans", "_blank", "noopener,noreferrer");
+        return null;
       case "open_batrace_player":
         window.open(`https://dash.batrace.top/player/${Number((args as { id: number }).id)}`, "_blank", "noopener,noreferrer");
         return null;

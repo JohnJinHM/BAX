@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 
 import type { HistoryRow } from "../shared/bindings/HistoryRow";
 import { commands, errorText, useSnapshot } from "../shared/engine";
-import { mmss, phaseNames } from "../shared/format";
+import { mapLabel, mmss, phaseNames } from "../shared/format";
 import MatchTag from "../shared/MatchTag.vue";
 import HistoryLogToolbar from "./HistoryLogToolbar.vue";
 import { useHistoryReplayStatus } from "./useHistoryReplayStatus";
@@ -142,7 +142,7 @@ function reportTitle(row: HistoryRow): string | undefined {
               <MatchTag v-else-if="row.report.state === 'cancelled'" kind="cancelled" />
               <MatchTag v-else-if="row.won != null" :kind="row.won ? 'win' : 'loss'" />
               <MatchTag v-if="row.isDraw && row.report.state === 'ready'" kind="draw" />
-              <span class="map" :title="row.map ?? undefined">{{ row.map ?? tr("地图未知") }}</span>
+              <span class="map" :title="row.map ? mapLabel(row.map) : undefined">{{ row.map ? mapLabel(row.map) : tr("地图未知") }}</span>
               <span class="when num">{{ date(row.at) }}</span>
             </span>
             <span class="row-sub hint">

@@ -2,6 +2,7 @@ mod air;
 mod app;
 mod battle;
 mod commands;
+mod data_transfer;
 #[cfg(windows)]
 pub mod game_watch;
 mod hotkeys;

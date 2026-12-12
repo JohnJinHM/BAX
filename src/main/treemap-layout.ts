@@ -3,6 +3,7 @@ import type { UnitClass } from "../shared/bindings/UnitClass";
 export interface TreeTile {
   key: string;
   label: string;
+  unitClass?: UnitClass;
   value: number;
   color?: string;
   share?: string;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { logImportText } from "../i18n/feedback";
 import { tr } from "../i18n/vue";
 import { onBeforeUnmount, ref, useId, watch } from "vue";
 import { commands, errorText, useSnapshot } from "../shared/engine";
@@ -37,8 +38,7 @@ async function importLogs(pick: boolean) {
     if (files && !files.length) return;
     busy.value = tr("正在导入…");
     const summary = await commands.importHistory(files);
-    const failed = summary.failed ? tr("，{0} 项失败", summary.failed) : "";
-    message.value = { text: tr("读了 {0} 份日志，记录 {1} 场比赛{2}", summary.files, summary.matches, failed), error: !!summary.failed };
+    message.value = { get text() { return logImportText(summary); }, error: !!summary.failed };
   } catch (error) {
     message.value = { error: true, text: errorText(error) };
   } finally {

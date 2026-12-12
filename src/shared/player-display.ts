@@ -6,7 +6,7 @@ export const displayPages = {
   get match() { return tr("当前对局"); }, get overlay() { return tr("悬浮窗"); }, get history() { return tr("比赛记录"); }, get sidebar() { return tr("玩家边栏"); }, get profile() { return tr("玩家档案"); },
 } as const;
 export type DisplayPage = keyof typeof displayPages;
-export const ratingModes = { get off() { return tr("关闭"); }, get strength() { return tr("实力评级"); }, get maggot() { return tr("蛆指数"); }, get both() { return tr("同时显示蛆指数和实力评级"); } } as const;
+export const ratingModes = { get off() { return tr("停用"); }, get strength() { return tr("实力评级"); }, get maggot() { return tr("蛆指数"); }, get both() { return tr("同时显示蛆指数和实力评级"); } } as const;
 export type RatingMode = keyof typeof ratingModes;
 export const includesStrength = (mode: RatingMode) => mode === "strength" || mode === "both";
 export const includesMaggot = (mode: RatingMode) => mode === "maggot" || mode === "both";

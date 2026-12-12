@@ -349,6 +349,65 @@ impl Store {
         db::schema_version(&self.conn)
     }
 
+    /// SQLite 在线快照包含已经提交到 WAL 的记录。只在副本上执行结构升级。
+    pub fn backup_to(&self, destination: &Path) -> Result<()> {
+        // 固定本次快照，避免后台战报写入使长时间复制反复从头开始。
+        let snapshot = self.conn.unchecked_transaction()?;
+        let version = self.schema_version()?;
+        if version == 0 {
+            return Err(StoreError::Corrupt("请选择 BAX 导出的长期库".into()));
+        }
+        if version > MIGRATIONS.len() as u32 {
+            return Err(StoreError::SchemaTooNew {
+                found: version,
+                supported: MIGRATIONS.len() as u32,
+            });
+        }
+        self.conn
+            .prepare("SELECT id, last_log_name FROM players LIMIT 0")?;
+        self.conn
+            .prepare("SELECT id, discovered_at FROM matches LIMIT 0")?;
+        self.conn
+            .prepare("SELECT key, value FROM settings LIMIT 0")?;
+        snapshot.backup(rusqlite::MAIN_DB, destination, None)?;
+        Ok(())
+    }
+
+    /// 仅用于独占的暂存副本。把 WAL 合回主文件，方便单独复制到其他机器。
+    pub fn finish_backup(self) -> Result<()> {
+        self.check_backup()?;
+        let mode: String = self
+            .conn
+            .query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+        if mode != "delete" {
+            return Err(StoreError::Corrupt("备份未能合并为单个文件".into()));
+        }
+        Ok(())
+    }
+
+    /// 拒绝文件受损或表结构不完整的备份；旧库先在暂存目录完成迁移再检查。
+    pub fn check_backup(&self) -> Result<()> {
+        let result: String = self
+            .conn
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+        if result != "ok" {
+            return Err(StoreError::Corrupt("备份完整性检查失败".into()));
+        }
+        fn columns(db: &Store) -> Result<Vec<(String, String)>> {
+            let mut stmt = db.conn.prepare(
+                "SELECT m.name, c.name FROM sqlite_schema m, pragma_table_info(m.name) c
+                 WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, c.name",
+            )?;
+            Ok(stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?)
+        }
+        if columns(self)? != columns(&Self::open_in_memory()?)? {
+            return Err(StoreError::Corrupt("备份与当前 BAX 数据结构不匹配".into()));
+        }
+        Ok(())
+    }
+
     // ------------------------------------------------------------ 玩家
 
     /// 对变化的少量 ID 使用玩家主键和战报玩家索引，只返回本机已收录的账号。

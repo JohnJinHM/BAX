@@ -229,6 +229,7 @@ stateDiagram-v2
 | `set_overlay_locked`、`set_overlay_visible`、`open_main_window` | 窗口操作 | 0.2 |
 | `fit_overlay` | 悬浮窗按内容报告大小；开启吸附边缘时外壳同时调整位置，保持贴边并留在屏幕工作区里 | 0.5 |
 | `report_ui_error` | 前端错误交给外壳写进诊断日志 | 0.2 |
+| `data_transfer`、`ban_history` | 打开当前数据目录、导出长期库、从备份迁入或切换目录；读取本机封禁提醒记录 | 0.6 |
 | `open_diag_dir`、`export_diag` | 打开诊断日志目录；导出脱敏后的诊断包，返回文件路径 | 0.2 |
 | `search_players` | 按名字或 ID 查找。默认按最近见过排序，依次列出本机、本局队友和对手、收藏及其他玩家，每组内按时间倒序；精确 ID 命中优先 | 0.3 |
 | `set_player_favorite` | 按玩家 ID 设置或取消收藏，保存在长期库的 `settings` 表中 | 0.3 |
@@ -244,7 +245,7 @@ stateDiagram-v2
 
 玩家档案与战后分析是按需读取的大块数据，不放进快照。快照里每名玩家只带备注的正文，悬浮窗据此显示；战后归档只在快照里放 `archive`（待获取的比赛数、本次运行里最近归档的比赛、变化序号），界面看到序号变了再重新读取。
 
-界面设置由界面自己定义，引擎只保存和分发：`ui.skin`（皮肤与个人调整的颜色、字号、间距，见 [ADR-0014](../adr/0014-skins.md)）、`ui.overlay`（悬浮窗外观与功能开关）、`ui.alerts`（响铃、提醒时显示悬浮窗）、`ui.hotkeys`（两个快捷键）、`ui.diag`（诊断档位）、`ui.overlay.window`（悬浮窗锁定状态，旧版位置用于首次恢复）。外壳也读取 `ui.alerts`、`ui.hotkeys`、`ui.diag`，以及 `ui.overlay` 中的 `snapEdges`、`coverTopHud` 和 `airPredictionEnabled`。这些设置在前端与 Rust 一侧的默认值需要保持一致。
+界面设置由界面自己定义，引擎只保存和分发：`ui.skin`（皮肤与个人调整的颜色、字号、间距，见 [ADR-0014](../adr/0014-skins.md)）、`ui.overlay`（悬浮窗外观与功能开关）、`ui.alerts`（响铃、提醒时显示悬浮窗）、`ui.hotkeys`（两个快捷键）、`ui.diag`（诊断档位）、`ui.overlay.window`（悬浮窗锁定状态，旧版位置用于首次恢复）。外壳也读取 `ui.alerts`、`ui.hotkeys`、`ui.diag`，以及 `ui.overlay` 中的 `snapEdges`、`coverTopHud`、`showExperimentalFeatures` 和 `airPredictionEnabled`。这些设置在前端与 Rust 一侧的默认值需要保持一致。
 
 外壳将主窗口与悬浮窗的显示器、工作区相对位置、普通尺寸和最大化状态保存在数据目录的 `window-placement.json`，移动或调整大小停止后合并写入。
 
@@ -260,7 +261,7 @@ stateDiagram-v2
 
 长期库和缓存库是两个独立的 SQLite 文件（[ADR-0005](../adr/0005-storage-separation.md)）。原型的 `Cache` 在初始化时删除 7 天前的记录，分成两个文件后，任何清理缓存的代码都接触不到长期数据。
 
-- 文件位置：长期库是 `%LOCALAPPDATA%\BAX\bax.db`，缓存库是 `%LOCALAPPDATA%\BAX\cache\cache.db`，诊断日志在 `%LOCALAPPDATA%\BAX\diag\`（见[诊断日志](#诊断日志)）。环境变量 `BAX_DATA_DIR` 可以换掉 `%LOCALAPPDATA%\BAX` 这一层。桌面应用和命令行工具用同一个位置。
+- 文件位置：长期库是 `%LOCALAPPDATA%\BAX\bax.db`，缓存库是 `%LOCALAPPDATA%\BAX\cache\cache.db`，诊断日志在 `%LOCALAPPDATA%\BAX\diag\`（见[诊断日志](#诊断日志)）。环境变量 `BAX_DATA_DIR` 可以换掉 `%LOCALAPPDATA%\BAX` 这一层。桌面应用和命令行工具用同一个位置。自定义存储路径以原始目录的 `storage-path.json` 为准，只解析一层；随游戏启动传递原始目录。导出和更改路径均用 SQLite 在线快照，校验通过后发布到新文件。换机迁入先在副本上升级和校验，下次启动取得单实例后、引擎启动前，备份本机库并以 SQLite 事务整体恢复。
 - 玩家用游戏内部 ID 关联，Steam ID 是附加字段；比赛用 match ID 去重。写入都是幂等合并：同样的状态写多少遍结果都一样，不完整的状态不会抹掉已有信息。
 - 接口资料只更新外部资料的列，不动日志里看到的名字和相遇时间。资料原文整份保留，以后口径变了可以重新解析。
 - 资料缺失与数值为零分别保存，缺失用空值表示。

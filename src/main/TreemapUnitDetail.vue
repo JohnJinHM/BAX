@@ -24,7 +24,7 @@ const metrics = computed(() => {
 });
 </script>
 <template>
-  <section class="unit-detail" :style="{'--team':color}" :aria-label="name+tr('单位详情')">
+  <section class="unit-detail" :style="{'--team':color}" :aria-label="tr('{0}单位详情', name)">
     <header><UnitIcon v-if="icon" v-bind="icon" /><div><h4>{{ name }}</h4><small>{{ scope }}</small></div></header>
     <dl v-if="activity" class="key-figures"><div v-for="item in metrics.slice(0,4)" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl>
     <dl><div v-for="item in activity ? metrics.slice(4) : metrics" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl>

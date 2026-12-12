@@ -1,4 +1,4 @@
-import { onLocaleChange, t } from "../i18n";
+import { mapName as localizedMapName, onLocaleChange, t } from "../i18n";
 import { bindText, localizeTemplate } from "../i18n/dom";
 import { ReplayStage, type Projection } from "./stage";
 import type { ReplayTheme } from "./theme";
@@ -134,7 +134,7 @@ export function mountTrailMap(viewer: ReplayViewer, theme: ReplayTheme, containe
       const maxEntries = Math.min(cols, Math.max(1, ...rows.map(r => r.entries.length)));
       const boxW = Math.min(w - 16, Math.max(250, 70 + maxEntries * cell));
       ctx.save(); ctx.globalAlpha = 0.83; ctx.fillStyle = hud.ground; ctx.fillRect(8, y, boxW, boxH); ctx.restore();
-      ctx.fillStyle = hud.fg; ctx.fillText(mapName || t("未知地图"), 18, y + 19, boxW - 110);
+      ctx.fillStyle = hud.fg; ctx.fillText(localizedMapName(mapName || "") || t("未知地图"), 18, y + 19, boxW - 110);
       if (ammo.checked && light.valueAsNumber > 0) {
         ctx.fillStyle = ammoColor; ctx.textAlign = "right"; ctx.fillText(t("弹药") + " " + light.value + "%", boxW - 3, y + 19); ctx.textAlign = "left";
       }

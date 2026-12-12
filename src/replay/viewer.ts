@@ -2,7 +2,7 @@
 // 和底部的时间轴，载入一份场景文件后播放。不依赖 Vue 与 Tauri：应用的比赛记录页和独立查看器都用它，
 // 侧栏（导入、观察者、图层、单位信息）由调用方自己做，通过 onChange 和 unitCard 取数据。
 
-import { label as translateLabel, onLocaleChange, t } from "../i18n";
+import { label as translateLabel, mapName, onLocaleChange, t } from "../i18n";
 import { bindText, localizeTemplate } from "../i18n/dom";
 import "./viewer.css";
 import { ReplayAudio } from "./sound";
@@ -404,7 +404,7 @@ export class ReplayViewer {
     this.el.seek.max = String(scene.duration);
     this.el.end.textContent = `/ ${clock(scene.duration)}`;
     bindText(this.el.kicker, () => t("对局 #{0}", scene.match));
-    bindText(this.el.title, () => scene.mapName || scene.map || t("未知地图"));
+    bindText(this.el.title, () => mapName(scene.mapName || scene.map || "") || t("未知地图"));
     bindText(this.el.note, () => t("{0} 名玩家 · {1} 个单位 · {2}", scene.players.length, scene.units.length, clock(scene.duration)));
     this.el.empty.hidden = true;
     this.root.classList.add("rv-loaded");

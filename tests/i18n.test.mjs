@@ -82,3 +82,51 @@ test('compact HUD captions and radar badges follow a language switch without cha
   setLocale('zh-CN');
   assert.deepEqual(reading.value, ['胜率', '胜率', '固定翼', '空', '生存']);
 });
+
+test('status messages follow the language even after a sync finishes', () => {
+  const { syncText, logImportText, nativeText } = loadTs('../src/i18n/feedback.ts');
+  const result = { stopped: false, saved: 1, reused: 2, skipped: 1, failure: '战报名单与玩家不符' };
+  const status = computed(() => syncText(result));
+  assert.match(status.value, /已有 2 场 · 本次收录 1 场/);
+  setLocale('en');
+  assert.match(status.value, /2 already saved · 1 added · 1 skipped/);
+  assert.doesNotMatch(status.value, /\p{Script=Han}/u);
+  assert.match(syncText({ ...result, stopped: true, failure: null }), /Stopped/);
+  assert.equal(logImportText({ files: 1, matches: 2, failed: 0 }), 'Read 1 log and recorded 2 matches');
+  assert.equal(logImportText({ files: 2, matches: 1, failed: 1 }), 'Read 2 logs and recorded 1 match, 1 failed');
+  assert.equal(nativeText('无法读取所选目录：D:/中文/Logs'), 'Could not read the selected folder: D:/中文/Logs');
+  assert.equal(nativeText('检查更新失败: timeout'), 'Update check failed: timeout');
+  assert.equal(nativeText('Unknown system message'), 'Unknown system message');
+  setLocale('zh-CN');
+  assert.match(status.value, /查询完成/);
+});
+
+test('separate labels for states, actions, counts and maps', () => {
+  const { unitClassCaption, mapLabel } = loadTs('../src/shared/format.ts');
+  setLocale('en');
+  assert.equal(tr('关闭'), 'Close');
+  assert.equal(tr('停用'), 'Off');
+  assert.equal(tr('离场'), 'Early exits');
+  assert.equal(tr('提前离场'), 'Left early');
+  assert.equal(tr('{0} 套挂载', 1), '1 loadout');
+  assert.equal(tr('另有 {0} 套挂载', 1), '1 more loadout');
+  assert.equal(unitClassCaption('airDefense', 48), 'AD');
+  assert.equal(unitClassCaption('airDefense', 180), 'Air defense');
+  assert.equal(mapLabel('伊格纳利纳核电站'), 'Ignalina Powerplant');
+  assert.equal(mapLabel('地图自定义'), '地图自定义');
+  setLocale('zh-CN');
+  assert.equal(unitClassCaption('airDefense', 48), '防空');
+  assert.equal(unitClassCaption('ifv', 45), '步战类');
+  assert.equal(mapLabel('伊格纳利纳核电站'), '伊格纳利纳核电站');
+});
+
+test('hotkey and native errors keep details while switching languages', () => {
+  const { hotkeyText, nativeText } = loadTs('../src/i18n/feedback.ts');
+  const error = { action: 'toggleLock', shortcut: 'Ctrl+F8', reason: { kind: 'duplicate' } };
+  const message = computed(() => hotkeyText(error));
+  assert.match(message.value, /重复/);
+  setLocale('en');
+  assert.match(message.value, /Ctrl\+F8.*assigned/);
+  assert.equal(nativeText('网络错误：无法连接数据源（permission denied）'), 'Network error: Could not connect to the data source (permission denied)');
+  assert.equal(nativeText('无法写入诊断日志目录 D:/日志：busy'), 'Could not write diagnostic logs to D:/日志: busy');
+});

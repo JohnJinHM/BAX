@@ -18,7 +18,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 
 import { commands, errorText, useAppStatus, useSnapshot, type HudCover } from "../shared/engine";
-import { fetchText, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
+import { fetchText, mapLabel, mmss, overlayEncounters, percent, phaseNames, rating } from "../shared/format";
 import { saveSetting, useSetting } from "../shared/settings";
 import { useSkin } from "../shared/skin";
 import { useNow } from "../shared/useNow";
@@ -652,7 +652,7 @@ watch(appearance, () => requestAnimationFrame(relayout));
       <span class="phase" :class="[current?.phase, outcome && 'verdict', outcome?.tone]" :data-tauri-drag-region="locked ? undefined : ''">
         {{ replay ? tr("回放") : postMatch ? outcome?.label ?? tr("等待赛果") : current ? phaseNames[current.phase] : "BAX" }}
       </span>
-      <span class="map" :title="displayMap ?? undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap }}</span>
+      <span class="map" :title="displayMap ? mapLabel(displayMap) : undefined" :data-tauri-drag-region="locked ? undefined : ''">{{ displayMap ? mapLabel(displayMap) : "" }}</span>
       <span v-if="current?.phase !== 'ended'" class="timer num" :class="{ countdown: countingDown, 'replay-id': !!replay }">{{ replay ? `#${replay.matchId}` : timer }}</span>
       <span class="tools">
         <template v-if="!locked">
@@ -693,7 +693,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
           <span class="result-total">{{ rating(selfResult?.oldRating) }} → {{ rating(selfResult?.newRating) }}</span>
         </template>
         <span v-else class="next">{{ result ? tr("本场没有 ELO 变化数据") : tr("比赛已结束 · 等待加分数据") }}</span>
-        <button v-if="expanded && canEditTeam" class="result-edit" data-lineup-action type="button" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("取消编辑") : tr("编辑队伍") }}</button>
       </div>
     </div>
 
@@ -713,11 +712,11 @@ watch(appearance, () => requestAnimationFrame(relayout));
       @player="id => run(() => commands.openBatracePlayer(id))" />
     <template v-else-if="current">
       <div class="reveal roster-reveal" :class="{ visible: expanded }" :aria-hidden="!expanded" :inert="!expanded" @keydown.esc="editing = false"><div class="reveal-content">
-      <div v-if="canEditTeam && !(postMatch && !hudCover)" class="inline-toolbar">
-        <span>{{ editing ? tr("勾选即记住队友") : "" }}</span>
-        <button data-lineup-action type="button" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("取消编辑") : tr("编辑队伍") }}</button>
+      <div v-if="canEditTeam" class="inline-toolbar">
+        <span v-if="editing" role="status">{{ saving || changingCountry ? tr("保存中…") : tr("勾选记住队友 · 自动保存") }}</span>
+        <button data-lineup-action type="button" :aria-expanded="editing" @click="editing = !editing">{{ editing ? tr("完成") : tr("编辑队伍") }}</button>
       </div>
-      <TransitionGroup ref="roster" tag="ul" name="row" class="roster" :style="{ '--n': items.length }">
+      <TransitionGroup ref="roster" tag="ul" name="row" class="roster" :class="{ editing }" :style="{ '--n': items.length }">
         <li
           v-for="(item, index) in items"
           :key="item.key"
@@ -744,16 +743,19 @@ watch(appearance, () => requestAnimationFrame(relayout));
           </div>
           <div v-else class="row-body player">
             <div class="identity" :class="{ pending: !item.player }">
-              <input v-if="memoryKey && editing && movableRosterRow(item) && (!current.rosterKnown || item.player?.team === current.selfTeam || (item.player && item.player.id in memoryMoves.sides))"
-                data-lineup-action type="checkbox" class="memory-check" :aria-label="tr('记住队友：{0}', item.name)"
-                :checked="picker.checked(item.player?.id ?? item.name)" :disabled="saving || changingCountry" @change="run(() => toggleCheck(item.player?.id ?? item.name))" />
-              <PlayerNameHover v-if="item.player" :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
+              <label v-if="memoryKey && editing && movableRosterRow(item) && (!current.rosterKnown || item.player?.team === current.selfTeam || (item.player && item.player.id in memoryMoves.sides))"
+                data-lineup-action class="memory-choice" :title="item.name">
+                <input type="checkbox" class="memory-check" :aria-label="tr('记住队友：{0}', item.name)"
+                  :checked="picker.checked(item.player?.id ?? item.name)" :disabled="saving || changingCountry" @change="run(() => toggleCheck(item.player?.id ?? item.name))" />
+                <span class="nickname">{{ item.name }}</span>
+              </label>
+              <PlayerNameHover v-else-if="item.player && !editing" :id="item.player.id" :name="item.name" :profile="item.player.profile" :row="item.player"
                   :card-preference="preferencePlace === 'hover' ? preferences[item.player.id] : undefined"
                   :card-rating="playerDisplay.overlay === 'compact' ? playerRatings[item.player.id] : undefined" v-slot="{ bind }">
                   <a v-bind="bind" class="nickname" :href="`https://dash.batrace.top/player/${item.player.id}`" target="_blank" rel="noopener noreferrer" title="" @click.prevent="run(() => commands.openBatracePlayer(item.player!.id))">{{ item.name }}</a>
               </PlayerNameHover>
               <span v-else class="nickname" :title="item.name">{{ item.name }}</span>
-              <template v-if="item.player">
+              <template v-if="item.player && !editing">
                 <span class="marks">
                   <span v-if="item.player.fetch.state !== 'idle'" class="fetch" :class="item.player.fetch.state" :title="fetchText(item.player.fetch)">{{ item.player.fetch.state === "failed" ? "!" : "…" }}</span>
                   <UnitPreferenceBadge v-if="preferencePlace === 'row'" :preference="preferences[item.player.id]" />
@@ -1017,10 +1019,6 @@ watch(appearance, () => requestAnimationFrame(relayout));
 }
 .result-summary { display: flex; align-items: baseline; gap: 10px; padding-top: 8px; }
 .result-delta { font-size: 23px; font-weight: 600; animation: result-arrive 450ms cubic-bezier(.16, 1, .3, 1); }
-.result-edit { margin-left: auto; align-self: center; flex: none; }
-.result-summary > .result-edit { font-size: 11px; }
-.result-summary:has(.result-edit) { column-gap: 6px; }
-.result-summary:has(.result-edit) > .next { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-total { font-size: 11px; color: var(--bax-muted); }
 .gain { color: var(--bax-good); }
 .loss { color: var(--bax-bad); }
@@ -1294,28 +1292,34 @@ header {
   padding: 0;
 }
 
-.memory-check { flex: 0 0 auto; margin: 0; cursor: pointer; accent-color: var(--bax-accent); }
-.inline-toolbar, .inline-actions {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+.memory-choice { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; min-height: 22px; cursor: pointer; }
+.memory-check { flex: none; margin: 0; cursor: inherit; accent-color: var(--bax-accent); }
+.memory-choice:has(:checked) { color: var(--bax-accent-text); }
+.editing .row-body.player { min-height: 26px; box-sizing: border-box; }
+.editing .identity > .nickname { padding-left: 20px; }
+.editing .stats-in { grid-template-columns: auto 4.5ch; }
+.editing .elo { grid-column: 2; }
+.editing :is(.met, .lv, .wr) { display: none; }
+.inline-toolbar {
+  display: flex; align-items: center; justify-content: flex-end; gap: 6px;
   color: var(--bax-muted); font-size: 11px; line-height: 1.4;
+  margin: 6px 0 0; padding: 3px 0; border-bottom: 1px solid var(--bax-border);
 }
-.inline-toolbar { margin: 7px 0 0; padding: 3px 0; border-bottom: 1px solid var(--bax-border); }
-.inline-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inline-toolbar .dirty { color: var(--bax-warn); }
-.inline-actions { margin-top: 5px; padding: 6px 0; border-top: 1px solid var(--bax-border); }
-.result-edit, .inline-toolbar button, .inline-actions button, .inline-country button {
+.inline-toolbar > span { margin-right: auto; color: var(--bax-soft); }
+.inline-toolbar button, .inline-country button {
   border: 1px solid var(--bax-border); border-radius: var(--bax-radius-xs); background: var(--bax-surface-2);
-  color: var(--bax-soft); cursor: pointer; font: inherit; padding: 2px 6px; white-space: nowrap;
+  color: var(--bax-soft); cursor: pointer; font: inherit; padding: 3px 9px; white-space: nowrap;
 }
-.inline-actions .inline-submit { color: var(--bax-accent); border-color: var(--bax-accent); font-weight: 700; }
-.team-head:has(.inline-country) { column-gap: 4px; white-space: nowrap; }
+.inline-toolbar button[aria-expanded=true] { color: var(--bax-accent-text); border-color: var(--bax-accent); font-weight: 700; }
+.inline-toolbar button:hover, .inline-country button:enabled:hover { background: var(--bax-row-hover); }
+.team-head:has(.inline-country) { column-gap: 6px; white-space: nowrap; flex-wrap: wrap; row-gap: 3px; }
+.inline-country + .team-count { margin-left: auto; }
 @container overlay-panel (max-width: 310px) {
-  .team-head:has(.inline-country) { flex-wrap: wrap; row-gap: 2px; }
   .team-head > .inline-country { order: 1; flex-basis: 100%; }
 }
 .inline-country { display: inline-flex; align-self: center; }
-.inline-country button { font-size: 10px; line-height: 15px; padding: 0 4px; margin-left: -1px; }
-.inline-country button[aria-pressed=true] { color: var(--bax-accent); border-bottom-color: var(--bax-accent); background: var(--bax-selected-bg); }
+.inline-country button { font-size: 11px; line-height: 18px; padding: 1px 6px; margin-left: -1px; }
+.inline-country button[aria-pressed=true] { color: var(--bax-accent-text); border-bottom-color: var(--bax-accent); background: var(--bax-selected-bg); }
 .country-read { color: var(--bax-soft); font-size: 10px; }
 .roster-reveal button:focus-visible { outline: 1px solid var(--bax-accent); outline-offset: -1px; }
 

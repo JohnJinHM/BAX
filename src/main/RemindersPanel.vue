@@ -57,7 +57,7 @@ async function add() {
     drafts.value.push({ id, time: "", label: "", enabled: true });
     edit();
   } catch (error) {
-    message.value = { ok: false, text: errorText(error) };
+    message.value = { ok: false, get text() { return errorText(error); } };
   }
 }
 
@@ -73,12 +73,12 @@ async function save() {
   for (const d of drafts.value) {
     const ms = parseMmss(d.time);
     if (ms == null || ms < 0) {
-      message.value = { ok: false, text: tr("“{0}”不是有效的时间，格式为 分:秒，例如 10:00", d.time) };
+      message.value = { ok: false, get text() { return tr("“{0}”不是有效的时间，格式为 分:秒，例如 10:00", d.time); } };
       return;
     }
     const secs = Math.round(ms / 1000);
     // 不填提示文字时用时间本身
-    const label = d.label.trim() || tr("开局 {0}", mmss(secs * 1000));
+    const label = d.label.trim() || mmss(secs * 1000);
     rules.push({ id: d.id, atSecs: secs, label, enabled: d.enabled });
   }
   saving.value = true;
@@ -87,9 +87,9 @@ async function save() {
     if (version !== revision) return;
     dirty.value = false;
     drafts.value = rules.map(toDraft);
-    message.value = { ok: true, text: tr("已保存") };
+    message.value = { ok: true, get text() { return tr("已保存"); } };
   } catch (error) {
-    message.value = { ok: false, text: errorText(error) };
+    message.value = { ok: false, get text() { return errorText(error); } };
   } finally {
     saving.value = false;
   }
@@ -115,14 +115,14 @@ const canCalibrate = computed(() => {
 async function calibrate() {
   const ms = parseMmss(calibration.value);
   if (ms == null || ms < 0) {
-    calibrationMessage.value = { ok: false, text: tr("格式为 分:秒，例如 12:34") };
+    calibrationMessage.value = { ok: false, get text() { return tr("格式为 分:秒，例如 12:34"); } };
     return;
   }
   try {
     await commands.calibrate(calibrationMode.value === "elapsed" ? ms : -ms);
-    calibrationMessage.value = { ok: true, text: tr("已校准") };
+    calibrationMessage.value = { ok: true, get text() { return tr("已校准"); } };
   } catch (error) {
-    calibrationMessage.value = { ok: false, text: errorText(error) };
+    calibrationMessage.value = { ok: false, get text() { return errorText(error); } };
   }
 }
 </script>

@@ -87,7 +87,7 @@ function end(event: PointerEvent) {
     <div class="curve-head"><strong>{{ tr("{0} · 本机累计分布", axis.label) }}</strong>
       <span>{{ tr("{0} 名玩家 · {1} 场比赛", sample.values.length.toLocaleString(locale), sample.matches.toLocaleString(locale)) }}</span>
     </div>
-    <svg ref="svg" viewBox="0 0 620 193" role="img" :aria-label="axis.label+tr('玩家累计分布，横轴单位为')+axis.unit"
+    <svg ref="svg" viewBox="0 0 620 193" role="img" :aria-label="tr('{0}玩家累计分布，横轴单位为{1}', axis.label, axis.unit)"
       @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end">
       <g v-for="fraction in [0,.5,1]" :key="fraction">
         <line class="grid" :x1="left" :x2="right" :y1="y(fraction)" :y2="y(fraction)" />

@@ -51,6 +51,15 @@ pub fn get_app_status(state: State<'_, AppState>) -> AppStatus {
     state.status()
 }
 
+#[tauri::command]
+pub fn open_batrace_bans() -> CommandResult {
+    std::process::Command::new("explorer.exe")
+        .arg("https://dash.batrace.top/trace-express?tab=bans")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("无法打开 BATrace 封禁列表：{e}"))
+}
+
 /// 只接受玩家 ID，由外壳组装固定站点地址并交给默认浏览器。
 #[tauri::command]
 pub fn open_batrace_player(id: PlayerId) -> CommandResult {
@@ -169,7 +178,7 @@ pub async fn sync_player_fights(
     state: State<'_, AppState>,
     id: PlayerId,
     limit: u32,
-) -> Result<String, String> {
+) -> Result<bax_engine::FightSyncSummary, String> {
     state
         .engine
         .sync_player_fights(id, limit)
@@ -351,7 +360,7 @@ pub fn get_game_autostart() -> Result<bool, String> {
 
 #[cfg(windows)]
 fn game_registration() -> Result<crate::game_watch::Registration, String> {
-    let dir = bax_engine::default_data_dir().ok_or("找不到 BAX 数据目录")?;
+    let dir = bax_engine::data_root().ok_or("找不到 BAX 数据目录")?;
     crate::game_watch::Registration::new(&dir).map_err(|err| err.to_string())
 }
 

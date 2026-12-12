@@ -420,7 +420,7 @@ pub async fn check_update(app: AppHandle, window: Window) -> Result<(), String> 
         .map_err(|e| report_error(&app, &updates, e))
 }
 
-fn match_active(app: &AppHandle) -> bool {
+pub(crate) fn match_active(app: &AppHandle) -> bool {
     let Some(state) = app.try_state::<AppState>() else {
         return false;
     };

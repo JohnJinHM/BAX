@@ -1,3 +1,4 @@
+import maps from "../../crates/bax-store/src/reports/maps-en.json";
 import appEnglish from "./en.json";
 import replayEnglish from "./replay-en.json";
 import singular from "./en-one.json";
@@ -46,7 +47,7 @@ export function t(source: Message, ...args: Argument[]): string {
   let message: string = source;
   if (current === "en") {
     const one = singularForms[source];
-    message = one && typeof args[0] === "number" && plurals.select(args[0]) === "one" ? one : english[source];
+    message = one && (args[0] === "1" || (typeof args[0] === "number" && plurals.select(args[0]) === "one")) ? one : english[source];
   }
   return args.length ? message.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) : message;
 }
@@ -59,3 +60,8 @@ export class MessageError extends Error {
 
 /** For authored metadata such as model parts or theme names. */
 export const label = (source: string) => isMessage(source) ? t(source) : source;
+
+/** Only translate known map names, never custom scenario titles. */
+export function mapName(source: string) {
+  return current === "en" && Object.hasOwn(maps, source) ? maps[source as keyof typeof maps] : source;
+}
