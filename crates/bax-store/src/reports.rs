@@ -240,6 +240,7 @@ pub struct FightPerformance {
 
 #[derive(Debug)]
 pub struct RadarGame {
+    pub won: Option<bool>,
     pub player: PlayerId,
     pub match_id: MatchId,
     pub game_version: Option<String>,
@@ -317,7 +318,9 @@ impl Store {
         };
         let sql = format!(
             "SELECT i.player_id, i.match_id, i.destruction_score, i.objectives, i.loss_score, i.spawned_score,
-                    r.duration_secs, i.model_values, {deployment_column}, r.start_time, m.game_version
+                    r.duration_secs, i.model_values, {deployment_column}, r.start_time, m.game_version,
+                    CASE WHEN r.winner IN ('alpha','bravo') THEN r.winner = COALESCE(mp.team,
+                        CASE i.team_id WHEN 0 THEN 'alpha' WHEN 1 THEN 'bravo' END) END
              FROM report_player_units i JOIN match_reports r USING(match_id)
              JOIN classified_reports c USING(match_id)
              LEFT JOIN matches m ON m.id=i.match_id
@@ -349,6 +352,7 @@ impl Store {
                     player: PlayerId(id_from_db(row.get(0)?)),
                     match_id: MatchId(id_from_db(row.get(1)?)),
                     game_version: row.get(10)?,
+                    won: row.get(11)?,
                     destruction_score: row.get(2)?,
                     objectives: row.get(3)?,
                     loss_score: row.get(4)?,

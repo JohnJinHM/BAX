@@ -46,6 +46,7 @@ pub struct TeamOverview {
     faction_confirmed: bool,
     roster_size: u32,
     sampled_players: u32,
+    recent_win_rate: Option<f64>,
     combat: [Option<f64>; 4],
     combat_samples: [u32; 4],
     preference: Option<UnitPreference>,
@@ -172,6 +173,7 @@ fn summarize_team(
         percents: Default::default(),
         games: 0,
     };
+    let mut rates = Vec::new();
     let mut sampled_players = 0;
     let mut loadouts = LoadoutTotals::default();
     let mut nuclear = NuclearEstimate::default();
@@ -179,12 +181,21 @@ fn summarize_team(
     for &id in roster {
         let mut totals = PlayerTotals::default();
         let mut recent = Vec::new();
+        let mut wins = 0u32;
+        let mut decided = 0u32;
         let ranking_samples_before = loadouts.samples();
         store.visit_player_overview_games(id, |game, start, _| {
             if game.match_id == current {
                 return;
             }
             totals.add_combat(&game);
+            if recent.len() < 20 {
+                if let Some(won) = game.won {
+                    wins += u32::from(won);
+                    decided += 1;
+                }
+                recent.push((game.match_id, game.game_version.clone(), start));
+            }
             let Some(faction) = faction else { return };
             let version = game.game_version.as_deref();
             let kinds = unit_catalog::kinds(version);
@@ -200,10 +211,10 @@ fn summarize_team(
                         Some((UnitClass::of(unit.category, unit.role), score))
                     }));
             }
-            if recent.len() < 20 {
-                recent.push((game.match_id, game.game_version, start));
-            }
         })?;
+        if decided > 0 {
+            rates.push(f64::from(wins) / f64::from(decided));
+        }
         if let Some(faction) = faction {
             let mut hits = 0;
             let mut samples = 0;
@@ -263,6 +274,7 @@ fn summarize_team(
         faction_confirmed,
         roster_size: roster.len() as u32,
         sampled_players,
+        recent_win_rate: (!rates.is_empty()).then(|| rates.iter().sum::<f64>() / rates.len() as f64),
         combat: std::array::from_fn(|i| {
             (combat_players[i] > 0).then(|| combat_sums[i] / f64::from(combat_players[i]))
         }),
@@ -293,6 +305,7 @@ mod tests {
             ReportMeta {
                 start_time: Some(start),
                 duration_secs: Some(900),
+                winner: Some(Team::Alpha),
                 ..Default::default()
             },
             start,
@@ -449,7 +462,7 @@ mod tests {
                 &mut store,
                 id,
                 json!({
-                    "1": {"DestructionScore":300, "UnitData":{
+                    "1": {"TeamId":0,"DestructionScore":300, "UnitData":{
                         "a":{"Id":29,"Cost":100,"SpawnTime":990},
                         "b":{"Id":29,"Cost":100,"SpawnTime":1001},
                         "c":{"Id":31,"Cost":1000,"SpawnTime":1001},
@@ -463,7 +476,7 @@ mod tests {
             &mut store,
             4,
             json!({
-                "2":{"DestructionScore":900,"UnitData":{"a":{"Id":57,"Cost":100,"SpawnTime":1060}}},
+                "2":{"TeamId":1,"DestructionScore":900,"UnitData":{"a":{"Id":57,"Cost":100,"SpawnTime":1060}}},
                 "4":{"TeamId":1,"UnitData":{"b":{"Id":31,"Cost":300,"SpawnTime":1100}}}
             }),
             false,
@@ -487,6 +500,7 @@ mod tests {
             },
         )?;
         let alpha = &result[0];
+        assert_eq!(alpha.recent_win_rate, Some(0.5));
         assert_eq!(alpha.combat[0], Some(1800.));
         assert_eq!(alpha.combat_samples[0], 4);
         assert_eq!((alpha.sampled_players, alpha.roster_size), (2, 3));
