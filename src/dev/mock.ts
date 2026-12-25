@@ -763,6 +763,7 @@ export function installMock(options: {
           }
           return {
             team, faction, factionConfirmed, rosterSize, sampledPlayers: Math.max(0, rosterSize - 1),
+            recentWinRate: team === "alpha" ? 0.56 : 0.49,
             combat: team === "alpha" ? [6100, 2.2, 6300, 260] : [5350, 3.1, 5800, 245],
             combatSamples: [42, 48, 42, 46],
             preference: faction ? { games: 36, percents: { recon: 12, infantry: 14, ifv: 6, tank: 20,

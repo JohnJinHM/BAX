@@ -23,6 +23,7 @@ import { commands, errorText, useSnapshot } from "../shared/engine";
 import { combatAxes, overviewSections, preferenceAxes } from "../shared/player-analysis";
 import { playerArchiveRevision } from "../shared/player-archive";
 import { reportChanged } from "../shared/report-refresh";
+import { rating, percent } from "../shared/format";
 import PlayerRadar from "../shared/PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
 
@@ -99,8 +100,12 @@ watch([matchId, rosterKey, () => manual.value.choices, historyRevision, reportRe
 const cards = computed(() => {
   const currentResult = result.value?.id === matchId.value && result.value.roster === rosterKey.value
     ? result.value : undefined;
-  const order = props.history && current.value?.selfTeam === "bravo" ? [...sides].reverse() : sides;
+  const order = !relativeMode.value && self.value === "bravo" ? [...sides].reverse() : sides;
   return order.map(side => {
+    const ratings = roster.value.flatMap(p => {
+      const elo = "profile" in p ? p.profile?.rating : p.oldRating;
+      return p.team === side && elo != null ? [elo] : [];
+    });
     const stats = relativeMode.value ? undefined : currentResult?.teams.find(team => team.team === side);
     const choice = relativeMode.value ? manual.value.relative[side] : manual.value.choices[side];
     const own = relativeMode.value ? "alpha" : self.value;
@@ -109,11 +114,13 @@ const cards = computed(() => {
     const faction = pendingChoice ? null : stats?.faction;
     const title = side === "alpha" ? tr("A 队") : tr("B 队");
     return {
+      averageElo: ratings.length ? ratings.reduce((sum, value) => sum + value, 0) / ratings.length : null,
       side, stats, choice, pendingChoice, faction,
       relation,
       title: relativeMode.value ? (side === "alpha" ? tr("我方") : tr("敌方"))
         : relation === "ally" ? tr("{0}（我方）", title) : relation === "enemy" ? tr("{0}（敌方）", title) : title,
       sections: stats && faction ? overviewSections(stats.deployed, stats.opening, 10)
+        .sort((a, b) => Number(b.opening) - Number(a.opening))
         .map(section => section.opening ? { ...section, title: tr("开局阵容"), scope: tr("前 1 分钟") } : section) : [],
       preferenceValues: preferenceAxes.map(axis => stats?.preference?.percents[axis.key] ?? null),
     };
@@ -161,7 +168,7 @@ function chooseFaction(side: Side, faction: TeamFaction | null) {
         <p v-if="!card.stats && !failure" class="hint" role="status">{{ relativeMode ? tr("等待正式名单") : tr("正在读取本机战报…") }}</p>
         <template v-if="card.stats">
           <div v-if="card.faction && card.stats.nuclear" class="nuclear" aria-describedby="match-nuclear-estimate-note">
-            <span>{{ tr("核挂载出动估算") }}</span>
+            <span>{{ tr("核挂载出勤概率") }}</span>
             <strong>{{ nuclearLabel(card.stats.nuclear.chance) }}</strong>
             <small class="hint">
               {{ card.stats.nuclear.chance == null
@@ -172,12 +179,11 @@ function chooseFaction(side: Side, faction: TeamFaction | null) {
               </template>
             </small>
           </div>
-          <div class="team-radars">
-            <PlayerRadar team :title="tr('作战效能')" :axes="combatAxes" :values="card.stats.combat"
-              :games="card.stats.combatSamples[1]" :destruction-games="card.stats.combatSamples[0]"
-              :loss-games="card.stats.combatSamples[2]" :efficiency-games="card.stats.combatSamples[3]" />
-            <PlayerRadar v-if="card.faction" team :title="tr('单位偏好')" :axes="preferenceAxes"
-              :values="card.preferenceValues" :games="card.stats.preference?.games ?? 0" />
+          <div v-else class="nuclear"><span>{{ tr("核挂载出勤概率") }}</span><strong>–</strong></div>
+          <div class="team-summary">
+            <div><span>{{ tr("平均 ELO") }}</span><strong>{{ rating(card.averageElo) }}</strong></div>
+            <div><span>{{ tr("最近胜率") }}</span><strong>{{ percent(card.stats.recentWinRate) }}</strong></div>
+            <small class="hint">{{ tr("胜率按每人近 20 场排位等权平均，排除本场。") }}</small>
           </div>
           <div v-if="card.faction" :id="card.side === 'alpha' ? 'unit-preferences' : undefined" class="team-rankings">
             <PlayerUnitPreferences team :sections="card.sections" />
@@ -185,6 +191,13 @@ function chooseFaction(side: Side, faction: TeamFaction | null) {
           <p v-else-if="card.stats.rosterSize" class="hint unit-status" role="status">
             {{ card.pendingChoice ? tr("正在更新单位画像…") : tr("等待确认阵营后显示单位画像与核挂载估算。") }}
           </p>
+          <div class="team-radars">
+            <PlayerRadar team :title="tr('作战效能')" :axes="combatAxes" :values="card.stats.combat"
+              :games="card.stats.combatSamples[1]" :destruction-games="card.stats.combatSamples[0]"
+              :loss-games="card.stats.combatSamples[2]" :efficiency-games="card.stats.combatSamples[3]" />
+            <PlayerRadar v-if="card.faction" team :title="tr('单位偏好')" :axes="preferenceAxes"
+              :values="card.preferenceValues" :games="card.stats.preference?.games ?? 0" />
+          </div>
         </template>
       </article>
     </div>
@@ -212,11 +225,14 @@ function chooseFaction(side: Side, faction: TeamFaction | null) {
   border-color: color-mix(in srgb, var(--side) 76%, var(--bax-border));
   background: color-mix(in srgb, var(--side) 4%, transparent);
 }
-.nuclear strong { font-size: 1.18em; font-variant-numeric: tabular-nums; }
+.team-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 10px 0; border-block: 1px solid var(--bax-border); }
+.team-summary div { display: flex; flex-wrap: wrap; gap: 3px 9px; align-items: baseline; }
+.team-summary small { grid-column: 1 / -1; font-size: calc(12px * var(--bax-font-scale)); }
+.team-summary strong, .nuclear strong { font-size: 1.18em; font-variant-numeric: tabular-nums; }
 .nuclear { display:flex; align-items:baseline; gap:4px 9px; flex-wrap:wrap; border-top:1px solid var(--bax-border); padding:9px 0 12px; }
 .nuclear small { font-size:calc(12px * var(--bax-font-scale)); }
 .nuclear-note { margin:8px 0 0; }
-.team-radars { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.team-radars { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .team-rankings { display: grid; gap: 10px; margin-top: 12px; }
 .unit-status { margin: 10px 0 0; }
 @container (min-width: 30rem) {

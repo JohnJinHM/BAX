@@ -5,4 +5,4 @@ import type { Team } from "./Team";
 import type { TeamFaction } from "./TeamFaction";
 import type { UnitPreference } from "./UnitPreference";
 
-export type TeamOverview = { team: Team, faction: TeamFaction | null, factionConfirmed: boolean, rosterSize: number, sampledPlayers: number, combat: [number | null, number | null, number | null, number | null], combatSamples: [number, number, number, number], preference: UnitPreference | null, deployed: LoadoutRanking, opening: LoadoutRanking, nuclear: NuclearEstimate | null, };
+export type TeamOverview = { team: Team, faction: TeamFaction | null, factionConfirmed: boolean, rosterSize: number, sampledPlayers: number, recentWinRate: number | null, combat: [number | null, number | null, number | null, number | null], combatSamples: [number, number, number, number], preference: UnitPreference | null, deployed: LoadoutRanking, opening: LoadoutRanking, nuclear: NuclearEstimate | null, };
