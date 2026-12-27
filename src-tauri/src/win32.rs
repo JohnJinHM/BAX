@@ -38,6 +38,70 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
+/// MoveFileW 不替换已存在的目标，避免文件在名称检查之后被覆盖。
+pub fn rename_file(
+    source: &std::path::Path,
+    target: &std::path::Path,
+) -> windows::core::Result<()> {
+    use windows::Win32::Storage::FileSystem::MoveFileW;
+    use windows::core::HSTRING;
+    // SAFETY: 两个绝对路径均为调用期间有效的、以 NUL 结尾的字符串。
+    unsafe {
+        MoveFileW(
+            &HSTRING::from(source.as_os_str()),
+            &HSTRING::from(target.as_os_str()),
+        )
+    }
+}
+
+/// 所有条目都加入同一批回收站操作。失败时不尝试直接删除。
+pub fn recycle_files(paths: &[std::path::PathBuf]) -> anyhow::Result<()> {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{
+        FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FOFX_ADDUNDORECORD,
+        FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IShellItem,
+        SHCreateItemFromParsingName,
+    };
+    use windows::core::HSTRING;
+
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            // SAFETY: 仅在本线程初始化成功后构造，所有 COM 接口已先释放。
+            unsafe { CoUninitialize() }
+        }
+    }
+    // SAFETY: COM 只在当前阻塞线程使用，路径来自已核对的本地文件清单。
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let _apartment = Apartment;
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
+        op.SetOperationFlags(
+            FOFX_RECYCLEONDELETE
+                | FOFX_ADDUNDORECORD
+                | FOFX_EARLYFAILURE
+                | FOF_NOCONFIRMATION
+                | FOF_NOERRORUI
+                | FOF_SILENT
+                | FOF_WANTNUKEWARNING,
+        )?;
+        for path in paths {
+            let item: IShellItem =
+                SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None)?;
+            op.DeleteItem(&item, None)?;
+        }
+        op.PerformOperations()?;
+        anyhow::ensure!(
+            !op.GetAnyOperationsAborted()?.as_bool(),
+            "有文件未能移入回收站，请刷新列表。"
+        );
+    }
+    Ok(())
+}
+
 /// 当前进程的驻留工作集。读取失败保留缺失值，不用零代替。
 pub fn working_set_kib() -> Option<u64> {
     use windows_sys::Win32::System::ProcessStatus::{

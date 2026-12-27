@@ -3,6 +3,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { JsonValue } from "../shared/bindings/serde_json/JsonValue";
+import type { DeckAction, DeckEntry } from "../shared/engine";
 
 import { createStudyDemo } from "./study";
 import type { StudyFilter } from "../shared/bindings/StudyFilter";
@@ -496,7 +497,14 @@ export function installMock(options: {
   let banMonitorEnabled = false;
   let banMonitorAll = false;
   let demoNotice = params.has("notice");
+  const entry = (name: string, automatic = false): DeckEntry => ({ name, modified: Date.now(), automatic });
+  const deckFiles = {
+    decks: ["装甲突击", "空降支援", "Marine Corps", "联合编队", "Mechanized Infantry"].map(n => entry(n + ".dek")),
+    backups: [entry("Dune-上一局卡包.zip", true), entry("排位专用.zip"), entry("Backup-20261127_160534.zip")],
+  };
+  const contents = new Map(deckFiles.backups.map(f => [f.name, deckFiles.decks.map(d => d.name)]));
   const appStatus = () => ({
+    deckBackup: null,
     banMonitorEnabled,
     banMonitorAll,
     notice: !demoNotice ? null : params.get("notice") === "1.0.0"
@@ -560,6 +568,35 @@ export function installMock(options: {
       }
       case "reserve_reminder_id":
         return ++lastReminderId;
+      case "deck_backups": {
+        const { action } = args as { action: DeckAction };
+        let saved: string | null = null;
+        let restored = 0;
+        if (action.type === "backup" || action.type === "rename") {
+          const side = action.type === "backup" ? "backups" : action.side;
+          const ext = side === "backups" ? ".zip" : ".dek";
+          const base = action.name.trim() || `Dune-手动备份-${Date.now()}`;
+          saved = base.toLowerCase().endsWith(ext) ? base : base + ext;
+          if (deckFiles[side].some(f => f.name === saved)) throw new Error("已存在同名文件，请换一个名称。");
+          if (action.type === "backup") {
+            deckFiles.backups.unshift(entry(saved));
+            contents.set(saved, action.files.map(f => f.name));
+          } else {
+            const file = deckFiles[side].find(f => f.name === action.file.name);
+            if (file) {
+              if (side === "backups") contents.set(saved, contents.get(file.name) ?? []);
+              Object.assign(file, entry(saved));
+            }
+          }
+        } else if (action.type === "trash") {
+          deckFiles[action.side] = deckFiles[action.side].filter(f => !action.files.some(a => a.name === f.name));
+        } else if (action.type === "restore") {
+          const names = contents.get(action.file.name) ?? [];
+          restored = names.length;
+          deckFiles.decks = [...names.map(n => entry(n)), ...deckFiles.decks.filter(f => !names.includes(f.name))];
+        }
+        return { ...structuredClone(deckFiles), decksDir: "BrokenArrow\\Decks", backupsDir: "BrokenArrow\\DeckBackups", saved, restored };
+      }
       case "data_health": {
         const count = (state: (typeof fixtureMatches)[number]["report"]["state"]) => fixtureMatches.filter(m => m.report.state === state).length;
         return {

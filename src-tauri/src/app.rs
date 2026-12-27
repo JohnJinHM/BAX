@@ -24,6 +24,7 @@ pub const MAIN_LABEL: &str = "main";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStatus {
+    pub deck_backup: Option<crate::decks::BackupEvent>,
     pub notice: Option<crate::notices::Notice>,
     pub ban_monitor_enabled: bool,
     pub ban_monitor_all: bool,
@@ -172,6 +173,7 @@ pub fn run() {
             commands::open_diag_dir,
             commands::export_diag,
             crate::data_transfer::data_transfer,
+            crate::decks::deck_backups,
             commands::player_detail,
             commands::player_fights,
             commands::player_overview,
@@ -304,6 +306,7 @@ pub fn run() {
             tray::create(handle)
                 .inspect_err(|err| tracing::error!(error = ?err, "创建托盘失败"))?;
             hotkeys::apply(handle, &ui);
+            crate::decks::start(handle.clone(), snapshots.clone());
             forward_snapshots(handle.clone(), snapshots);
             // Capture pause: no WGC session or scoreboard poller in ordinary builds.
             if crate::battle::WINDOW_CAPTURE_AVAILABLE {

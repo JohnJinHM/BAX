@@ -3,6 +3,7 @@ mod app;
 mod battle;
 mod commands;
 mod data_transfer;
+mod decks;
 #[cfg(windows)]
 pub mod game_watch;
 mod hotkeys;
