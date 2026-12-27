@@ -47,9 +47,27 @@ export type SpecialNotice =
 
 export type BanReminder = { id: number; name: string; checkedAt: number | null };
 export type DataAction = "open" | "export" | "import" | "relocate";
+export type DeckSide = "decks" | "backups";
+export interface DeckEntry { name: string; modified: number; automatic: boolean }
+export type DeckAction =
+  | { type: "list" }
+  | { type: "open"; side: DeckSide }
+  | { type: "backup"; files: DeckEntry[]; name: string }
+  | { type: "restore"; file: DeckEntry }
+  | { type: "rename"; side: DeckSide; file: DeckEntry; name: string }
+  | { type: "trash"; side: DeckSide; files: DeckEntry[] };
+export interface DeckListing {
+  decks: DeckEntry[];
+  backups: DeckEntry[];
+  decksDir: string;
+  backupsDir: string;
+  saved: string | null;
+  restored: number;
+}
 
 /** 外壳自己的状态：悬浮窗与快捷键。对应 src-tauri/src/app.rs 的 AppStatus。 */
 export interface AppStatus {
+  deckBackup: { matchId: number; error: string | null } | null;
   notice: SpecialNotice | null;
   banMonitorEnabled: boolean;
   banMonitorAll: boolean;
@@ -131,6 +149,7 @@ export interface SourceCheck {
 }
 
 export const commands = {
+  deckBackups: (action: DeckAction) => invoke<DeckListing>("deck_backups", { action }),
   banHistory: () => invoke<BanReminder[]>("ban_history"),
   dataTransfer: (action: DataAction) => invoke<string | null>("data_transfer", { action, english: getLocale() === "en" }),
   setBanMonitor: (enabled: boolean, allBans: boolean) => invoke<void>("set_ban_monitor", { enabled, allBans }),

@@ -321,6 +321,7 @@ dependencies = [
  "bax-core",
  "bax-engine",
  "bax-store",
+ "chrono",
  "flate2",
  "minisign-verify",
  "reqwest 0.13.5",
@@ -339,6 +340,7 @@ dependencies = [
  "windows",
  "windows-sys 0.61.2",
  "winreg",
+ "zip",
 ]
 
 [[package]]

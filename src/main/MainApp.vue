@@ -6,6 +6,7 @@ import { useAppStatus, useSnapshot } from "../shared/engine";
 import { errorNames } from "../shared/format";
 import { logStatus } from "../shared/match-presentation";
 import { useSkin } from "../shared/skin";
+import DeckBackupsPanel from "./DeckBackupsPanel.vue";
 import HistoryPanel from "./HistoryPanel.vue";
 import MatchPanel from "./MatchPanel.vue";
 import SpecialNoticeDialog from "./SpecialNoticeDialog.vue";
@@ -34,7 +35,7 @@ async function openUpdate() {
   await settings.value?.showUpdate();
 }
 const CareerPanel = defineAsyncComponent(() => import("./CareerPanel.vue"));
-const panels = { match: MatchPanel, career: CareerPanel, history: HistoryPanel, replay: ReplayPanel, players: PlayersPanel, reminders: RemindersPanel };
+const panels = { match: MatchPanel, career: CareerPanel, history: HistoryPanel, replay: ReplayPanel, players: PlayersPanel, decks: DeckBackupsPanel, reminders: RemindersPanel };
 /** 导航与刊头上的页名；英文代号只在皮肤打开刊头时显示 */
 const pages: Record<Tab, { title: string; code: string }> = {
   match: { get title() { return tr("当前对局"); }, code: "LIVE MATCH" },
@@ -42,6 +43,7 @@ const pages: Record<Tab, { title: string; code: string }> = {
   history: { get title() { return tr("比赛记录"); }, code: "MATCH LOG" },
   replay: { get title() { return tr("对局回放"); }, code: "REPLAY" },
   players: { get title() { return tr("玩家"); }, code: "PLAYER FILES" },
+  decks: { get title() { return tr("卡组备份"); }, code: "DECK BACKUPS" },
   reminders: { get title() { return tr("提醒与计时"); }, code: "TIMERS" },
   settings: { get title() { return tr("设置"); }, code: "CONFIGURATION" },
 };

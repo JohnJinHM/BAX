@@ -970,6 +970,44 @@ test('history refresh keeps all requested pages when it overtakes an outstanding
   } finally { app.unmount(); }
 });
 
+test('deck selection stays on its own side and a rotated backup is never silently reselected', async () => {
+  const status = ref({ deckBackup: null });
+  const decks = ['A.dek', 'B.dek', 'C.dek'].map(name => ({ name, modified: 1 }));
+  const auto = { name: 'Bob-上一局卡包.zip', automatic: true, modified: 1 };
+  const responses = [];
+  const panel = component('DeckBackupsPanel', {
+    useAppStatus: () => status, errorText: String,
+    commands: { deckBackups: action => new Promise(resolve => responses.push({ action, resolve })) },
+  });
+  const app = renderer.createApp({ render: () => h(panel) });
+  app.mount({});
+  try {
+    const state = app._instance.subTree.component.setupState;
+    responses[0].resolve({ decks, backups: [auto] });
+    await flush();
+    state.selectAll('decks', { target: { checked: true } });
+    state.checked.decks.splice(1, 1);
+    state.checked.backups = [auto.name];
+    await state.ask({ type: 'backup', files: state.columns[0].selected, name: 'AC' });
+    const save = state.run(state.pending);
+    assert.deepEqual(Array.from(responses[1].action.files, f => f.name), ['A.dek', 'C.dek']);
+    const manual = { name: 'AC.zip', modified: 2 };
+    responses[1].resolve({ decks, backups: [auto, manual], saved: manual.name });
+    await save;
+    assert.deepEqual(Array.from(state.checked.backups), [manual.name]);
+    state.selectAll('backups', { target: { checked: true } });
+    const refresh = state.run({ type: 'list' });
+    status.value.deckBackup = { matchId: 321 };
+    await flush();
+    responses[2].resolve({ decks, backups: [auto, manual] });
+    await refresh;
+    responses[3].resolve({ decks, backups: [{ ...auto, modified: 3 }, manual] });
+    await flush();
+    assert.deepEqual(Array.from(state.checked.backups), [manual.name]);
+    assert.deepEqual(Array.from(state.checked.decks), ['A.dek', 'C.dek']);
+  } finally { app.unmount(); }
+});
+
 test('auto calibration shows progress, pending save, repeated results and failures at the action', async () => {
   let done;
   const panel = component('RadarBaselineSettings', {
