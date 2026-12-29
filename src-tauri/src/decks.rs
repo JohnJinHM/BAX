@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, ensure};
-use bax_core::{Connection, MatchId, Phase, Team};
+use bax_core::{Connection, MatchId, Phase};
 use bax_engine::Snapshot;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::app::{AppState, MAIN_LABEL, reveal_in_explorer};
 
 const LAST: &str = "-上一局卡包.zip";
+const PREVIOUS: &str = "-上上局卡包.zip";
 const MAX_DECK: u64 = 2 * 1024 * 1024;
 const MAX_TOTAL: u64 = 64 * 1024 * 1024;
 const MAX_FILES: usize = 2048;
@@ -136,12 +137,14 @@ impl Rotation {
             return None;
         }
         // 首个就绪快照可能只是在补读一场未正常结束的旧比赛。
+        if !was_live || m.rejoined || m.connection != Connection::Connected {
+            self.last = Some(m.match_id);
+            return None;
+        }
+        // 加载通常早于正式名单；身份未确认时留待下一个快照再判断。
+        let team = m.self_team?;
         self.last = Some(m.match_id);
-        (was_live
-            && !m.rejoined
-            && m.connection == Connection::Connected
-            && m.self_team != Some(Team::Spectators))
-        .then_some(m.match_id)
+        team.is_playing().then_some(m.match_id)
     }
 }
 
@@ -196,6 +199,12 @@ fn with_folder<T>(operation: impl FnOnce(&Folder) -> Result<T>) -> Result<T> {
 struct Folder {
     decks: PathBuf,
     backups: PathBuf,
+}
+
+enum Backup<'a> {
+    Manual,
+    Automatic,
+    BeforeRestore(&'a Path),
 }
 
 fn files(dir: &Path, extension: &str) -> Result<Vec<String>> {
@@ -256,8 +265,9 @@ fn destination(input: &str, side: Side) -> Result<String> {
         format!("{input}.{ext}")
     };
     ensure!(valid_name(&name, ext), "文件名无效");
+    let lower = name.to_ascii_lowercase();
     ensure!(
-        !name.to_ascii_lowercase().ends_with(LAST),
+        !lower.ends_with(LAST) && !lower.ends_with(PREVIOUS),
         "此名称保留给自动备份，请换一个名称。"
     );
     Ok(name)
@@ -273,8 +283,8 @@ fn modified(path: &Path) -> Result<u64> {
         .as_millis() as u64)
 }
 
-// 只检查游戏文件头和大小，按原字节保存，不解析或转换卡组。
-fn read_deck(reader: impl Read, total: &mut u64) -> Result<Vec<u8>> {
+// 复用本地卡组读取器，验证完整 JSON 和卡组结构。打包和恢复始终使用原字节。
+fn read_deck(reader: impl Read, total: &mut u64) -> Result<Option<Vec<u8>>> {
     let mut data = Vec::new();
     reader.take(MAX_DECK + 1).read_to_end(&mut data)?;
     *total += data.len() as u64;
@@ -282,11 +292,14 @@ fn read_deck(reader: impl Read, total: &mut u64) -> Result<Vec<u8>> {
         data.len() as u64 <= MAX_DECK && *total <= MAX_TOTAL,
         "卡包超过大小限制"
     );
-    ensure!(
-        data.starts_with(b"fhk3s0g3") && data.len() >= 40 && data.len() % 16 == 8,
-        "卡组文件无效或不完整"
-    );
-    Ok(data)
+    let valid = crate::air::deck::decrypt(&data)
+        .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok())
+        .is_some_and(|deck| {
+            deck["set2"]
+                .as_object()
+                .is_some_and(|slots| !slots.is_empty())
+        });
+    Ok(valid.then_some(data))
 }
 
 impl Folder {
@@ -336,7 +349,13 @@ impl Folder {
                 name,
             });
         }
-        entries.sort_by_key(|p| std::cmp::Reverse((p.automatic, p.modified)));
+        entries.sort_by_key(|p| {
+            std::cmp::Reverse((
+                p.automatic,
+                p.automatic && p.name.ends_with(LAST),
+                p.modified,
+            ))
+        });
         Ok(entries)
     }
 
@@ -380,7 +399,8 @@ impl Folder {
                     destination(&name, Side::Backups)?
                 };
                 let names = files.into_iter().map(|f| f.name).collect();
-                saved = Some(self.save(name, names, false)?);
+                self.save(&name, names, Backup::Manual)?;
+                saved = Some(name);
             }
             Action::Restore { file } => {
                 self.checked(Side::Backups, std::slice::from_ref(&file))?;
@@ -421,25 +441,38 @@ impl Folder {
 
     // 旧辅助程序的包和手动包也在这个目录。只轮换 BAX 自己标记的自动包。
     fn automatic(&self, name: &str) -> bool {
-        name.ends_with(LAST)
-            && File::open(self.backups.join(name))
-                .ok()
-                .and_then(|f| ZipArchive::new(f).ok())
-                .is_some_and(|z| z.comment() == format!("BAX:auto:{name}").as_bytes())
+        // 上上局保留原 ZIP 和注释；用户另行改名后不再轮换。
+        let Some(user) = name
+            .strip_suffix(LAST)
+            .or_else(|| name.strip_suffix(PREVIOUS))
+        else {
+            return false;
+        };
+        File::open(self.backups.join(name))
+            .ok()
+            .and_then(|f| ZipArchive::new(f).ok())
+            .is_some_and(|z| z.comment() == format!("BAX:auto:{user}{LAST}").as_bytes())
     }
 
     fn rotate(&self, user: &str) -> Result<String> {
-        self.save(format!("{user}{LAST}"), files(&self.decks, "dek")?, true)
+        let name = format!("{user}{LAST}");
+        self.save(&name, files(&self.decks, "dek")?, Backup::Automatic)?;
+        Ok(name)
     }
 
-    fn save(&self, name: String, decks: Vec<String>, automatic: bool) -> Result<String> {
+    fn save(&self, name: &str, decks: Vec<String>, kind: Backup<'_>) -> Result<()> {
         ensure!(!decks.is_empty(), "没有可备份的卡组");
         ensure!(decks.len() <= MAX_FILES, "卡包超过大小限制");
-        ensure!(valid_name(&name, "zip"), "文件名无效");
+        ensure!(valid_name(name, "zip"), "文件名无效");
         fs::create_dir_all(&self.backups)?;
-        let dest = self.backups.join(&name);
+        let dest = self.backups.join(name);
+        let automatic = matches!(kind, Backup::Automatic);
+        let source = match kind {
+            Backup::BeforeRestore(dir) => dir,
+            _ => &self.decks,
+        };
         ensure!(
-            automatic || !dest.try_exists()?,
+            !dest.try_exists()? || (automatic && self.automatic(name)),
             "已存在同名文件，请换一个名称。"
         );
         let mut temp = NamedTempFile::new_in(&self.backups)?;
@@ -448,27 +481,74 @@ impl Folder {
             zip.set_comment(format!("BAX:auto:{name}"));
         }
         let mut total = 0;
+        let mut written = 0;
         for file in decks {
             ensure!(valid_name(&file, "dek"), "文件名无效");
-            let data = read_deck(File::open(self.decks.join(&file))?, &mut total)?;
+            let Some(data) = read_deck(File::open(source.join(&file))?, &mut total)? else {
+                // 允许用完好的备份修复已损坏的本地卡组，避免生成无法恢复的撤销包。
+                if matches!(kind, Backup::BeforeRestore(_)) {
+                    continue;
+                }
+                anyhow::bail!("卡组文件无效或不完整");
+            };
             zip.start_file(file, SimpleFileOptions::default())?;
             zip.write_all(&data)?;
+            written += 1;
         }
         zip.finish()?;
-        temp.as_file().sync_all()?;
-        if automatic && self.automatic(&name) {
-            temp.persist(&dest)?;
-        } else {
-            temp.persist_noclobber(&dest)?;
+        if written == 0 {
+            return Ok(());
         }
-        if automatic {
-            for old in files(&self.backups, "zip")? {
-                if old != name && self.automatic(&old) {
-                    fs::remove_file(self.backups.join(old))?;
-                }
+        temp.as_file().sync_all()?;
+        if !automatic {
+            temp.persist_noclobber(&dest)?;
+            return Ok(());
+        }
+        self.publish_auto(temp, name)
+    }
+
+    fn publish_auto(&self, temp: NamedTempFile, name: &str) -> Result<()> {
+        // 先完整写入新包，再把上一局原样存为上上局，最后替换最新包。
+        let automatic: Vec<_> = self
+            .entries(Side::Backups)?
+            .into_iter()
+            .filter(|entry| entry.automatic)
+            .map(|entry| entry.name)
+            .collect();
+        let last = automatic
+            .iter()
+            .find_map(|old| old.strip_suffix(LAST).map(|user| (old, user)));
+        let previous = if let Some((last, user)) = last {
+            let previous = format!("{user}{PREVIOUS}");
+            let mut copy = NamedTempFile::new_in(&self.backups)?;
+            let mut source = File::open(self.backups.join(last))?;
+            std::io::copy(&mut source, &mut copy)?;
+            copy.as_file()
+                .set_modified(source.metadata()?.modified()?)?;
+            copy.as_file().sync_all()?;
+            self.persist_auto(copy, &previous)?;
+            Some(previous)
+        } else {
+            // 上一局被手动改名留存，仍保留现有的上上局。
+            automatic.first().cloned()
+        };
+        self.persist_auto(temp, name)?;
+        for old in automatic {
+            if old != name && previous.as_ref() != Some(&old) && self.automatic(&old) {
+                fs::remove_file(self.backups.join(old))?;
             }
         }
-        Ok(name)
+        Ok(())
+    }
+
+    fn persist_auto(&self, temp: NamedTempFile, name: &str) -> Result<()> {
+        let dest = self.backups.join(name);
+        if self.automatic(name) {
+            temp.persist(dest)?;
+        } else {
+            temp.persist_noclobber(dest)?;
+        }
+        Ok(())
     }
 
     fn restore(&self, name: &str) -> Result<usize> {
@@ -493,19 +573,24 @@ impl Folder {
                 file.is_file() && valid_name(&entry, "dek") && seen.insert(entry.to_lowercase()),
                 "卡包包含无效或重名的卡组"
             );
-            let data = read_deck(file, &mut total)?;
+            let data = read_deck(file, &mut total)?.context("卡组文件无效或不完整")?;
             let target = self.decks.join(&entry);
             let temp = stage.path().join(format!("{i}.new"));
             fs::write(&temp, data)?;
             let original = if target.try_exists()? {
                 ensure!(target.symlink_metadata()?.is_file(), "卡组文件无效或不完整");
-                let copy = stage.path().join(format!("{i}.old"));
+                let copy = stage.path().join(&entry);
                 fs::copy(&target, &copy)?;
                 Some(copy)
             } else {
                 None
             };
             staged.push((temp, target, original));
+        }
+        let originals = files(stage.path(), "dek")?;
+        if !originals.is_empty() {
+            let undo = format!("恢复前-{}.zip", Local::now().format("%Y%m%d-%H%M%S-%9f"));
+            self.save(&undo, originals, Backup::BeforeRestore(stage.path()))?;
         }
         fs::create_dir_all(&self.decks)?;
         for (i, (temp, target, _)) in staged.iter().enumerate() {

@@ -126,7 +126,7 @@ watch(() => lastAuto.value?.matchId, () => void run({ type: "list" }), { immedia
     <header class="row intro">
       <div>
         <h2>{{ tr("卡组备份与恢复") }}</h2>
-        <p class="hint">{{ tr("每局加载时自动备份全部卡组。上一局卡包改名后可单独保留。") }}</p>
+        <p class="hint">{{ tr("确认参战后自动备份全部卡组，保留最近两局。自动卡包改名后可长期保留。") }}</p>
       </div>
       <button :disabled="busy" @click="run({ type: 'list' })">{{ tr("刷新列表") }}</button>
     </header>
@@ -185,7 +185,7 @@ watch(() => lastAuto.value?.matchId, () => void run({ type: "list" }), { immedia
     <dialog ref="dialog" aria-labelledby="deck-dialog-title" @cancel.prevent="!busy && dismiss()">
       <form v-if="pending" @submit.prevent="run(pending)">
         <h2 id="deck-dialog-title">{{ promptTitle }}</h2>
-        <p v-if="pending.type === 'restore'">{{ tr("从「{0}」恢复？将覆盖同名卡组，保留其他卡组。", pending.file.name) }}</p>
+        <p v-if="pending.type === 'restore'">{{ tr("从「{0}」恢复？只覆盖同名卡组，覆盖前会把其中有效的原卡组另存为「恢复前」卡包。", pending.file.name) }}</p>
         <template v-else-if="pending.type === 'trash'">
           <p>{{ pending.side === "decks" ? tr("将以下 {0} 个游戏卡组移入回收站？", pending.files.length)
             : tr("将以下 {0} 个备份移入回收站？", pending.files.length) }}</p>
