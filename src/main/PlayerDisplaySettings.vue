@@ -147,6 +147,11 @@ const exampleCard = computed(() => {
               <label class="group-toggle" :title="tr('场均出兵价值占比超过兵种高值门槛时显示。多项超过时，取占比与门槛比值最高的一项。')"><input type="checkbox" :checked="enabled('unitPreference')" @change="toggle(['unitPreference'], $event)" />{{ tr("单位偏好") }}</label>
               <small>{{ tr("兵种标签") }}</small>
             </div>
+            <div class="group">
+              <label class="group-toggle"><input type="checkbox" :checked="form.showBabyBusDriver"
+                aria-describedby="baby-bus-description" @change="save({ ...form, showBabyBusDriver: !form.showBabyBusDriver })" />{{ tr("宝宝巴士司机") }}</label>
+              <small id="baby-bus-description">{{ tr("仅在玩家详情显示对局占比和带队胜率") }}</small>
+            </div>
           </div>
         </div>
 

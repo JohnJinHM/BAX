@@ -41,13 +41,16 @@ export type PageOverride = { rating?: RatingMode; placements?: Record<string, Pl
 export type DisplaySettings = {
   rating: RatingMode;
   showPreviousTags: boolean;
+  showBabyBusDriver: boolean;
   hidden: string[];
   overlay: OverlayMode;
   pages: Partial<Record<DisplayPage, PageOverride>>;
 };
 export const displaySettingsKey = "ui.playerDisplay";
 const pageIds = Object.keys(displayPages) as DisplayPage[];
-const defaults = (): DisplaySettings => ({ rating: "off", showPreviousTags: false, hidden: [], overlay: "global", pages: {} });
+const defaults = (): DisplaySettings => ({
+  rating: "off", showPreviousTags: false, showBabyBusDriver: true, hidden: [], overlay: "global", pages: {},
+});
 const isRating = (value: unknown): value is RatingMode =>
   typeof value === "string" && Object.hasOwn(ratingModes, value);
 const object = (v: JsonValue | undefined): Record<string, JsonValue> =>
@@ -57,6 +60,7 @@ function savedSettings(value: JsonValue): DisplaySettings {
   const raw = object(value);
   const settings = defaults();
   settings.showPreviousTags = raw.showPreviousTags === true;
+  settings.showBabyBusDriver = raw.showBabyBusDriver !== false;
   if (isRating(raw.rating)) settings.rating = raw.rating;
   if (raw.overlay === "custom" || raw.overlay === "compact") settings.overlay = raw.overlay;
   const hidden = raw.hidden;

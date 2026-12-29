@@ -132,6 +132,42 @@ fn match_ratings_preserve_missing_scores_and_original_player_ids() -> crate::Res
 }
 
 #[test]
+fn player_fights_keep_each_members_own_pre_match_rating() -> crate::Result<()> {
+    let mut store = Store::open_in_memory()?;
+    for (mid, before) in [(1, 2500.25), (2, 2490.25)] {
+        let report = serde_json::json!({"matchInfo":{"Data":{
+            "1":{"Id":11,"OldRating":before,"NewRating":2510},
+            "12":{"OldRating":2000.25,"NewRating":2050},
+            "13":{"NewRating":1800},
+            "14":{"TeamId":1,"OldRating":1600}
+        }}});
+        store.save_report(MatchId(mid), &report.to_string(), Default::default(), t(10))?;
+    }
+    let fights = store.player_fights(PlayerId(11), Some(PlayerId(14)))?;
+    assert_eq!(fights.len(), 2);
+    for fight in fights {
+        let member = |id| {
+            fight
+                .roster
+                .iter()
+                .find(|m| m.id == PlayerId(id))
+                .expect("参赛者")
+        };
+        let before = if fight.id == MatchId(1) {
+            2500.25
+        } else {
+            2490.25
+        };
+        assert_eq!(member(11).rating_before, Some(before));
+        assert_eq!(member(12).rating_before, Some(2000.25));
+        assert_eq!(member(13).rating_before, None);
+        assert_eq!(member(14).team, Some(Team::Bravo));
+        assert_eq!(member(14).rating_before, Some(1600.0));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_multiplayer_reports_fill_recent_samples_after_mode_changes() -> crate::Result<()> {
     let mut store = Store::open_in_memory()?;
     let id = PlayerId(11);

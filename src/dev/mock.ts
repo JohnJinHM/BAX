@@ -328,7 +328,7 @@ export function installMock(options: {
         mode: reportMode, matchId: m.matchId, start: m.at, durationSecs: report.analysis.durationSecs, map: m.map,
         team: p.team, won: winner == null ? null : p.team === winner, winner, isDraw: report.isDraw,
         ratingDelta: reportMode !== "ranked" || p.newRating == null || p.oldRating == null ? null : p.newRating - p.oldRating,
-        roster: report.analysis.players.map(({ id, name, team }) => ({ id, name, team })),
+        roster: report.analysis.players.map(({ id, name, team, oldRating }) => ({ id, name, team, ratingBefore: oldRating })),
         performance: reportMode === "ranked" ? {
           kills: p.destruction ?? 0, destructionScore: p.destructionScore ?? ((p.destruction ?? 0) === 0 ? 0 : null), losses: p.losses ?? 0, lossScore: p.lossesScore ?? ((p.losses ?? 0) === 0 ? 0 : null), objectives: p.objectives ?? 0, suppliedAllies: p.supplyByAllies ?? 0,
           spawnedScore: p.units.reduce((sum, u) => sum + u.deployedScore, 0),

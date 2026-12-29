@@ -192,6 +192,49 @@ export function leadingPreference(stats: UnitPreference | undefined, axes = pref
 const MIN_COMBAT_SCORE_SECS = 15 * 60;
 type RadarFight = Pick<PlayerFight, "mode" | "team" | "performance" | "composition" | "durationSecs">;
 const playing = (f: RadarFight) => f.mode === "ranked" && (f.team === "alpha" || f.team === "bravo");
+
+// 只比较这一局的赛前分。已有一名队友达标就能判定为是，判定为否则需要完整的队友分数。
+function isBabyBusDriver(fight: PlayerFight, playerId: number): boolean | null {
+  const own = fight.roster.find(p => p.id === playerId && p.team === fight.team)?.ratingBefore;
+  if (own == null || !Number.isFinite(own)) return null;
+  let hasTeammate = false;
+  let incomplete = false;
+  for (const member of fight.roster) {
+    if (member.id === playerId || member.id < 0) continue;
+    if (member.team == null) incomplete = true;
+    if (member.team !== fight.team) continue;
+    hasTeammate = true;
+    const rating = member.ratingBefore;
+    if (rating == null || !Number.isFinite(rating)) incomplete = true;
+    else if (own >= rating + 500) return true;
+  }
+  return hasTeammate && !incomplete ? false : null;
+}
+
+export function babyBusStats(fights: readonly PlayerFight[], playerId: number) {
+  const all = { eligible: 0, qualifying: 0, wins: 0, losses: 0 };
+  const recent = { ...all };
+  const seen = new Set<number>();
+  const ranked = fights.filter(playing).sort((a, b) =>
+    (b.start ?? -Infinity) - (a.start ?? -Infinity) || b.matchId - a.matchId);
+  for (const fight of ranked) {
+    if (seen.has(fight.matchId)) continue;
+    seen.add(fight.matchId);
+    // 先划定最近 20 场，再排除无法判断的比赛，不用更早的场次补位。
+    const qualifies = isBabyBusDriver(fight, playerId);
+    if (qualifies == null) continue;
+    for (const sample of seen.size <= 20 ? [recent, all] : [all]) {
+      sample.eligible++;
+      if (!qualifies) continue;
+      sample.qualifying++;
+      if (fight.isDraw || fight.won == null) continue;
+      if (fight.won) sample.wins++;
+      else sample.losses++;
+    }
+  }
+  return { recent, all };
+}
+
 export function playerAverages(fights: RadarFight[]) {
   const combat = combatAxes.map(() => 0);
   const preferences = preferenceAxes.map(() => 0);
