@@ -252,7 +252,8 @@ fn summarize_team(
             *sum += games;
         }
         let player_preference = totals.preference.preference();
-        let has_samples = totals.combat_games > 0
+        let has_samples = decided > 0
+            || totals.combat_games > 0
             || player_preference.is_some()
             || ranking_samples_before != loadouts.samples();
         sampled_players += u32::from(has_samples);
@@ -274,7 +275,8 @@ fn summarize_team(
         faction_confirmed,
         roster_size: roster.len() as u32,
         sampled_players,
-        recent_win_rate: (!rates.is_empty()).then(|| rates.iter().sum::<f64>() / rates.len() as f64),
+        recent_win_rate: (!rates.is_empty())
+            .then(|| rates.iter().sum::<f64>() / rates.len() as f64),
         combat: std::array::from_fn(|i| {
             (combat_players[i] > 0).then(|| combat_sums[i] / f64::from(combat_players[i]))
         }),
@@ -451,6 +453,27 @@ mod tests {
         assert_eq!((teams[0].roster_size, teams[1].roster_size), (1, 2));
         assert_eq!(teams[0].sampled_players, 0);
         assert!(teams[0].faction_confirmed);
+        Ok(())
+    }
+
+    #[test]
+    fn decided_games_count_as_history_even_without_deployments() -> bax_store::Result<()> {
+        let mut store = Store::open_in_memory()?;
+        archive(&mut store, 1, json!({"1":{"TeamId":0}}), false)?;
+        let teams = from_archive(
+            &store,
+            MatchId(2),
+            &[PlayerId(1), PlayerId(2)],
+            &[],
+            TeamFactionChoices {
+                alpha: None,
+                bravo: None,
+            },
+        )?;
+        assert_eq!(teams[0].recent_win_rate, Some(1.0));
+        assert_eq!(teams[0].sampled_players, 1);
+        assert_eq!(teams[0].combat_samples, [0; 4]);
+        assert_eq!(teams[1].recent_win_rate, None);
         Ok(())
     }
 
