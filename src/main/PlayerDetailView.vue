@@ -8,7 +8,7 @@ import { commands, errorText, useSnapshot } from "../shared/engine";
 import { ago, minutes, percent, rating, ratio } from "../shared/format";
 import { useNow } from "../shared/useNow";
 import type { PlayerFight } from "../shared/bindings/PlayerFight";
-import { playerAverages, combatAxes, preferenceAxes, unitPreferenceSections } from "../shared/player-analysis";
+import { babyBusStats, playerAverages, combatAxes, preferenceAxes, unitPreferenceSections } from "../shared/player-analysis";
 import { playerArchiveRevision } from "../shared/player-archive";
 import { profileRefreshes, refreshProfile, syncFights } from "./player-fight-sync";
 import { careerView, goBack, openCareer, openPlayer, openPlayerHistory, openPlayerPreview, playerPreview as preview } from "./navigation";
@@ -35,6 +35,13 @@ const archiveReady = ref(false);
 const hasSyncedFights = ref(false);
 const fights = shallowRef<PlayerFight[]>([]);
 const averages = computed(() => playerAverages(fights.value));
+const driverStats = computed(() => {
+  const { recent, all } = babyBusStats(fights.value, props.id);
+  return [recent, all];
+});
+const driverPercent = computed(() => new Intl.NumberFormat(locale.value, {
+  style: "percent", maximumFractionDigits: 1,
+}));
 const preferenceSections = computed(() => unitPreferenceSections(fights.value));
 const now = useNow(60_000);
 const detail = shallowRef<PlayerDetail | null>(null);
@@ -332,6 +339,40 @@ async function refresh(id: number, manual = true) {
       <PlayerRadar :title="tr('单位偏好')" :axes="preferenceAxes" :values="averages.preferences" :games="averages.preferenceGames" />
       <p v-if="archiveReady && Math.min(averages.destructionGames, averages.lossGames, averages.efficiencyGames, averages.preferenceGames) < 5" class="sample-warning" role="status">{{ tr("部分统计的有效对局不足 5 场，作战效能与单位偏好可能不准确。") }}</p>
     </div>
+    <section v-if="archiveReady && displaySettings(snapshot).showBabyBusDriver" class="driver-stats" aria-labelledby="driver-title">
+      <table aria-labelledby="driver-title" aria-describedby="driver-rule">
+        <thead>
+          <tr>
+            <th id="driver-title">{{ tr("宝宝巴士司机") }}</th>
+            <th scope="col">{{ tr("最近 20 场排位") }}</th>
+            <th scope="col">{{ tr("全部历史排位") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">{{ tr("对局占比") }}</th>
+            <td v-for="(sample, index) in driverStats" :key="index">
+              <template v-if="sample.eligible">
+                <strong class="num">{{ driverPercent.format(sample.qualifying / sample.eligible) }}</strong>
+                <span class="num hint">{{ sample.qualifying }}/{{ sample.eligible }}</span>
+              </template>
+              <template v-else>—</template>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">{{ tr("带队胜率") }}</th>
+            <td v-for="(sample, index) in driverStats" :key="index">
+              <template v-if="sample.wins + sample.losses">
+                <strong class="num">{{ driverPercent.format(sample.wins / (sample.wins + sample.losses)) }}</strong>
+                <span class="num hint">{{ tr("{0} 胜 {1} 负", sample.wins, sample.losses) }}</span>
+              </template>
+              <template v-else>—</template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p id="driver-rule" class="hint">{{ tr("按本机战报统计。只要有队友的赛前 ELO 比该玩家低 500 分或更多，就计一场，随机队友也算。胜率仅计已判胜负的场次。") }}</p>
+    </section>
     </div>
     <p v-else-if="loading" class="hint">{{ tr("正在读取…") }}</p>
 
@@ -498,6 +539,30 @@ async function refresh(id: number, manual = true) {
 .stats label {
   font-size: calc(12px * var(--bax-font-scale));
   color: var(--bax-muted);
+}
+
+.driver-stats { grid-column: 1 / -1; min-width: 0; }
+.driver-stats table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.driver-stats th, .driver-stats td {
+  padding: 5px 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--bax-divider);
+}
+.driver-stats th { font-size: .9em; color: var(--bax-muted); font-weight: 500; }
+.driver-stats th:first-child { width: 29%; text-align: left; }
+.driver-stats thead { background: var(--bax-surface-2); }
+#driver-title { color: var(--bax-fg); font-size: 1em; font-weight: 600; }
+.driver-stats strong { color: var(--bax-value); }
+.driver-stats .num { display: inline-block; }
+.driver-stats span { margin-inline-start: .7em; }
+#driver-rule { margin: 6px 0 0; }
+@container (max-width: 760px) {
+  .driver-stats { grid-row: 2; margin-block: 8px; }
+}
+@container (max-width: 32em) {
+  .driver-stats th, .driver-stats td { padding-inline: 4px; }
+  .driver-stats span { display: block; margin: 0; }
 }
 
 .big {

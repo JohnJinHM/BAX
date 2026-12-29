@@ -217,11 +217,13 @@ pub(crate) fn reindex_transfers(conn: &Connection) -> Result<()> {
 }
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct FightMember {
     pub id: PlayerId,
     pub name: Option<String>,
     pub team: Option<Team>,
+    pub rating_before: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -447,6 +449,7 @@ impl Store {
                     i.kills, i.losses, i.objectives, i.supplied_allies,
                     (SELECT json_group_array(json_object('id', s.player_id,
                              'name', COALESCE(s.report_name, log.log_name, profile.name, profile.last_log_name),
+                             'ratingBefore', s.rating_before,
                              'team', COALESCE(log.team, CASE s.team_id WHEN 0 THEN 'alpha'
                                       WHEN 1 THEN 'bravo' WHEN 100 THEN 'spectators' END)))
                      FROM report_player_units s

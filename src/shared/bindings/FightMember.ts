@@ -2,4 +2,4 @@
 import type { PlayerId } from "./PlayerId";
 import type { Team } from "./Team";
 
-export type FightMember = { id: PlayerId, name: string | null, team: Team | null, };
+export type FightMember = { id: PlayerId, name: string | null, team: Team | null, ratingBefore: number | null, };

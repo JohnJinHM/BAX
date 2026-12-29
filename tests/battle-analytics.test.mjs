@@ -73,9 +73,65 @@ test('log scale includes the origin and draws the return ratio in original point
     for (const [x,y] of coords) assert.ok(Math.abs(10**y-1 - slope*(10**x-1)) < 1e-10);
   }
 });
-const { playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes,
+const { babyBusStats, playerAverages, preferredModels, leadingPreference, calibratedAxes, combatAxes, preferenceAxes,
   axisRatio, referenceValue, writeRadarAxis, upgradeRadarBaselines, calibratedPercentiles,
   overviewSections } = await moduleFrom('../shared/player-analysis.ts');
+
+function driverFight(matchId, ratingBefore, teammate, overrides = {}) {
+  return {
+    matchId, start: matchId, mode: 'ranked', team: 'alpha', won: true, isDraw: false,
+    roster: [
+      { id: 11, team: 'alpha', ratingBefore },
+      { id: 12, team: 'alpha', ratingBefore: teammate },
+      { id: 13, team: 'alpha', ratingBefore: 2450 },
+      { id: 21, team: 'bravo', ratingBefore: 1100 },
+      { id: 31, team: 'spectators', ratingBefore: 900 },
+    ],
+    ...overrides,
+  };
+}
+
+test('Baby Bus Driver compares unrounded pre-match ELO per player, counting a match only once', () => {
+  const fights = [
+    driverFight(1, 2500, 2000, { ratingDelta: -12, playedTogether: false }),
+    driverFight(2, 2490, 2000, { ratingDelta: 20 }),
+    driverFight(3, 2490, 1990.1),
+    driverFight(4, 3000, 2000, { won: false }), // two teammates at least 500 below
+    driverFight(5, 2500.1, 2000.1, { ratingDelta: 0 }),
+  ];
+  const expected = { eligible: 5, qualifying: 3, wins: 2, losses: 1 };
+  assert.deepEqual(babyBusStats(fights, 11), { recent: expected, all: expected });
+  assert.deepEqual(babyBusStats(fights, 12).all, { eligible: 5, qualifying: 0, wins: 0, losses: 0 });
+});
+
+test('Baby Bus Driver separates missing evidence from zero and undecided games from losses', () => {
+  const positive = driverFight(1, 2500, 2000, { isDraw: true, won: false });
+  positive.roster[2].ratingBefore = null;
+  const noTeam = driverFight(2, 2500, 2100);
+  noTeam.roster[2].team = null;
+  const incomplete = [
+    noTeam, driverFight(3, null, 1500), driverFight(4, 2500, null),
+    driverFight(5, 2500, 1900, { team: 'spectators' }),
+    driverFight(6, 2500, 1900, { mode: 'custom' }),
+    driverFight(7, 2500, 1900, { mode: 'pve' }),
+    driverFight(8, 2500, 1900, { roster: [] }),
+  ];
+  assert.deepEqual(babyBusStats(incomplete, 11).all, { eligible: 0, qualifying: 0, wins: 0, losses: 0 });
+  const fights = [...incomplete, positive, driverFight(9, 2500, 2000, { won: null }), driverFight(10, 2500, 2001)];
+  assert.deepEqual(babyBusStats(fights, 11).all, { eligible: 3, qualifying: 2, wins: 0, losses: 0 });
+});
+
+test('Baby Bus Driver takes the newest 20 distinct ranked games before dropping missing ratings', () => {
+  const fights = Array.from({ length: 19 }, (_, i) => driverFight(i + 2, 2500, 2100));
+  fights.push(driverFight(999, 2500, 1800, { start: 1, won: false }), driverFight(21, 2500, null),
+    driverFight(22, 2500, 1500, { mode: 'custom' }), driverFight(23, 2500, 1500, { team: 'spectators' }));
+  fights[0].roster[1].ratingBefore = 2000;
+  fights.push(fights[0]);
+  assert.deepEqual(babyBusStats(fights, 11), {
+    recent: { eligible: 19, qualifying: 1, wins: 1, losses: 0 },
+    all: { eligible: 20, qualifying: 2, wins: 1, losses: 1 },
+  });
+});
 
 test('team rankings show ten units and player rankings still show five', () => {
   const top = Array.from({ length: 12 }, (_, id) => ({

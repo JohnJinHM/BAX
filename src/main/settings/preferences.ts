@@ -10,7 +10,7 @@ const sections = [
   ["overlay-layout", "overlay", "悬浮窗 窗口宽度 尺寸与外观 缩放 背景不透明度 透明度 渐变 overlay hud window width size scale opacity transparency fade"],
   ["overlay-behavior", "overlay", "悬浮窗 自动展开与收起 随比赛阶段展开与收起 准备剩余秒数 赛后展示 动效 overlay hud expand collapse animation postmatch"],
   ["overlay-alerts", "overlay", "悬浮窗 提醒时 声音 响铃 显示被隐藏的悬浮窗 overlay hud alert sound"],
-  ["player-display", "players", "玩家信息显示 悬浮窗 评级 标签 曾标记 历史标签 单位偏好 昵称 封禁监测 batrace elo players display overlay rating tags badges bans"],
+  ["player-display", "players", "玩家信息显示 悬浮窗 评级 标签 曾标记 历史标签 单位偏好 宝宝巴士司机 昵称 封禁监测 batrace elo players display overlay rating tags badges baby bus driver bans"],
   ["radar", "players", "玩家雷达图基准 校准 players radar baseline calibration"],
   ["skin", "appearance", "外观 皮肤 主题 断箭 经典 热成像 轨道 任务简报 信号框 appearance skin theme broken arrow classic thermal ironbow orbital mission briefing signal frame"],
   ["colors", "appearance", "外观 颜色 对比度 appearance color contrast"],

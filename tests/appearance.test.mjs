@@ -10,6 +10,21 @@ const {
 } = loadTs('../src/shared/appearance.ts');
 const { skins } = loadTs('../src/shared/skins.ts');
 
+test('Baby Bus Driver requires an explicit opt-in and remembers it across unrelated settings changes', () => {
+  const { displaySettings, displaySettingsKey } = loadTs('../src/shared/player-display.ts');
+  const saved = value => displaySettings({ ui: { [displaySettingsKey]: value } });
+  assert.equal(displaySettings({ ui: {} }).showBabyBusDriver, false);
+  assert.equal(displaySettings({ ui: { 'ui.playerDisplay.profile.ratingMode': 'strength' } }).showBabyBusDriver, false);
+  assert.equal(saved({ rating: 'both' }).showBabyBusDriver, false);
+  for (const value of [null, false, 'true', 'false', 1]) {
+    assert.equal(saved({ showBabyBusDriver: value }).showBabyBusDriver, false);
+  }
+  const enabled = saved({ showBabyBusDriver: true });
+  assert.equal(enabled.showBabyBusDriver, true);
+  assert.equal(saved({ ...enabled, showPreviousTags: true }).showBabyBusDriver, true);
+  assert.equal(saved({ ...enabled, showBabyBusDriver: false }).showBabyBusDriver, false);
+});
+
 test('previous warning badges require an explicit opt-in, including for existing settings', () => {
   const { displaySettings, displaySettingsKey } = loadTs('../src/shared/player-display.ts');
   const saved = value => displaySettings({ ui: { [displaySettingsKey]: value } });
