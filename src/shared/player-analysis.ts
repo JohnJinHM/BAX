@@ -200,7 +200,7 @@ function isBabyBusDriver(fight: PlayerFight, playerId: number): boolean | null {
   let hasTeammate = false;
   let incomplete = false;
   for (const member of fight.roster) {
-    if (member.id === playerId || member.id < 0) continue;
+    if (member.id === playerId || member.id <= 0) continue;
     if (member.team == null) incomplete = true;
     if (member.team !== fight.team) continue;
     hasTeammate = true;

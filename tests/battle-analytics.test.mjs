@@ -121,6 +121,13 @@ test('Baby Bus Driver separates missing evidence from zero and undecided games f
   assert.deepEqual(babyBusStats(fights, 11).all, { eligible: 3, qualifying: 2, wins: 0, losses: 0 });
 });
 
+test('Baby Bus Driver ignores zero IDs but counts a real teammate with zero ELO', () => {
+  const fights = [driverFight(1, 2500, 2100), driverFight(2, 2500, 2100), driverFight(3, 2500, 0)];
+  fights[0].roster.push({ id: 0, team: 'alpha', ratingBefore: 1000 });
+  fights[1].roster.push({ id: 0, team: 'alpha', ratingBefore: null });
+  assert.deepEqual(babyBusStats(fights, 11).all, { eligible: 3, qualifying: 1, wins: 1, losses: 0 });
+});
+
 test('Baby Bus Driver takes the newest 20 distinct ranked games before dropping missing ratings', () => {
   const fights = Array.from({ length: 19 }, (_, i) => driverFight(i + 2, 2500, 2100));
   fights.push(driverFight(999, 2500, 1800, { start: 1, won: false }), driverFight(21, 2500, null),
