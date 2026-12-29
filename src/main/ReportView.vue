@@ -9,7 +9,8 @@ import { computed, ref, useId, watch } from "vue";
 import type { StudyRow } from "../shared/bindings/StudyRow";
 import type { MatchReportView } from "../shared/bindings/MatchReportView";
 import ReportPerformance from "./report/ReportPerformance.vue";
-import { captureCount, matchPerformance, matchRadar } from "./report/performance";
+import StudyExport from "./study/StudyExport.vue";
+import { captureCount, killLoss, matchPerformance, matchRadar } from "./report/performance";
 import MatchTeamOverview from "./MatchTeamOverview.vue";
 import PlayerClassBars, { type ClassBarRow } from "./PlayerClassBars.vue";
 import type { PlayerReport } from "../shared/bindings/PlayerReport";
@@ -190,12 +191,14 @@ const players = computed<PlayerReport[]>(() => {
 
 // 仅切换个人表现；归档账号、团队配色和回放观察者保持原视角。
 const focusId = ref<number | null>(null);
+const sharingId = ref<number | null>(null);
 const participants = computed(() => view.value?.analysis?.players.filter(p => p.team === "alpha" || p.team === "bravo") ?? []);
+const sharingPlayer = computed(() => participants.value.find(p => p.id === sharingId.value));
 const personalId = computed(() => props.row?.matchId === props.id ? props.row.selfId : null);
 const personalPlayer = computed(() => participants.value.find(p => p.id === personalId.value));
 const personalRadar = computed(() => personalPlayer.value
   ? matchRadar(personalPlayer.value, view.value?.analysis?.durationSecs ?? null) : null);
-watch([() => props.id, personalId, () => props.perspectiveId], () => { focusId.value = null; });
+watch([() => props.id, personalId, () => props.perspectiveId], () => { focusId.value = null; sharingId.value = null; });
 const focusPlayer = computed(() => participants.value.find(p => p.id === focusId.value));
 const performance = computed(() => focusPlayer.value && view.value ? matchPerformance(focusPlayer.value, view.value) : null);
 const performancePanel = ref<HTMLElement>();
@@ -395,7 +398,7 @@ function pendingText(row: StudyRow | null | undefined): string {
   <section ref="report" class="card report">
     <div class="row head" :class="{ 'with-actions': $slots.actions }">
       <h2>{{ mapLabel(reportMap ?? "") || (view?.analysis?.mapId != null ? tr("地图 #{0}", view.analysis.mapId) : tr("战报")) }}</h2>
-      <slot name="actions" :radar="personalRadar"><span class="hint num">{{ tr("对局 ID {0}", id) }}</span></slot>
+      <slot name="actions" :radar="personalRadar" :owner="personalPlayer"><span class="hint num">{{ tr("对局 ID {0}", id) }}</span></slot>
       <HistoryLogToolbar :match-id="id" :player-preview="perspectiveId != null" :cancelled="row?.report.state === 'cancelled'" />
     </div>
     <p v-if="failure" class="error">{{ failure }}</p>
@@ -429,6 +432,8 @@ function pendingText(row: StudyRow | null | undefined): string {
         <ReportPerformance :analysis="view.analysis" :teams="teamOrder" :team-color="teamColor" :team-label="teamLabel"
           :player="focusPlayer" :performance="performance" />
       </div>
+      <StudyExport v-if="sharingPlayer" :key="sharingPlayer.id"
+        :participant="{ player: sharingPlayer, view, map: reportMap }" @close="sharingId = null" />
       <div class="teams">
         <div v-for="team in teamOrder" :key="team" class="team" :style="{ borderTopColor: teamColor(team) }">
           <template v-for="t in view.analysis.teams.filter((x) => x.team === team)" :key="t.team">
@@ -455,7 +460,7 @@ function pendingText(row: StudyRow | null | undefined): string {
                   <th scope="col" class="left">{{ view.mode === 'ranked' ? tr("玩家 / ELO") : tr("玩家") }}</th>
                   <th scope="col">{{ tr("摧毁分") }}</th>
                   <th scope="col">{{ tr("损失分") }}</th>
-                  <th scope="col" :title="tr('摧毁分 ÷ 损失分')">K/D</th>
+                  <th scope="col" :title="tr('击毁数量 ÷ 损失数量')">K/D</th>
                   <th scope="col">{{ tr("占点") }}</th>
                 </tr>
               </thead>
@@ -473,14 +478,24 @@ function pendingText(row: StudyRow | null | undefined): string {
                           @click.stop="inspectPlayer(p.id)">
                           <span class="swatch" :style="{background:playerColor(p.id)}" aria-hidden="true" />
                         </button>
-                        <a class="name" href="#" :title="name(p)" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                        <div class="player-link">
+                          <a class="name" href="#" :title="name(p)" @click.prevent.stop="openPlayer(p.id)">{{ name(p) }}</a>
+                          <button type="button" class="share-player" aria-haspopup="dialog" @click.stop="sharingId = p.id"
+                            :aria-label="tr('预览{0}的个人战报', name(p))" :title="tr('预览{0}的个人战报', name(p))">
+                            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                              <rect x="2" y="3" width="16" height="14" rx="2" />
+                              <circle cx="7" cy="8" r="1.7" />
+                              <path d="M4.5 13.5a2.5 2.5 0 0 1 5 0M12 7h3M12 10h3M12 13h2" />
+                            </svg>
+                          </button>
+                        </div>
                         <span v-if="p.delta" class="num delta" :class="{ up: Number(p.delta) > 0, down: Number(p.delta) < 0 }"
                           :title="`ELO ${rating(p.oldRating)} → ${rating(p.newRating)}`" :aria-label="tr('ELO 变化 {0}', p.delta)">{{ p.delta }}</span>
                       </div>
                     </th>
                     <td class="num">{{ count(p.destructionScore) }}</td>
                     <td class="num">{{ count(p.lossesScore) }}</td>
-                    <td class="num">{{ ratio(p.destructionScore != null && p.lossesScore != null && p.lossesScore > 0 ? p.destructionScore / p.lossesScore : null) }}</td>
+                    <td class="num">{{ ratio(killLoss(p.destruction, p.losses)) }}</td>
                     <td class="num">{{ count(captureCount(p)) }}</td>
                   </tr>
                   <tr v-if="replayExpanded.has(p.id)" :id="`${replayPrefix}-${p.id}`">
@@ -771,6 +786,19 @@ function pendingText(row: StudyRow | null | undefined): string {
 .score-player { display:flex; align-items:center; gap:4px; min-width:0; }
 .player-labels { display:flex; align-items:center; flex-wrap:wrap; gap:3px 5px; }
 .score-player .delta { flex:none; font-weight:600; }
+.player-link { display:flex; align-items:center; min-width:0; gap:2px; }
+.share-player {
+  display:grid; place-items:center; flex:none; width:24px; height:24px; padding:0;
+  border:0; background:transparent; color:var(--bax-muted);
+}
+.share-player:is(:hover, :focus-visible) { color:var(--bax-accent-text); background:var(--bax-surface); }
+@container (max-width: 35em) {
+  .score-player { display:grid; grid-template-columns:auto auto minmax(0, 1fr); gap:0 2px; }
+  .score-player .choose-player { grid-area:1 / 2; }
+  .score-player .player-link { grid-area:1 / 3; }
+  .score-player .delta { grid-area:2 / 3; }
+  .team-stats :is(th, td) { padding-inline-end:.25em; }
+}
 
 .team-stats .name {
   min-width:0;

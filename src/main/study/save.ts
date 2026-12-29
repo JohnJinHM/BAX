@@ -1,14 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 const files = {
-  csv: "BAX-matches.csv", notes: "BAX-notes.txt", match: "BAX-match.png", career: "BAX-career.png",
+  csv: "BAX-matches.csv", notes: "BAX-notes.txt", match: "BAX-match.png", player: "BAX-player.png", career: "BAX-career.png",
 };
 type Kind = keyof typeof files;
 export type SaveResult = "saved" | "cancelled" | "download";
 
 /** 文本传 UTF-8 字符串，PNG 传本地画布生成的 data URL。文件名固定，不包含账号、比赛号或手记。 */
 export async function saveLocal(kind: Kind, value: string): Promise<SaveResult> {
-  const image = kind === "career" || kind === "match";
+  const image = files[kind].endsWith(".png");
   const prefix = "data:image/png;base64,";
   if (image && !value.startsWith(prefix)) throw Error("PNG");
   if (isTauri()) {

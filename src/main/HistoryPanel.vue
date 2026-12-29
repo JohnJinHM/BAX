@@ -290,9 +290,9 @@ function reportTitle(row: StudyRow): string | undefined {
       <p v-else-if="!rows.length && !failure" class="hint">{{ tr("还没有比赛记录。展开「日志」可导入历史比赛。") }}</p>
     </section>
     <ReportView v-if="reportId != null" :id="reportId" :row="reportRow" @requested="load()">
-      <template #actions="{ radar }">
+      <template #actions="{ radar, owner }">
         <JournalControls :key="reportId" :id="reportId" :row="reportRow" />
-        <StudyExport v-if="reportRow && canShareReport(reportRow)" :row="reportRow" :radar="radar ?? undefined"
+        <StudyExport v-if="reportRow && canShareReport(reportRow)" :row="reportRow" :owner="owner" :radar="radar ?? undefined"
           :disabled="loading || resolving || !!failure || !radar" />
       </template>
     </ReportView>

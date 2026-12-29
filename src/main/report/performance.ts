@@ -4,6 +4,11 @@ import type { PlayerReport } from "../../shared/bindings/PlayerReport";
 import { combatAxes, preferenceAxes } from "../../shared/player-analysis";
 import type { PerformanceStats, RadarValues } from "../career/performance";
 
+// 与玩家档案的 killLossRatio 一致，按单位数量计算。
+export function killLoss(kills?: number | null, losses?: number | null) {
+  return kills != null && losses != null && losses > 0 ? kills / losses : null;
+}
+
 // 与归档索引一致：有出兵记录的玩家未占点时，战报可省略 ObjectivesCaptured。
 // 没有任何出兵数据时保留未知，避免把空记录算进队伍均值。
 export function captureCount(p: PlayerReport) {
@@ -37,11 +42,15 @@ export function teamRadar(players: PlayerReport[], seconds: number | null): Rada
   };
 }
 
-export function matchPerformance(p: PlayerReport, view: MatchReportView) {
-  const stats: PerformanceStats = {
+export function matchStats(p: PlayerReport): PerformanceStats {
+  return {
     destructionScore: p.destructionScore, lossScore: p.lossesScore, spawnedScore: p.spawnedScore,
     kills: p.destruction, losses: p.losses, objectives: captureCount(p), suppliedAllies: p.supplyByAllies,
   };
+}
+
+export function matchPerformance(p: PlayerReport, view: MatchReportView) {
+  const stats = matchStats(p);
   const winner = view.analysis?.winner;
   const tone: "neutral" | "win" | "loss" = view.isDraw || (winner !== "alpha" && winner !== "bravo") ? "neutral"
     : winner === p.team ? "win" : "loss";

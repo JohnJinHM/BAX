@@ -15,6 +15,7 @@ import { careerView, goBack, openCareer, openPlayer, openPlayerHistory, openPlay
 import PlayerRadar from "../shared/PlayerRadar.vue";
 import PlayerUnitPreferences from "./PlayerUnitPreferences.vue";
 import PlayerFightArchive from "./PlayerFightArchive.vue";
+import StudyExport from "./study/StudyExport.vue";
 import PlayerReportPreview from "./PlayerReportPreview.vue";
 import { archiveBadges } from "../shared/roster";
 import UnitPreferenceBadge from "../shared/UnitPreferenceBadge.vue";
@@ -295,6 +296,7 @@ async function refresh(id: number, manual = true) {
         <small v-if="detail?.firstSeenAt != null && archiveReady && !hasSyncedFights && !refreshing" class="hint first-sync">
           {{ tr("尚未查询近期战局，当前统计仅基于本地战报。") }}
         </small>
+        <StudyExport v-if="detail" :profile="{ detail, fights, nickname }" />
         <button v-if="detail?.isSelf || careerView.accountId === id" type="button" @click="openCareer(id)">{{ tr("我的战绩") }}</button>
         <button v-else type="button" :title="tr('在比赛记录中查看包含这名玩家的对局')" @click="openPlayerHistory(id, title)">{{ tr("同场记录") }}</button>
         <button class="feature-action" :title="tr('刷新玩家资料和最近 20 场对局')" :disabled="refreshing" @click="refresh(id)">{{ refreshing ? tr("正在刷新…") : tr("刷新资料") }}</button>

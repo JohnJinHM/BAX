@@ -137,10 +137,12 @@ test('desktop save passes a format and payload only, and distinguishes cancellat
   } } };
   try {
     assert.equal(await saveLocal('notes', '复盘'), 'saved');
+    assert.equal(await saveLocal('player', 'data:image/png;base64,iVBORw0KGgo='), 'cancelled');
     assert.equal(await saveLocal('match', 'data:image/png;base64,iVBORw0KGgo='), 'cancelled');
     await assert.rejects(saveLocal('csv', 'csv'), /failure/);
-    assert.deepEqual(requests.slice(0, 2), [
+    assert.deepEqual(requests.slice(0, 3), [
       { cmd: 'save_local_export', data: { kind: 'notes', content: '复盘' } },
+      { cmd: 'save_local_export', data: { kind: 'player', content: 'iVBORw0KGgo=' } },
       { cmd: 'save_local_export', data: { kind: 'match', content: 'iVBORw0KGgo=' } },
     ]);
   } finally {
@@ -170,6 +172,7 @@ test('the anonymous poster uses two radars and integer ELO for both scopes', () 
   for (const card of [career, match, sparse]) {
     const texts = [];
     const context = new Proxy({
+      measureText: text => ({width:text.length * 10}),
       fillText: text => texts.push(text),
       createLinearGradient: () => ({ addColorStop() {} }),
     }, { get: (o, k) => o[k] ?? (() => {}) });
@@ -180,7 +183,7 @@ test('the anonymous poster uses two radars and integer ELO for both scopes', () 
     assert.doesNotMatch(output, /8999557|707123|Secret|Sensitive|Private|Starling|undefined|NaN|Infinity|2100[.]2|2110[.]9/);
     for (const label of ['BAX', '作战效能', '单位偏好', card.result, '2100']) assert.ok(output.includes(label), label);
     if (card !== sparse) assert.match(output, /2111/);
-    if (!card.match) assert.match(output, /ELO 走势/);
+    if (card.kind === "career") assert.match(output, /ELO 走势/);
   }
 });
 
@@ -190,6 +193,7 @@ test('the poster bar is the exact period win rate, absent on single matches and 
   function bar(card) {
     const widths = [];
     const context = new Proxy({
+      measureText: text => ({width:text.length * 10}),
       roundRect(x, y, w) { if (y === 696) widths.push(w); },
       createLinearGradient: () => ({ addColorStop() {} }),
     }, { get: (o, k) => o[k] ?? (() => {}) });
@@ -202,17 +206,98 @@ test('the poster bar is the exact period win rate, absent on single matches and 
   assert.deepEqual(bar(careerCard({ ...summary, totals: {...summary.totals, winRate: 0} })), [1104]);
 });
 
-test('career poster uses only paired scores, even when the independent means look valid', () => {
-  const { careerCard } = share();
+test('K/D uses unit totals, including zeros, independently of deployment values', () => {
+  const { careerCard, reportCard } = share();
   const summary = demo.career({ accountId: 202 });
-  Object.assign(summary.performance, {
-    destructionScore: 4000, destructionScoreSamples: 1, lossScore: 1000, lossScoreSamples: 1,
-    pairedDestructionScore: 0, pairedLossScore: 0, valueRatioSamples: 0,
-  });
-  assert.equal(careerCard(summary).ratio, '–');
-  Object.assign(summary.performance, {
-    destructionScore: 4400, destructionScoreSamples: 3, lossScore: 1200, lossScoreSamples: 3,
-    pairedDestructionScore: 400, pairedLossScore: 200, valueRatioSamples: 2,
-  });
-  assert.equal(careerCard(summary).ratio, '2');
+  Object.assign(summary.performance, { kills: 7, losses: 4, pairedDestructionScore: 400, pairedLossScore: 200 });
+  assert.equal(careerCard(summary).kd, '1.75');
+  for (const [kills, losses, kd] of [[0, 3, '0.00'], [7, 4, '1.75'], [8, 0, '–'], [null, 3, '–']]) {
+    assert.equal(reportCard({ ...row, performance: { ...row.performance, kills, losses } }).kd, kd);
+  }
+});
+
+const detail = {
+  name: 'Falcon', steamId: 'PrivateSteam', note: { body: 'Secret' }, id: 789654,
+  profile: { rating: 2210, level: 42, ratingGames: 117, rank: 15,
+    ranked: { killLossRatio: 1.5, winRate: .63, leaves: 0, averageMinutes: 27, costRatio: 8.01 },
+    favoriteSpecs: [{ name: '机械化步兵', games: 4 }] },
+  coPlayers: [{ id: 987654, name: 'Winter', games: 11 }, { id: 787654, name: null, games: 8 }],
+  matchRatings: [{ at: 1, before: 2204, after: 2210 }], history: [],
+};
+const fights = [{ mode: 'ranked', team: 'alpha', composition: [{ class: 'tank', count: 1, value: 500 }],
+  durationSecs: 2700, performance: { destructionScore: 4800, lossScore: 4000, objectives: 2, spawnedScore: 8100 },
+  deployedUnits: [{ id: 1, name: 'Abrams' }], modelValues: {1: 840}, opening: [{ id: 2, name: 'Ranger' }] }];
+
+test('profile and each opt-in list use archive data, without implicit nicknames, notes or IDs', () => {
+  const { playerCard, playerExtras, customizeCard, reportCard } = share();
+  const base = playerCard(detail, fights);
+  assert.deepEqual(base.metrics.map(m => m.value), ['2210', '42', '15', '117', '63%', '1.50', '0', '27 分钟']);
+  assert.deepEqual(base.radar.combat, [4800, 2, 4000, 180]);
+  assert.deepEqual(base.trend, [2204, 2210]);
+  const extra = playerExtras(detail, fights);
+  const plain = JSON.stringify(customizeCard(base, extra, []));
+  assert.doesNotMatch(plain, /Secret|Steam|789654|Falcon|Winter|Abrams|Ranger|资料时间|价值比|损毁比|8\.01/);
+  const full = JSON.stringify(customizeCard(base, extra, ['name', 'units', 'opening', 'peers', 'specs']));
+  for (const s of ['Falcon','Winter','Abrams','840','Ranger','100%','机械化步兵','K/D']) assert.ok(full.includes(s), s);
+  assert.doesNotMatch(full, /Secret|Steam|789654|987654|787654|8\.01/);
+  const onlyOpening = JSON.stringify(customizeCard(reportCard(row), extra, ['opening']));
+  assert.match(onlyOpening, /Ranger/);
+  assert.doesNotMatch(onlyOpening, /Abrams|Winter|Falcon|overview/);
+  assert.equal(playerCard({ ...detail, profile: null }, []).metrics[0].value, '–');
+  assert.ok(playerCard(detail, []).radar.preferences.every(x => x == null));
+});
+
+test('individual report follows the selected side and stats even without a local account or ranking', () => {
+  const { participantCard } = share();
+  const p = { ...fights[0], name: 'Private', team: 'bravo', destruction: 11, losses: 5, destructionScore: 1500,
+    lossesScore: 1000, objectives: null, sorties: 1, spawnedScore: 3800, oldRating: 2100, newRating: 2087 };
+  const view = { analysis: { winner: 'alpha', startTime: 1, durationSecs: 1350 }, mode: 'ranked', isDraw: false };
+  const card = participantCard(p, view, 'Secret');
+  assert.deepEqual([card.result, card.kd, card.delta, card.metrics[4].value], ['失败', '2.20', -13, '0']);
+  assert.deepEqual(card.radar.combat, [3000, 0, 2000, 3800 * 60 / 1350]);
+  assert.doesNotMatch(JSON.stringify(card), /Secret|Private/);
+  const custom = participantCard(p, { ...view, mode: 'custom', isDraw: true }, null);
+  assert.deepEqual([custom.result, custom.before, custom.after, custom.delta], ['平局', null, null, null]);
+});
+
+test('posters grow for included lists; long multilingual text stays in separate measured slots', () => {
+  const { playerCard, playerExtras, customizeCard, drawCard } = share();
+  const data = { ...detail, name: '测试🪂'.repeat(120), coPlayers: [{ name: 'W'.repeat(200), games: 50 }] };
+  const extra = playerExtras(data, fights);
+  const base = playerCard(data, fights);
+  function render(card) {
+    const bounds = [];
+    const ctx = new Proxy({
+      measureText: text => ({ width: [...text].length * parseFloat(ctx.font.split(' ')[1]) }),
+      fillText(text, x, y) {
+        const w = this.measureText(text).width;
+        const l = x - (this.textAlign === 'right' ? w : this.textAlign === 'center' ? w / 2 : 0);
+        assert.ok(l >= 0 && l + w <= canvas.width && y >= 0 && y < canvas.height, text);
+        assert.ok(!bounds.some(b => b.y === y && l < b.r && b.l < l + w), text);
+        bounds.push({ l, r: l + w, y, text });
+      },
+      createLinearGradient: () => ({ addColorStop() {} }),
+    }, { get: (o, k) => o[k] ?? (() => {}) });
+    const canvas = { getContext: () => ctx };
+    drawCard(canvas, card);
+    return { height: canvas.height, text: bounds.map(b => b.text).join(' ') };
+  }
+  const full = render(customizeCard(base, extra, ['name','units','opening','peers','specs']));
+  assert.ok(full.height > render(base).height);
+  assert.match(full.text, /…/);
+  assert.match(full.text, /分\/45分钟/);
+  const missing = render({ ...share().reportCard(row), before: null, after: null, delta: null });
+  assert.match(missing.text, /本场没有 ELO 变化数据/);
+  assert.doesNotMatch(full.text, /价值比|损毁比|资料时间|undefined|NaN|Infinity/);
+});
+
+test('a custom owner report can use its scoreboard row when there is no ranked performance sample', () => {
+  const { reportCard } = share();
+  const custom = { ...row, mode: 'custom', performance: null, ratingBefore: null, ratingAfter: null, ratingDelta: null };
+  const player = { id: custom.selfId, team: 'bravo', destruction: 15, losses: 4, objectives: null, sorties: 2 };
+  const card = reportCard(custom, player);
+  assert.equal(card.kd, '3.75');
+  assert.equal(card.metrics[4].value, '0');
+  assert.equal(reportCard(custom, { ...player, id: 9981 }).kd, '–');
+  assert.equal(reportCard(custom, { ...player, team: 'alpha' }).kd, '–');
 });

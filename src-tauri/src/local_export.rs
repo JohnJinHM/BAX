@@ -13,6 +13,7 @@ pub enum Kind {
     Csv,
     Match,
     Career,
+    Player,
     Notes,
 }
 
@@ -22,6 +23,7 @@ impl Kind {
             Self::Csv => ("BAX-matches", "csv"),
             Self::Match => ("BAX-match", "png"),
             Self::Career => ("BAX-career", "png"),
+            Self::Player => ("BAX-player", "png"),
             Self::Notes => ("BAX-notes", "txt"),
         }
     }
@@ -37,7 +39,7 @@ fn save(kind: Kind, content: &str, target: &Path) -> Result<()> {
     );
     // 先在同目录完整写入，再原子替换用户在保存框确认的文件。
     let mut temp = NamedTempFile::new_in(target.parent().context("请选择保存目录")?)?;
-    if matches!(kind, Kind::Match | Kind::Career) {
+    if extension == "png" {
         let png = STANDARD.decode(content)?;
         ensure!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "图片格式不符");
         temp.write_all(&png)?;
@@ -99,8 +101,11 @@ mod tests {
         save(Kind::Notes, "笔记", &notes)?;
         assert_eq!(std::fs::read_to_string(notes)?, "笔记");
         let png = dir.path().join("share.png");
-        save(Kind::Match, "iVBORw0KGgo=", &png)?;
-        assert_eq!(std::fs::read(png)?, b"\x89PNG\r\n\x1a\n");
+        for kind in [Kind::Match, Kind::Career, Kind::Player] {
+            save(kind, "iVBORw0KGgo=", &png)?;
+            assert_eq!(std::fs::read(&png)?, b"\x89PNG\r\n\x1a\n");
+        }
+        assert_eq!(Kind::Player.file(), ("BAX-player", "png"));
         Ok(())
     }
 
